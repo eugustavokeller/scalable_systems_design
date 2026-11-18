@@ -1,0 +1,41 @@
+import { useEffect } from 'react';
+import { progress, useProgress } from '@/lib/progress';
+
+/**
+ * Ilha mínima: hidrata o estado de progresso nos cartões estáticos da home
+ * (marcando data-state nos elementos [data-lesson]) e mostra o "continuar de onde parou".
+ */
+export default function CourseProgress({ total, titles }: { total: number; titles: Record<string, string> }) {
+  const p = useProgress();
+  const done = Object.keys(p.done).length;
+
+  useEffect(() => {
+    document.querySelectorAll<HTMLElement>('[data-lesson]').forEach((el) => {
+      const slug = el.dataset.lesson!;
+      el.dataset.state = p.done[slug] ? 'done' : p.seen[slug] !== undefined ? 'started' : 'new';
+    });
+  }, [p]);
+
+  const last = p.last && titles[p.last.slug] ? p.last : null;
+
+  return (
+    <div className="resume">
+      <div className="resume__bar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Progresso no curso">
+        <span style={{ width: `${(done / total) * 100}%` }} />
+      </div>
+      <span className="resume__text">
+        {done}/{total} lições concluídas
+      </span>
+      {last && (
+        <a className="btn btn--sm" href={`/licoes/${last.slug}#passo-${last.step + 1}`}>
+          Continuar: {titles[last.slug]}
+        </a>
+      )}
+      {done > 0 && (
+        <button type="button" className="linkbtn" onClick={() => confirm('Apagar todo o progresso salvo neste navegador?') && progress.reset()}>
+          zerar
+        </button>
+      )}
+    </div>
+  );
+}

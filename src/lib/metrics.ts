@@ -1,0 +1,75 @@
+import type { MetricKey, Snapshot } from './sim/types';
+
+export type Level = 'good' | 'warn' | 'bad' | 'none';
+
+interface MetricDef {
+  label: string;
+  hint: string;
+  fmt: (v: number | null) => string;
+  level?: (v: number | null) => Level;
+  /** Para a sparkline: maior é melhor? */
+  higherIsBetter?: boolean;
+}
+
+const ms = (v: number | null) => (v == null ? '—' : v >= 1000 ? `${(v / 1000).toFixed(v >= 10_000 ? 0 : 1)} s` : `${Math.round(v)} ms`);
+const pct = (v: number | null) => (v == null ? '—' : `${v < 10 && v > 0 ? v.toFixed(1) : Math.round(v)}%`);
+const num = (v: number | null) => (v == null ? '—' : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)}`);
+const latLevel = (good: number, warn: number) => (v: number | null): Level =>
+  v == null ? 'none' : v <= good ? 'good' : v <= warn ? 'warn' : 'bad';
+
+export const METRICS: Record<MetricKey, MetricDef> = {
+  offered: { label: 'Carga', hint: 'Requisições concluídas (com ou sem sucesso) por segundo.', fmt: (v) => `${num(v)}/s` },
+  throughput: {
+    label: 'Vazão útil',
+    hint: 'Requisições respondidas com sucesso por segundo (goodput).',
+    fmt: (v) => `${num(v)}/s`,
+    higherIsBetter: true,
+  },
+  errorRate: {
+    label: 'Erros',
+    hint: 'Fração das requisições que falharam ou estouraram o timeout.',
+    fmt: pct,
+    level: (v) => (v == null ? 'none' : v < 0.5 ? 'good' : v < 5 ? 'warn' : 'bad'),
+  },
+  p50: { label: 'Latência p50', hint: 'Metade das requisições é mais rápida que isto.', fmt: ms, level: latLevel(120, 400) },
+  p95: { label: 'Latência p95', hint: '95% das requisições são mais rápidas que isto.', fmt: ms, level: latLevel(250, 800) },
+  p99: { label: 'Latência p99', hint: 'A cauda: 1 em cada 100 é mais lenta que isto.', fmt: ms, level: latLevel(400, 1200) },
+  amplification: {
+    label: 'Tentativas / req.',
+    hint: 'Quantas chamadas cada requisição lógica gerou. Acima de 1 = retries.',
+    fmt: (v) => (v == null ? '—' : `${v.toFixed(2)}×`),
+    level: (v) => (v == null ? 'none' : v < 1.1 ? 'good' : v < 1.6 ? 'warn' : 'bad'),
+  },
+  cost: { label: 'Custo / mês', hint: 'Soma do custo mensal dos componentes ligados.', fmt: (v) => (v == null ? '—' : `US$ ${num(v)}`) },
+  hitRate: {
+    label: 'Acerto do cache',
+    hint: 'Fração das leituras servidas pelo cache.',
+    fmt: (v) => pct(v == null ? null : v * 100),
+    level: (v) => (v == null ? 'none' : v > 0.8 ? 'good' : v > 0.5 ? 'warn' : 'bad'),
+    higherIsBetter: true,
+  },
+  staleRate: {
+    label: 'Leituras velhas',
+    hint: 'Leituras em réplicas que ainda não receberam a última escrita.',
+    fmt: (v) => pct(v == null ? null : v * 100),
+    level: (v) => (v == null ? 'none' : v < 0.01 ? 'good' : v < 0.05 ? 'warn' : 'bad'),
+  },
+  backlog: {
+    label: 'Fila acumulada',
+    hint: 'Mensagens esperando um worker.',
+    fmt: num,
+    level: (v) => (v == null ? 'none' : v < 50 ? 'good' : v < 500 ? 'warn' : 'bad'),
+  },
+  jobLatency: {
+    label: 'Tempo do job p95',
+    hint: 'Do pedido até o job terminar no worker.',
+    fmt: ms,
+    level: latLevel(2000, 10_000),
+  },
+  dbRps: { label: 'Carga no banco', hint: 'Consultas por segundo que chegam aos bancos.', fmt: (v) => `${num(v)}/s` },
+};
+
+export const metricValue = (s: Snapshot, k: MetricKey) => s[k] as number | null;
+
+export const fmtMs = ms;
+export const fmtNum = num;

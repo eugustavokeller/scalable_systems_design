@@ -1,0 +1,101 @@
+---
+import Base from '../layouts/Base.astro';
+import HeroDemo from '../components/HeroDemo.tsx';
+import CourseProgress from '../components/CourseProgress.tsx';
+import { CHAPTERS, LESSONS, lessonsOf } from '../course/curriculum';
+
+const titles = Object.fromEntries(LESSONS.map((l) => [l.slug, l.title]));
+const totalMin = LESSONS.reduce((s, l) => s + l.minutes, 0);
+const totalSteps = LESSONS.reduce((s, l) => s + l.steps.length, 0);
+const challenges = LESSONS.reduce((s, l) => s + l.steps.filter((x) => x.challenge).length, 0);
+const first = LESSONS[0];
+---
+
+<Base
+  title="Sistemas que Escalam"
+  description="Curso interativo de system design: cada conceito é uma simulação ao vivo em que você mexe nos parâmetros, derruba servidores e vê as métricas reagirem."
+>
+  <section class="hero">
+    <div class="hero__copy">
+      <p class="eyebrow">Curso interativo de system design</p>
+      <h1 class="h1">
+        Não leia sobre escala.<br /><span class="grad">Quebre um sistema</span> e veja o que acontece.
+      </h1>
+      <p class="lead">
+        Cada lição é uma simulação real: pedidos de verdade, filas de verdade, falhas de verdade. Você mexe nos parâmetros e o p95, os erros e o custo
+        respondem na hora.
+      </p>
+      <div class="hero__cta">
+        <a class="btn btn--primary btn--lg" href={`/licoes/${first.slug}`}>Começar pela lição 1</a>
+        <a class="btn btn--lg" href="/lab">Abrir o laboratório</a>
+      </div>
+      <dl class="hero__facts">
+        <div><dt>{LESSONS.length}</dt><dd>lições</dd></div>
+        <div><dt>{totalSteps}</dt><dd>passos simulados</dd></div>
+        <div><dt>{challenges}</dt><dd>desafios</dd></div>
+        <div><dt>~{Math.round(totalMin / 6) / 10}h</dt><dd>no total</dd></div>
+      </dl>
+    </div>
+    <div class="hero__demo">
+      <HeroDemo client:load />
+      <p class="hero__caption">Experimente: suba o tráfego até o p95 ficar amarelo e derrube um servidor.</p>
+    </div>
+  </section>
+
+  <section class="pillars" aria-label="Como funciona">
+    <article>
+      <span class="pillar__n">01</span>
+      <h2>Simulação, não animação</h2>
+      <p>Um motor de eventos discretos modela filas, concorrência, timeouts e retries. As métricas surgem dos parâmetros, ninguém escreveu os números à mão.</p>
+    </article>
+    <article>
+      <span class="pillar__n">02</span>
+      <h2>Você no controle</h2>
+      <p>Sliders, estratégias e botões de falha em cada passo. Teste a hipótese antes de ler a resposta.</p>
+    </article>
+    <article>
+      <span class="pillar__n">03</span>
+      <h2>Desafios e quiz</h2>
+      <p>Metas mensuráveis (“p95 abaixo de 200 ms sem erros”) e um quiz no fim de cada lição: aprender exige recuperar, não só assistir.</p>
+    </article>
+  </section>
+
+  <section class="course" id="curso" aria-labelledby="curso-title">
+    <div class="course__head">
+      <div>
+        <p class="eyebrow">O curso</p>
+        <h2 class="h2" id="curso-title">Do servidor único à falha em cascata</h2>
+      </div>
+      <CourseProgress client:idle total={LESSONS.length} titles={titles} />
+    </div>
+
+    {
+      CHAPTERS.map((ch) => {
+        const ls = lessonsOf(ch.id);
+        if (!ls.length) return null;
+        return (
+          <div class="chapter" style={`--chapter:${ch.hue}`}>
+            <div class="chapter__meta">
+              <span class="chapter__num">{ch.num}</span>
+              <h3>{ch.title}</h3>
+              <p>{ch.blurb}</p>
+            </div>
+            <div class="chapter__lessons">
+              {ls.map((l) => (
+                <a class="lesson-card" href={`/licoes/${l.slug}`} data-lesson={l.slug} data-state="new">
+                  <div class="lesson-card__top">
+                    <span class="chip">{l.level}</span>
+                    <span class="lesson-card__min">{l.minutes} min · {l.steps.length} passos</span>
+                    <span class="lesson-card__state" aria-hidden="true" />
+                  </div>
+                  <h4>{l.title}</h4>
+                  <p>{l.summary}</p>
+                </a>
+              ))}
+            </div>
+          </div>
+        );
+      })
+    }
+  </section>
+</Base>

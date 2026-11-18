@@ -1,0 +1,17 @@
+---
+import Base from '../layouts/Base.astro';
+import Lab from '../components/Lab.tsx';
+---
+
+<Base title="Laboratório" description="Sandbox de arquitetura: escolha uma topologia, ajuste cada componente e injete falhas para ver o sistema reagir." wide>
+  <header class="lesson-head">
+    <nav class="crumbs" aria-label="Você está em"><a href="/">Início</a><span aria-hidden="true">/</span><span>Laboratório</span></nav>
+    <div class="lesson-head__row">
+      <div>
+        <h1 class="lesson-head__title">Laboratório</h1>
+        <p class="lesson-head__summary">Sem roteiro. Escolha uma topologia, clique em qualquer componente e tente quebrá-la, depois conserte.</p>
+      </div>
+    </div>
+  </header>
+  <Lab client:load />
+</Base>

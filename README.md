@@ -1,0 +1,25 @@
+# Sistemas que Escalam
+
+Curso interativo de system design em que **cada número vem de uma simulação**. Você mexe nos parâmetros, derruba servidores, cumpre desafios e vê p95, erros e custo reagirem ao vivo.
+
+Reconstrução crítica de [designed-to-scale.vercel.app](https://designed-to-scale.vercel.app). A análise está em [`docs/ANALISE.md`](docs/ANALISE.md) e os padrões do projeto em [`docs/PADROES.md`](docs/PADROES.md).
+
+## Rodando
+
+```bash
+npm install
+npm run dev       # http://localhost:4321
+npm test          # motor + validação de todas as lições
+npm run build     # astro check + build estático em dist/
+```
+
+## O que tem
+
+- **8 lições** em 5 capítulos (latência, escala, balanceamento, cache, replicação, filas, rate limiting, timeouts e retries), com 50 passos simulados, 11 desafios e um quiz por lição.
+- **Laboratório**: 6 topologias, inspetor por componente e injeção de falhas.
+- Busca `⌘K` ou `/` por lições, passos e termos do glossário.
+- Progresso local, deep link por passo (`/licoes/cache#passo-3`), temas claro e escuro, mobile e teclado (`←` `→` `espaço` `R` `F`).
+
+## Stack
+
+Astro 5 (HTML estático por rota) com ilhas React 19 e TypeScript. Testes com Vitest. Sem biblioteca de UI: o design system está em `src/styles/`.

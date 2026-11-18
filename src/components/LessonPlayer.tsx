@@ -1,0 +1,367 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CHAPTERS, getLesson, neighbors } from '@/course/curriculum';
+import type { Challenge, StepKind } from '@/course/types';
+import { progress, useProgress } from '@/lib/progress';
+import type { Snapshot } from '@/lib/sim/types';
+import { ControlList } from './Controls';
+import { Icon } from './Icon';
+import { MetricStrip } from './Metrics';
+import { Quiz } from './Quiz';
+import { rich } from './RichText';
+import { SimView } from './SimView';
+import { SPEEDS, useSimulation } from './useSimulation';
+
+export const KIND: Record<StepKind, { label: string; icon: string }> = {
+  problema: { label: 'Problema', icon: 'alert' },
+  solucao: { label: 'Solução', icon: 'sparkles' },
+  tecnica: { label: 'Técnica', icon: 'wrench' },
+  experimento: { label: 'Experimento', icon: 'flask' },
+  desafio: { label: 'Desafio', icon: 'target' },
+};
+
+const CALLOUT = {
+  alerta: { label: 'Atenção', icon: 'alert' },
+  dica: { label: 'Dica', icon: 'bulb' },
+  ideia: { label: 'Ideia-chave', icon: 'sparkles' },
+};
+
+
+const UI_HOLD_MS = 2500;
+
+function useChallenge(ch: Challenge | undefined, snap: Snapshot | null, resetKey: unknown, onSolve: () => void) {
+  const since = useRef<number | null>(null);
+  const [solved, setSolved] = useState(false);
+  const [held, setHeld] = useState(0);
+  useEffect(() => {
+    since.current = null;
+    setSolved(false);
+    setHeld(0);
+  }, [resetKey]);
+  const pass = ch && snap ? ch.conditions.map((c) => c.test(snap)) : [];
+  useEffect(() => {
+    if (!ch || !snap || solved) return;
+    if (pass.every(Boolean)) {
+      since.current ??= snap.t;
+      // Na UI o hold é limitado a 2,5 s de simulação: os testes exigem o holdMs completo,
+      // mas o aluno não deve esperar ~15 s reais para ver o resultado.
+      const h = Math.min(1, (snap.t - since.current) / Math.min(ch.holdMs ?? 3000, UI_HOLD_MS));
+      setHeld(h);
+      if (h >= 1) {
+        setSolved(true);
+        onSolve();
+      }
+    } else {
+      since.current = null;
+      setHeld(0);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snap]);
+  return { pass, solved, held };
+}
+
+export default function LessonPlayer({ slug }: { slug: string }) {
+  const lesson = getLesson(slug)!;
+  const chapter = CHAPTERS.find((c) => c.id === lesson.chapter)!;
+  const { next } = neighbors(slug);
+  const total = lesson.steps.length;
+  const [index, setIndex] = useState(0); // total = quiz
+  const [runs, setRuns] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  const [speed, setSpeed] = useState(lesson.steps[0].speed ?? 0.4);
+  const [finished, setFinished] = useState<number | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const prog = useProgress();
+
+  const onQuiz = index >= total;
+  const step = lesson.steps[Math.min(index, total - 1)];
+  const resetKey = `${index}:${runs}`;
+
+  const sim = useSimulation({
+    scenario: step.scenario,
+    speed,
+    playing,
+    warmupMs: step.warmupMs,
+    script: step.script,
+    resetKey,
+  });
+
+  const ch = useChallenge(step.challenge, sim.snap, resetKey, () => progress.challenge(slug, index));
+
+  const go = useCallback(
+    (i: number) => {
+      const n = Math.max(0, Math.min(total, i));
+      setIndex(n);
+      const s = lesson.steps[n];
+      if (s) setSpeed(s.speed ?? 0.4);
+      setPlaying(true);
+      const hash = n >= total ? '#quiz' : `#passo-${n + 1}`;
+      if (location.hash !== hash) history.replaceState(null, '', hash);
+      if (n < total) progress.visit(slug, n);
+    },
+    [lesson, slug, total],
+  );
+
+  // passo inicial a partir da URL (deep link compartilhável)
+  useEffect(() => {
+    const fromHash = (initial: boolean) => {
+      const m = location.hash.match(/^#passo-(\d+)$/);
+      if (m) go(Number(m[1]) - 1);
+      else if (location.hash === '#quiz') go(total);
+      else if (initial) progress.visit(slug, 0);
+      else return;
+      if (!initial) window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    fromHash(true);
+    const onHash = () => fromHash(false);
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // atalhos de teclado
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('input, textarea, select, [contenteditable], .palette') || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'ArrowRight') go(index + 1);
+      else if (e.key === 'ArrowLeft') go(index - 1);
+      else if (e.key === ' ' && !onQuiz && !t.closest('button')) setPlaying((p) => !p);
+      else if (e.key.toLowerCase() === 'r' && !onQuiz) setRuns((r) => r + 1);
+      else if (e.key.toLowerCase() === 'f' && !onQuiz) toggleFullscreen();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const toggleFullscreen = () => {
+    const el = stageRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) document.exitFullscreen();
+    else el.requestFullscreen?.().catch(() => {});
+  };
+
+  const applySolution = () => {
+    for (const s of step.challenge?.solution ?? []) {
+      if (s.param === 'down') sim.setDown(s.node, s.value as boolean);
+      else sim.setParam(s.node, s.param, s.value as never);
+    }
+  };
+
+  const api = { sim: sim.simRef.current, setParam: sim.setParam, setDown: sim.setDown };
+  const challengeDone = !!prog.challenges[`${slug}:${index}`];
+
+  return (
+    <div className="player" style={{ ['--chapter' as string]: chapter.hue }}>
+      <nav className="steps" aria-label="Passos da lição">
+        {lesson.steps.map((s, i) => {
+          const seen = (prog.seen[slug] ?? -1) >= i;
+          return (
+            <button
+              key={i}
+              type="button"
+              className={`steps__item${i === index ? ' is-current' : ''}${seen ? ' is-seen' : ''}`}
+              onClick={() => go(i)}
+              aria-current={i === index ? 'step' : undefined}
+              title={`${i + 1}. ${s.title}`}
+            >
+              <span className="steps__bar" />
+              <span className="steps__label">
+                <Icon name={KIND[s.kind].icon} size={13} stroke={2} />
+                {s.title}
+              </span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          className={`steps__item steps__item--quiz${onQuiz ? ' is-current' : ''}${prog.done[slug] ? ' is-seen' : ''}`}
+          onClick={() => go(total)}
+          title="Quiz final"
+        >
+          <span className="steps__bar" />
+          <span className="steps__label">
+            <Icon name="check" size={13} stroke={2.2} />
+            Quiz
+          </span>
+        </button>
+      </nav>
+
+      {onQuiz ? (
+        <section className="card quizcard">
+          <p className="eyebrow">Revisão · {lesson.quiz.length} perguntas</p>
+          <h2 className="h2">O que ficou?</h2>
+          <p className="lead">Responda sem voltar nos passos. Errar aqui é barato, em produção não é.</p>
+          {finished === null ? (
+            <Quiz
+              questions={lesson.quiz}
+              onFinish={(score) => {
+                progress.finish(slug, score);
+                setFinished(score);
+              }}
+            />
+          ) : (
+            <div className="finish">
+              <div className="finish__badge">
+                <Icon name="check" size={28} stroke={2.4} />
+              </div>
+              <h3>Lição concluída</h3>
+              <p>
+                {finished}/{lesson.quiz.length} no quiz. O progresso fica salvo neste navegador.
+              </p>
+              <div className="finish__actions">
+                {next ? (
+                  <a className="btn btn--primary" href={`/licoes/${next.slug}`}>
+                    Próxima: {next.title} <Icon name="right" size={16} />
+                  </a>
+                ) : (
+                  <a className="btn btn--primary" href="/lab">
+                    Abrir o laboratório <Icon name="flask" size={16} />
+                  </a>
+                )}
+                <a className="btn" href="/#curso">
+                  Ver o curso
+                </a>
+              </div>
+            </div>
+          )}
+        </section>
+      ) : (
+        <div className="player__grid">
+          <section className="card stage" ref={stageRef} aria-label="Simulação">
+            <div className="stage__bar">
+              <div className="stage__status">
+                <span className={`live${playing ? ' is-on' : ''}`} />
+                {playing ? 'Simulando' : 'Pausado'}
+                {sim.snap && <span className="stage__clock">t = {(sim.snap.t / 1000).toFixed(1)} s</span>}
+              </div>
+              <div className="stage__tools">
+                <button type="button" className="iconbtn" onClick={() => setPlaying((p) => !p)} title={playing ? 'Pausar (espaço)' : 'Continuar (espaço)'}>
+                  <Icon name={playing ? 'pause' : 'play'} size={15} />
+                </button>
+                <div className="segmented segmented--sm" role="radiogroup" aria-label="Velocidade">
+                  {SPEEDS.map((s) => (
+                    <button key={s.v} type="button" role="radio" aria-checked={speed === s.v} className={speed === s.v ? 'is-on' : ''} title={s.title} onClick={() => setSpeed(s.v)}>
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+                <button type="button" className="iconbtn" onClick={() => sim.fastForward(10_000)} title="Pular 10 s de simulação">
+                  <Icon name="zap" size={15} />
+                </button>
+                <button type="button" className="iconbtn" onClick={() => setRuns((r) => r + 1)} title="Reiniciar o passo (R)">
+                  <Icon name="reset" size={15} />
+                </button>
+                <button type="button" className="iconbtn" onClick={toggleFullscreen} title="Tela cheia (F)">
+                  <Icon name="expand" size={15} />
+                </button>
+              </div>
+            </div>
+            <div className="stage__canvas">
+              <SimView
+                scenario={step.scenario}
+                simRef={sim.simRef}
+                snap={sim.snap}
+                epoch={sim.epoch}
+                speed={speed}
+                highlight={step.highlight}
+                ariaLabel={`Diagrama: ${step.title}`}
+              />
+            </div>
+            {sim.events.length > 0 && (
+              <ol className="ticker" aria-live="polite">
+                {sim.events.slice(-3).map((e, i) => (
+                  <li key={`${e.at}-${i}`}>
+                    <span>t+{(e.at / 1000).toFixed(1)} s</span> {e.label}
+                  </li>
+                ))}
+              </ol>
+            )}
+            <div className="legend" aria-hidden="true">
+              <span><i className="lg lg--read" />pedido</span>
+              <span><i className="lg lg--write" />escrita</span>
+              <span><i className="lg lg--heavy" />pesado</span>
+              <span><i className="lg lg--ok" />resposta</span>
+              <span><i className="lg lg--fail" />erro</span>
+            </div>
+          </section>
+
+          <aside className="card narrative" key={index}>
+            <p className={`kind kind--${step.kind}`}>
+              <Icon name={KIND[step.kind].icon} size={14} stroke={2} />
+              {KIND[step.kind].label}
+              <span className="kind__count">
+                {index + 1} / {total}
+              </span>
+            </p>
+            <h2 className="narrative__title">{step.title}</h2>
+            <div className="prose">
+              {step.body.map((p, i) => (
+                <p key={i}>{rich(p)}</p>
+              ))}
+            </div>
+            {step.callout && (
+              <div className={`callout callout--${step.callout.kind}`}>
+                <Icon name={CALLOUT[step.callout.kind].icon} size={16} />
+                <div>
+                  <b>{CALLOUT[step.callout.kind].label}</b>
+                  <p>{rich(step.callout.text)}</p>
+                </div>
+              </div>
+            )}
+
+            {step.challenge && (
+              <div className={`challenge${ch.solved ? ' is-solved' : ''}`}>
+                <div className="challenge__head">
+                  <Icon name={ch.solved ? 'check' : 'target'} size={16} stroke={2.2} />
+                  <b>{ch.solved ? 'Desafio cumprido' : 'Desafio'}</b>
+                  {challengeDone && !ch.solved && <span className="chip chip--good">já feito</span>}
+                </div>
+                <p>{rich(step.challenge.goal)}</p>
+                <ul className="challenge__conds">
+                  {step.challenge.conditions.map((c, i) => (
+                    <li key={i} className={ch.pass[i] ? 'is-pass' : ''}>
+                      <Icon name={ch.pass[i] ? 'check' : 'x'} size={13} stroke={2.4} />
+                      {c.label}
+                    </li>
+                  ))}
+                </ul>
+                {!ch.solved && (
+                  <div className="challenge__hold" aria-label="Estabilidade">
+                    <span style={{ width: `${ch.held * 100}%` }} />
+                  </div>
+                )}
+                {!ch.solved && (
+                  <button type="button" className="linkbtn" onClick={applySolution}>
+                    Mostrar uma solução
+                  </button>
+                )}
+              </div>
+            )}
+
+            {step.controls && step.controls.length > 0 && (
+              <div className="tryit">
+                <p className="eyebrow">Experimente</p>
+                <ControlList controls={step.controls} api={api} />
+              </div>
+            )}
+
+            <div className="narrative__nav">
+              <button type="button" className="btn" onClick={() => go(index - 1)} disabled={index === 0}>
+                <Icon name="left" size={16} /> Anterior
+              </button>
+              <button type="button" className="btn btn--primary" onClick={() => go(index + 1)}>
+                {index === total - 1 ? 'Ir para o quiz' : 'Próximo'} <Icon name="right" size={16} />
+              </button>
+            </div>
+          </aside>
+
+          <div className="player__metrics">
+            <MetricStrip keys={step.watch} snap={sim.snap} history={sim.history} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

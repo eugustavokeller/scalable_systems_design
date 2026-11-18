@@ -1,0 +1,86 @@
+---
+import Base from '../../layouts/Base.astro';
+import LessonPlayer from '../../components/LessonPlayer.tsx';
+import { CHAPTERS, LESSONS, neighbors } from '../../course/curriculum';
+import { plain } from '../../components/RichText';
+import type { Lesson } from '../../course/types';
+
+export function getStaticPaths() {
+  return LESSONS.map((lesson) => ({ params: { slug: lesson.slug }, props: { lesson } }));
+}
+
+const { lesson } = Astro.props as { lesson: Lesson };
+const chapter = CHAPTERS.find((c) => c.id === lesson.chapter)!;
+const { prev, next } = neighbors(lesson.slug);
+const num = LESSONS.indexOf(lesson) + 1;
+---
+
+<Base title={lesson.title} description={lesson.summary} wide>
+  <header class="lesson-head" style={`--chapter:${chapter.hue}`}>
+    <nav class="crumbs" aria-label="Você está em">
+      <a href="/#curso">Curso</a>
+      <span aria-hidden="true">/</span>
+      <span>{chapter.num} · {chapter.title}</span>
+    </nav>
+    <div class="lesson-head__row">
+      <div>
+        <h1 class="lesson-head__title"><span class="lesson-head__num">{String(num).padStart(2, '0')}</span>{lesson.title}</h1>
+        <p class="lesson-head__summary">{lesson.summary}</p>
+      </div>
+      <div class="lesson-head__meta">
+        <span class="chip">{lesson.level}</span>
+        <span class="chip">{lesson.minutes} min</span>
+      </div>
+    </div>
+  </header>
+
+  <LessonPlayer client:load slug={lesson.slug} />
+
+  <section class="outline">
+    <details>
+      <summary>
+        <span>Roteiro completo e objetivos</span>
+        <small>versão em texto, útil para revisar, imprimir ou usar leitor de tela</small>
+      </summary>
+      <div class="outline__body">
+        <h2>Ao final você vai saber</h2>
+        <ul>{lesson.goals.map((g) => <li>{g}</li>)}</ul>
+        <ol>
+          {
+            lesson.steps.map((s, i) => (
+              <li>
+                <a href={`#passo-${i + 1}`}>
+                  <b>{s.title}</b>
+                </a>
+                {s.body.map((p) => (
+                  <p>{plain(p)}</p>
+                ))}
+              </li>
+            ))
+          }
+        </ol>
+      </div>
+    </details>
+  </section>
+
+  <nav class="pager" aria-label="Outras lições">
+    {
+      prev ? (
+        <a href={`/licoes/${prev.slug}`} class="pager__link">
+          <small>← Anterior</small>
+          <b>{prev.title}</b>
+        </a>
+      ) : (
+        <span />
+      )
+    }
+    {
+      next && (
+        <a href={`/licoes/${next.slug}`} class="pager__link pager__link--next">
+          <small>Próxima →</small>
+          <b>{next.title}</b>
+        </a>
+      )
+    }
+  </nav>
+</Base>

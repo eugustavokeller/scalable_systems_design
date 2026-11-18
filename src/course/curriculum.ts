@@ -1,0 +1,37 @@
+import type { Chapter, Lesson } from './types';
+
+export const CHAPTERS: Chapter[] = [
+  { id: 'fundamentos', num: '01', title: 'Fundamentos', blurb: 'Latência, vazão e por que filas mandam em tudo.', hue: 'var(--hue-sand)' },
+  { id: 'escala', num: '02', title: 'Escala', blurb: 'Mais máquinas, balanceamento e cache.', hue: 'var(--hue-teal)' },
+  { id: 'dados', num: '03', title: 'Dados', blurb: 'Réplicas, consistência e o custo de copiar.', hue: 'var(--hue-violet)' },
+  { id: 'comunicacao', num: '04', title: 'Comunicação', blurb: 'Trabalho assíncrono e desacoplamento.', hue: 'var(--hue-amber)' },
+  { id: 'confiabilidade', num: '05', title: 'Confiabilidade', blurb: 'Limites, timeouts e falhas em cascata.', hue: 'var(--hue-rose)' },
+];
+
+/** Ordem do curso. Adicionar uma lição = criar o arquivo + colocar o slug aqui. */
+export const ORDER = [
+  'latencia-e-vazao',
+  'escala-vertical-horizontal',
+  'balanceamento-de-carga',
+  'cache',
+  'replicacao',
+  'filas',
+  'rate-limiting',
+  'timeouts-e-retries',
+] as const;
+
+const modules = import.meta.glob<{ lesson: Lesson }>('./lessons/*.ts', { eager: true });
+
+const bySlug = new Map<string, Lesson>();
+for (const m of Object.values(modules)) bySlug.set(m.lesson.slug, m.lesson);
+
+export const LESSONS: Lesson[] = ORDER.map((s) => bySlug.get(s)).filter((l): l is Lesson => !!l);
+
+export const getLesson = (slug: string) => bySlug.get(slug);
+
+export const lessonsOf = (chapter: Chapter['id']) => LESSONS.filter((l) => l.chapter === chapter);
+
+export function neighbors(slug: string) {
+  const i = LESSONS.findIndex((l) => l.slug === slug);
+  return { prev: LESSONS[i - 1], next: LESSONS[i + 1] };
+}

@@ -1,0 +1,293 @@
+import { useMemo, useState } from 'react';
+import { cache, db, lb, limiter, pool, queue, server, users, worker } from '@/course/builders';
+import type { Control } from '@/course/types';
+import type { MetricKey, NodeKind, NodeSpec, Scenario } from '@/lib/sim/types';
+import { ControlList } from './Controls';
+import { Icon } from './Icon';
+import { MetricStrip } from './Metrics';
+import { SimView } from './SimView';
+import { SPEEDS, useSimulation } from './useSimulation';
+
+interface Preset {
+  id: string;
+  name: string;
+  blurb: string;
+  scenario: Scenario;
+}
+
+const PRESETS: Preset[] = [
+  {
+    id: 'monolito',
+    name: 'Monólito',
+    blurb: 'Um servidor, um banco. O ponto de partida de todo sistema.',
+    scenario: {
+      nodes: [
+        users('users', { target: 'app', rps: 60, writeRatio: 0.1 }),
+        server('app', { downstream: 'db' }, { label: 'App' }),
+        db('db'),
+      ],
+    },
+  },
+  {
+    id: 'pool',
+    name: 'Pool + LB',
+    blurb: 'Escala horizontal com balanceador e health checks.',
+    scenario: {
+      nodes: [
+        users('users', { target: 'lb', rps: 180, writeRatio: 0.1 }),
+        lb('lb', { targets: ['a', 'b', 'c'], strategy: 'least-conn', healthChecks: true }),
+        ...pool(3, { downstream: 'db' }),
+        db('db', { concurrency: 16 }),
+      ],
+    },
+  },
+  {
+    id: 'cache',
+    name: 'Com cache',
+    blurb: 'Cache-aside na frente de um banco lento.',
+    scenario: {
+      nodes: [
+        users('users', { target: 'lb', rps: 160, writeRatio: 0.05 }),
+        lb('lb', { targets: ['a', 'b'], strategy: 'least-conn', healthChecks: true }),
+        ...pool(2, { downstream: 'cache', concurrency: 8 }),
+        cache('cache', { downstream: 'db', capacity: 300 }),
+        db('db', { serviceMs: 60 }),
+      ],
+    },
+  },
+  {
+    id: 'replicas',
+    name: 'Réplicas de leitura',
+    blurb: 'Primário para escritas, réplicas para leituras e o atraso entre eles.',
+    scenario: {
+      nodes: [
+        users('users', { target: 'lb', rps: 220, writeRatio: 0.15, keys: 300 }),
+        lb('lb', { targets: ['a', 'b'], strategy: 'least-conn', healthChecks: true }),
+        ...pool(2, { readFrom: ['r1', 'r2'], writeTo: 'p', concurrency: 10 }),
+        db('p', { serviceMs: 30 }, { label: 'Primário', y: 150 }),
+        db('r1', { replicaOf: 'p', lagMs: 300, serviceMs: 30 }, { label: 'Réplica 1', y: 280 }),
+        db('r2', { replicaOf: 'p', lagMs: 300, serviceMs: 30 }, { label: 'Réplica 2', y: 410 }),
+      ],
+    },
+  },
+  {
+    id: 'async',
+    name: 'Assíncrono',
+    blurb: 'A API enfileira, os workers processam no seu ritmo.',
+    scenario: {
+      nodes: [
+        users('users', { target: 'api', rps: 40 }),
+        server('api', { downstream: 'q', serviceMs: 10 }, { label: 'API', x: 330 }),
+        queue('q', { worker: 'w' }, { x: 600 }),
+        worker('w', { concurrency: 6, serviceMs: 250 }, { x: 870 }),
+      ],
+    },
+  },
+  {
+    id: 'borda',
+    name: 'Borda protegida',
+    blurb: 'Rate limiting por cliente contra um script abusivo.',
+    scenario: {
+      nodes: [
+        users('users', { target: 'rl', rps: 40 }, { group: 'normal', y: 190 }),
+        users('bot', { target: 'rl', rps: 260 }, { label: 'Script abusivo', group: 'bot', y: 370 }),
+        limiter('rl', { downstream: 'lb', perClientRps: 50, burst: 50 }),
+        lb('lb', { targets: ['a', 'b', 'c'], strategy: 'least-conn' }, { x: 500 }),
+        ...pool(3).map((n) => ({ ...n, x: 780 })),
+      ],
+    },
+  },
+];
+
+const RETRY = [
+  { value: 'none', label: 'Sem retry' },
+  { value: 'immediate', label: 'Imediato' },
+  { value: 'backoff', label: 'Backoff' },
+];
+
+/** Esquema de controles gerado por tipo de nó: qualquer topologia ganha um inspetor. */
+function controlsFor(n: NodeSpec): Control[] {
+  const id = n.id;
+  const down: Control = { type: 'down', node: id, label: n.label };
+  const map: Record<NodeKind, Control[]> = {
+    client: [
+      { type: 'slider', node: id, param: 'rps', label: 'Pedidos por segundo', min: 0, max: 600, step: 10, unit: '/s' },
+      { type: 'slider', node: id, param: 'writeRatio', label: 'Fração de escritas', min: 0, max: 0.6, step: 0.05 },
+      { type: 'slider', node: id, param: 'heavyRatio', label: 'Fração de pedidos pesados', min: 0, max: 0.3, step: 0.02 },
+      { type: 'slider', node: id, param: 'timeoutMs', label: 'Timeout', min: 100, max: 5000, step: 100, unit: 'ms' },
+      { type: 'select', node: id, param: 'retry', label: 'Retry', options: RETRY },
+    ],
+    lb: [
+      {
+        type: 'select',
+        node: id,
+        param: 'strategy',
+        label: 'Estratégia',
+        options: [
+          { value: 'round-robin', label: 'Round robin' },
+          { value: 'least-conn', label: 'Menos conexões' },
+          { value: 'p2c', label: '2 escolhas' },
+        ],
+      },
+      { type: 'toggle', node: id, param: 'healthChecks', label: 'Health checks' },
+      down,
+    ],
+    server: [
+      { type: 'slider', node: id, param: 'concurrency', label: 'Concorrência (núcleos)', min: 1, max: 32, step: 1 },
+      { type: 'slider', node: id, param: 'serviceMs', label: 'Tempo por pedido', min: 5, max: 400, step: 5, unit: 'ms' },
+      { type: 'slider', node: id, param: 'queueLimit', label: 'Limite da fila', min: 0, max: 200, step: 4 },
+      down,
+    ],
+    worker: [
+      { type: 'slider', node: id, param: 'concurrency', label: 'Workers', min: 1, max: 40, step: 1 },
+      { type: 'slider', node: id, param: 'serviceMs', label: 'Tempo por job', min: 20, max: 1000, step: 10, unit: 'ms' },
+      down,
+    ],
+    db: [
+      { type: 'slider', node: id, param: 'concurrency', label: 'Conexões', min: 1, max: 64, step: 1 },
+      { type: 'slider', node: id, param: 'serviceMs', label: 'Tempo por consulta', min: 2, max: 300, step: 2, unit: 'ms' },
+      ...(n.params.replicaOf
+        ? [{ type: 'slider', node: id, param: 'lagMs', label: 'Atraso de replicação', min: 0, max: 3000, step: 50, unit: 'ms' } as Control]
+        : []),
+      down,
+    ],
+    cache: [
+      { type: 'slider', node: id, param: 'capacity', label: 'Capacidade (itens)', min: 0, max: 2000, step: 20 },
+      { type: 'slider', node: id, param: 'ttlMs', label: 'TTL', min: 500, max: 60000, step: 500, unit: 'ms' },
+      down,
+    ],
+    queue: [{ type: 'slider', node: id, param: 'maxBacklog', label: 'Tamanho máximo', min: 10, max: 10000, step: 10 }],
+    limiter: [
+      { type: 'toggle', node: id, param: 'enabled', label: 'Limitar' },
+      { type: 'slider', node: id, param: 'perClientRps', label: 'Taxa por cliente', min: 1, max: 200, step: 1, unit: '/s' },
+      { type: 'slider', node: id, param: 'burst', label: 'Rajada (burst)', min: 1, max: 200, step: 1 },
+    ],
+  };
+  return map[n.kind];
+}
+
+function metricsFor(s: Scenario): MetricKey[] {
+  const kinds = new Set(s.nodes.map((n) => n.kind));
+  const keys: MetricKey[] = ['p95', 'errorRate', 'throughput'];
+  if (kinds.has('cache')) keys.push('hitRate', 'dbRps');
+  if (s.nodes.some((n) => n.params.replicaOf)) keys.push('staleRate');
+  if (kinds.has('queue')) keys.push('backlog', 'jobLatency');
+  keys.push('p99', 'amplification', 'cost');
+  return keys.slice(0, 7);
+}
+
+export default function Lab() {
+  const [presetId, setPresetId] = useState(PRESETS[1].id);
+  const [runs, setRuns] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  const [speed, setSpeed] = useState(0.4);
+  const preset = PRESETS.find((p) => p.id === presetId)!;
+  const [selected, setSelected] = useState<string | null>('users');
+
+  const sim = useSimulation({ scenario: preset.scenario, speed, playing, resetKey: `${presetId}:${runs}` });
+  const node = preset.scenario.nodes.find((n) => n.id === selected) ?? null;
+  const metricKeys = useMemo(() => metricsFor(preset.scenario), [preset]);
+  const api = { sim: sim.simRef.current, setParam: sim.setParam, setDown: sim.setDown };
+
+  return (
+    <div className="lab">
+      <div className="lab__presets" role="tablist" aria-label="Topologias">
+        {PRESETS.map((p) => (
+          <button
+            key={p.id}
+            role="tab"
+            aria-selected={p.id === presetId}
+            className={`preset${p.id === presetId ? ' is-on' : ''}`}
+            onClick={() => {
+              setPresetId(p.id);
+              setSelected(p.scenario.nodes[0].id);
+            }}
+          >
+            <b>{p.name}</b>
+            <span>{p.blurb}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="lab__grid">
+        <section className="card stage">
+          <div className="stage__bar">
+            <div className="stage__status">
+              <span className={`live${playing ? ' is-on' : ''}`} />
+              Clique em um componente para ajustá-lo
+            </div>
+            <div className="stage__tools">
+              <button type="button" className="iconbtn" onClick={() => setPlaying((p) => !p)} title={playing ? 'Pausar' : 'Continuar'}>
+                <Icon name={playing ? 'pause' : 'play'} size={15} />
+              </button>
+              <div className="segmented segmented--sm" role="radiogroup" aria-label="Velocidade">
+                {SPEEDS.map((s) => (
+                  <button key={s.v} type="button" role="radio" aria-checked={speed === s.v} className={speed === s.v ? 'is-on' : ''} onClick={() => setSpeed(s.v)}>
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              <button type="button" className="iconbtn" onClick={() => sim.fastForward(10_000)} title="Pular 10 s">
+                <Icon name="zap" size={15} />
+              </button>
+              <button type="button" className="iconbtn" onClick={() => setRuns((r) => r + 1)} title="Reiniciar">
+                <Icon name="reset" size={15} />
+              </button>
+            </div>
+          </div>
+          <div className="stage__canvas">
+            <SimView
+              scenario={preset.scenario}
+              simRef={sim.simRef}
+              snap={sim.snap}
+              epoch={sim.epoch}
+              speed={speed}
+              selected={selected}
+              onSelect={setSelected}
+            />
+          </div>
+        </section>
+
+        <aside className="card inspector" aria-live="polite">
+          {node ? (
+            <>
+              <p className="eyebrow">Inspetor</p>
+              <h2 className="narrative__title">{node.label}</h2>
+              <InspectorStats id={node.id} snap={sim.snap} />
+              <ControlList key={node.id} controls={controlsFor(node)} api={api} />
+            </>
+          ) : (
+            <p className="muted">Selecione um componente no diagrama.</p>
+          )}
+        </aside>
+
+        <div className="player__metrics">
+          <MetricStrip keys={metricKeys} snap={sim.snap} history={sim.history} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function InspectorStats({ id, snap }: { id: string; snap: ReturnType<typeof useSimulation>['snap'] }) {
+  const m = snap?.nodes[id];
+  if (!m) return null;
+  const rows: [string, string][] = [
+    ['Estado', m.down ? 'fora do ar' : m.healthy === false ? 'fora do pool' : 'no ar'],
+    ['Pedidos/s', Math.round(m.rps).toString()],
+  ];
+  if (m.util) rows.push(['Utilização', `${Math.round(m.util * 100)}%`]);
+  if (m.queue) rows.push(['Na fila', String(m.queue)]);
+  if (m.hitRate != null) rows.push(['Acerto', `${Math.round(m.hitRate * 100)}%`]);
+  if (m.limited != null) rows.push(['Limitados/s', Math.round(m.limited).toString()]);
+  return (
+    <dl className="stats">
+      {rows.map(([k, v]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
