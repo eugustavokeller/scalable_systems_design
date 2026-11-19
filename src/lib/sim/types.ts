@@ -112,6 +112,16 @@ export interface NodeParams {
   downstreamKinds?: ReqKind[];
   /** Timeout da chamada ao próximo salto (ausente = espera para sempre). A dependência não cancela o trabalho. */
   callTimeoutMs?: number;
+  /** Fração (0..1) dos pedidos que sofrem uma pausa rara (GC, disco). */
+  stallRatio?: number;
+  /** Duração da pausa (ms), somada ao tempo de serviço. Padrão 500. */
+  stallMs?: number;
+  /** Fan-out: depois do próprio serviço, chama todos estes nós em paralelo e espera todos. */
+  fanout?: string[];
+  /** Quantos dos `fanout` são chamados (os primeiros). Padrão: todos. */
+  fanoutCount?: number;
+  /** Pedido de reserva: sem resposta de uma chamada do fan-out em `hedgeMs`, manda uma segunda cópia e usa a primeira. */
+  hedgeMs?: number;
   /** Bulkhead: máximo de chamadas simultâneas ao próximo salto; acima disso, falha na hora com `full`. */
   callConcurrency?: number;
   /** Circuit breaker na chamada ao próximo salto. */
@@ -257,6 +267,8 @@ export interface Snapshot {
   monotonicRate: number | null;
   /** Fração (0..1) das leituras concluídas em banco que foram servidas por um primário. */
   primaryReadRate: number | null;
+  /** Fração (0..1) das chamadas de fan-out que precisaram de pedido de reserva. `null` sem fan-out. */
+  hedgeRate: number | null;
   /** Fração (0..1) das operações com efeito na janela que foram aplicadas mais de uma vez. `null` sem efeitos. */
   duplicateRate: number | null;
   /** Fração (0..1) das leituras de quórum que devolveram versão mais velha que a última escrita já confirmada. `null` sem coordenador. */

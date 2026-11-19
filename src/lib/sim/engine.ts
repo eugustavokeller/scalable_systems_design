@@ -306,7 +306,10 @@ class Station extends SimNode {
     this.running.add(job);
     const p = this.p;
     const factor = req.kind === 'heavy' ? (p.heavyFactor ?? 1) : req.kind === 'write' ? (p.writeFactor ?? 1) : 1;
-    const dur = serviceTime(this.sim.rng, (p.serviceMs ?? 10) * factor);
+    let dur = serviceTime(this.sim.rng, (p.serviceMs ?? 10) * factor);
+    // pausa rara (GC, disco): só consome o RNG quando configurada
+    const sr = p.stallRatio ?? 0;
+    if (sr > 0 && this.sim.rng() < sr) dur += p.stallMs ?? 500;
 
     const finish = (ok: boolean, code?: ReplyCode) => {
       if (!this.running.has(job)) return; // morreu no meio (crash)
@@ -319,12 +322,42 @@ class Station extends SimNode {
 
     this.sim.after(dur, () => {
       if (!this.running.has(job)) return;
+      if (p.fanout?.length) return this.fanoutCall(req, finish);
       if (p.replicas?.length) return this.quorumCall(req, finish);
       if (p.shards?.length) return this.shardCall(req, finish);
       const next = this.route(req);
       if (!next) return finish(true);
       this.call(next, req, finish);
     });
+  }
+
+  /** Fan-out: chama os `fanoutCount` primeiros em paralelo, cada um com pedido de reserva opcional. */
+  private fanoutCall(req: Req, finish: (ok: boolean, code?: ReplyCode) => void) {
+    const p = this.p;
+    const all = p.fanout!;
+    const targets = all.slice(0, Math.max(1, Math.min(all.length, Math.round(p.fanoutCount ?? all.length))));
+    let pending = targets.length;
+    let allOk = true;
+    for (const t of targets) {
+      let settled = false;
+      let hedged = false;
+      const leg = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        this.sim.recordFanoutLeg(hedged);
+        allOk &&= ok;
+        if (--pending === 0) finish(allOk, allOk ? undefined : '503');
+      };
+      this.sim.send(this.id, t, { ...req, id: this.sim.nextId() }, leg);
+      const h = p.hedgeMs;
+      if (h != null) {
+        this.sim.after(h, () => {
+          if (settled) return;
+          hedged = true;
+          this.sim.send(this.id, t, { ...req, id: this.sim.nextId() }, leg);
+        });
+      }
+    }
   }
 
   /** Réplica de quórum: maior versão aplicada por chave. */
@@ -1070,6 +1103,12 @@ export class Sim {
     if (this.effectLog.length > 50_000) this.effectLog = this.effectLog.filter((e) => e.t > this.now - this.windowMs);
   }
 
+  private fanoutLog: { t: number; hedged: 0 | 1 }[] = [];
+  recordFanoutLeg(hedged: boolean) {
+    this.fanoutLog.push({ t: this.now, hedged: hedged ? 1 : 0 });
+    if (this.fanoutLog.length > 100_000) this.fanoutLog = this.fanoutLog.filter((e) => e.t > this.now - this.windowMs);
+  }
+
   private quorumLog: { t: number; stale: 0 | 1 }[] = [];
   recordQuorumRead(stale: boolean) {
     this.quorumLog.push({ t: this.now, stale: stale ? 1 : 0 });
@@ -1126,6 +1165,7 @@ export class Sim {
     this.jobs = this.jobs.filter((j) => j.t > from);
     this.quorumLog = this.quorumLog.filter((e) => e.t > from);
     this.effectLog = this.effectLog.filter((e) => e.t > from);
+    this.fanoutLog = this.fanoutLog.filter((e) => e.t > from);
     const dups = this.effectLog.reduce((a, e) => a + e.dup, 0);
     const firsts = this.effectLog.length - dups;
     this.readLog = this.readLog.filter((e) => e.t > from);
@@ -1277,6 +1317,11 @@ export class Sim {
       rywRate: tot.rywDen ? tot.rywNum / tot.rywDen : null,
       monotonicRate: tot.monoDen ? tot.monoNum / tot.monoDen : null,
       primaryReadRate: tot.reads ? tot.primary / tot.reads : null,
+      hedgeRate: [...this.nodes.values()].some((n) => n.p.fanout?.length)
+        ? this.fanoutLog.length
+          ? this.fanoutLog.reduce((a, e) => a + e.hedged, 0) / this.fanoutLog.length
+          : 0
+        : null,
       duplicateRate: this.effectLog.length ? Math.min(1, dups / Math.max(1, firsts)) : null,
       quorumStaleRate: [...this.nodes.values()].some((n) => n.p.replicas?.length)
         ? this.quorumLog.length
@@ -1322,6 +1367,7 @@ export function edgesOf(scn: Scenario): Edge[] {
     add(n.id, p.downstream);
     for (const t of p.shards ?? []) add(n.id, t);
     for (const t of p.replicas ?? []) add(n.id, t);
+    for (const t of p.fanout ?? []) add(n.id, t);
     for (const t of p.readFrom ?? []) add(n.id, t);
     add(n.id, p.writeTo);
     add(n.id, p.worker, 'async');

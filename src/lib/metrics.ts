@@ -74,6 +74,12 @@ export const METRICS: Record<MetricKey, MetricDef> = {
     fmt: (v) => pct(v == null ? null : v * 100),
     level: (v) => (v == null ? 'none' : v < 0.15 ? 'good' : v < 0.5 ? 'warn' : 'bad'),
   },
+  hedgeRate: {
+    label: 'Pedidos de reserva',
+    hint: 'Fração das chamadas a backends que demoraram mais que o limite e ganharam uma segunda cópia: carga extra nos backends.',
+    fmt: (v) => pct(v == null ? null : v * 100),
+    level: (v) => (v == null ? 'none' : v < 0.05 ? 'good' : v < 0.2 ? 'warn' : 'bad'),
+  },
   duplicateRate: {
     label: 'Efeitos duplicados',
     hint: 'Operações (escritas, jobs) aplicadas mais de uma vez: a cobrança em dobro, o e-mail repetido.',

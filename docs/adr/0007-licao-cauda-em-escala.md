@@ -1,6 +1,6 @@
 # ADR 0007: Lição "A cauda em escala" (fan-out e pedidos de reserva)
 
-- **Status:** proposto (implementação começou pelas recomendações; ver "Perguntas em aberto")
+- **Status:** implementado pelas recomendações; aguarda a confirmação do Gustavo nas "Perguntas em aberto"
 - **Data:** 2026-11-19
 - **Afeta:** `src/lib/sim` (motor), `src/lib/metrics.ts`, `src/course/lessons/cauda-em-escala.ts`, `src/course/glossary/cauda-em-escala.ts`, `src/course/curriculum.ts`, `src/components/Lab.tsx`
 
@@ -39,6 +39,12 @@ Testes: pausa rara pouco afeta o p99 de um serviço; p95 do fan-out cresce com N
 ## 3. Laboratório
 
 Topologia 12 "Fan-out": `users` → `page` (fan-out para até 10 backends com `stallRatio` 0,01). Inspetor: `fanoutCount`, `hedgeMs`; backends: `stallRatio`, `stallMs`. Painel: `p50`, `p95`, `p99`, `hedgeRate`, `throughput`.
+
+## Revisões depois da implementação (2026-11-19)
+
+- **R1. Números medidos** (10 backends de 20 ms com 1% de pausas de 500 ms, 40 páginas/s): p95 da página 89 ms com 1 serviço, 566 ms com 10. Reserva em 40 ms: p95 ~110 ms com ~7% de cópias; em 200 ms: p95 ~265 ms.
+- **R2. O ponto certo da reserva sobe com a carga.** A 160 páginas/s, reserva em 10 ms satura os serviços (mediana de 87 para ~270 ms); 40 ms ainda dá 16% de cópias; o ponto bom é ~80 ms (p95 ~150 ms, ~1% de cópias). O passo 4 começa em 80 ms e o texto explica por quê.
+- **R3. A cópia vai ao mesmo serviço.** A pausa é sorteada por pedido, então a cópia escapa dela sem precisar de outra réplica. Na vida real a cópia costuma ir a outra réplica; o efeito na cauda é o mesmo.
 
 ## Perguntas em aberto (decisões do Gustavo)
 

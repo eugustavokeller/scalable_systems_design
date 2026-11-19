@@ -11,6 +11,7 @@ export const CHAPTERS: Chapter[] = [
 /** Ordem do curso. Adicionar uma lição = criar o arquivo + colocar o slug aqui. */
 export const ORDER = [
   'latencia-e-vazao',
+  'cauda-em-escala',
   'escala-vertical-horizontal',
   'balanceamento-de-carga',
   'cache',

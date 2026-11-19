@@ -23,6 +23,9 @@ const SHARD_IDS = ['s1', 's2', 's3', 's4', 's5', 's6'];
 /** Réplicas sem líder da topologia `quorum`. */
 const QUORUM_IDS = ['r1', 'r2', 'r3'];
 const QUORUM_Y = spread(3, 150);
+/** Backends da topologia `fanout`. */
+const FANOUT_IDS = Array.from({ length: 10 }, (_, i) => `b${i + 1}`);
+const FANOUT_Y = spread(10, 46);
 
 const PRESETS: Preset[] = [
   {
@@ -217,6 +220,20 @@ const PRESETS: Preset[] = [
       ],
     },
   },
+  {
+    id: 'fanout',
+    name: 'Fan-out',
+    blurb: 'Uma página que chama dez serviços. Veja a pausa rara de cada um virar a cauda de todos, e corte com pedidos de reserva.',
+    scenario: {
+      nodes: [
+        users('users', { target: 'page', rps: 40 }),
+        server('page', { concurrency: 128, serviceMs: 5, queueLimit: 200, fanout: FANOUT_IDS, fanoutCount: 10, hedgeMs: 300 }, { label: 'Página' }),
+        ...FANOUT_IDS.map((id, i) =>
+          server(id, { concurrency: 8, serviceMs: 20, stallRatio: 0.01, stallMs: 500 }, { label: `Serviço ${i + 1}`, x: COL.data, y: FANOUT_Y[i] }),
+        ),
+      ],
+    },
+  },
 ];
 
 const SHARD_STRATEGY = [
@@ -296,6 +313,18 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
             { type: 'toggle', node: id, param: 'readRepair', label: 'Read repair' },
           ] as Control[])
         : []),
+      ...(n.params.fanout?.length
+        ? ([
+            { type: 'slider', node: id, param: 'fanoutCount', label: 'Serviços chamados', min: 1, max: n.params.fanout.length, step: 1 },
+            { type: 'slider', node: id, param: 'hedgeMs', label: 'Pedir reserva depois de', min: 5, max: 300, step: 5, unit: 'ms' },
+          ] as Control[])
+        : []),
+      ...(n.params.stallRatio != null
+        ? ([
+            { type: 'slider', node: id, param: 'stallRatio', label: 'Pedidos com pausa', min: 0, max: 0.1, step: 0.005 },
+            { type: 'slider', node: id, param: 'stallMs', label: 'Duração da pausa', min: 50, max: 2000, step: 50, unit: 'ms' },
+          ] as Control[])
+        : []),
       ...(n.params.shards?.length
         ? ([
             { type: 'slider', node: id, param: 'shardCount', label: 'Shards em uso', min: 1, max: n.params.shards.length, step: 1 },
@@ -358,6 +387,7 @@ function hasSessions(s: Scenario) {
 }
 
 function metricsFor(s: Scenario): WatchKey[] {
+  if (s.nodes.some((n) => n.params.fanout?.length)) return ['p50', 'p95', 'p99', 'hedgeRate', 'throughput'];
   if (s.nodes.some((n) => n.params.visibilityMs != null)) return ['duplicateRate', 'amplification', 'backlog', 'jobLatency', 'errorRate', 'p95'];
   if (s.nodes.some((n) => n.params.replicas?.length))
     return ['p95@escrita', 'p95@leitura', 'errorRate@escrita', 'errorRate@leitura', 'quorumStaleRate', 'dbRps'];
