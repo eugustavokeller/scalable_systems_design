@@ -71,3 +71,31 @@ describe('recursos', () => {
     expect(slow.nodes.d.bottleneck).toBe('disk');
   });
 });
+
+describe('catálogo de máquinas', () => {
+  it('machine aplica vCPU, RAM, rede, disco e custo; valor explícito vence', () => {
+    const sim = new Sim({ nodes: [node('a', 'server', { machine: 'small', ramGb: 16 })] });
+    const p = sim.node('a')!.p;
+    expect(p.vcpu).toBe(2);
+    expect(p.ramGb).toBe(16);
+    expect(p.costPerMonth).toBe(35);
+  });
+
+  it('trocar de máquina ao vivo muda a capacidade e o custo', () => {
+    const sim = new Sim({ nodes: [node('users', 'client', { target: 'a', rps: 100 }), node('a', 'server', { concurrency: 8, serviceMs: 40, queueLimit: 200, machine: 'small' })] });
+    for (let t = 1000; t <= 8000; t += 1000) {
+      sim.advanceTo(t);
+      sim.snapshot();
+    }
+    const small = sim.snapshot();
+    sim.setParam('a', 'machine', 'large');
+    for (let t = 9000; t <= 20_000; t += 1000) {
+      sim.advanceTo(t);
+      sim.snapshot();
+    }
+    const large = sim.snapshot();
+    expect(sim.node('a')!.p.vcpu).toBe(8);
+    expect(large.cost).toBeGreaterThan(small.cost);
+    expect(large.p95!).toBeLessThan(small.p95! / 2);
+  });
+});

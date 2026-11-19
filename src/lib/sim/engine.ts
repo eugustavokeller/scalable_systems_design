@@ -1,4 +1,5 @@
 import { EventHeap } from './heap';
+import { MACHINE_FIELDS, machineParams } from './machines';
 import { expo, mulberry32, percentile, serviceTime, zipfSampler } from './random';
 import type {
   BreakerState,
@@ -1025,7 +1026,9 @@ export class Sim {
     this.rng = mulberry32(this.seed);
     this.windowMs = scenario.windowMs ?? 3000;
     for (const raw of scenario.nodes) {
-      const spec: NodeSpec = { ...raw, params: { ...DEFAULTS[raw.kind], ...raw.params } };
+      // máquina do catálogo entre os padrões e os valores explícitos do nó (que vencem)
+      const spec: NodeSpec = { ...raw, params: { ...DEFAULTS[raw.kind], ...machineParams(raw.params.machine), ...raw.params } };
+      this.explicit.set(raw.id, new Set(Object.keys(raw.params)));
       this.nodes.set(spec.id, new KINDS[spec.kind](this, spec));
     }
     for (const n of this.nodes.values()) n.start();
@@ -1199,9 +1202,19 @@ export class Sim {
 
   // ---- controle em tempo real ------------------------------------------------
 
+  /** Parâmetros declarados no cenário de cada nó (não são sobrescritos por troca de máquina). */
+  private explicit = new Map<string, Set<string>>();
+
   setParam<K extends keyof NodeParams>(id: string, key: K, value: NodeParams[K]) {
     const n = this.nodes.get(id);
-    if (n) n.spec.params[key] = value;
+    if (!n) return;
+    n.spec.params[key] = value;
+    if (key === 'machine') {
+      // trocar de máquina aplica vCPU, RAM, rede, disco e custo, menos o que o cenário fixou
+      const m = machineParams(value as string);
+      const fixed = this.explicit.get(id) ?? new Set();
+      for (const f of MACHINE_FIELDS) if (!fixed.has(f) && m[f] != null) n.spec.params[f] = m[f] as never;
+    }
   }
   getParam<K extends keyof NodeParams>(id: string, key: K): NodeParams[K] | undefined {
     return this.nodes.get(id)?.spec.params[key];
@@ -1335,7 +1348,7 @@ export class Sim {
         if (ram != null) res.ram = ram;
         const net = n.netUsage(now);
         if (net != null) res.net = net;
-        if (n.p.diskIops != null) res.disk = (n.io.get(now) * 1000) / n.p.diskIops;
+        if (n.p.diskIops != null && n.spec.kind === 'db') res.disk = (n.io.get(now) * 1000) / n.p.diskIops;
         m.res = res;
         let top: NodeMetrics['bottleneck'];
         let best = 0.85;
@@ -1347,7 +1360,7 @@ export class Sim {
           }
         }
         // "gargalo" só para máquinas declaradas: sem recursos, a CPU mostrada é só a ocupação das vagas
-        const declared = n.p.vcpu != null || n.p.ramGb != null || n.p.netMbps != null || n.p.diskIops != null;
+        const declared = n.p.vcpu != null || n.p.ramGb != null || n.p.netMbps != null || res.disk != null;
         if (top && declared) m.bottleneck = top;
       }
       if (n instanceof Station && n.p.breaker) {

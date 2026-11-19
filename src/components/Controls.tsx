@@ -49,7 +49,28 @@ function Slider({ c, api }: { c: Extract<Control, { type: 'slider' }>; api: Api 
 }
 
 function Select({ c, api }: { c: Extract<Control, { type: 'select' }>; api: Api }) {
-  const v = String(api.sim?.getParam(c.node, c.param) ?? c.options[0].value);
+  const raw = api.sim?.getParam(c.node, c.param);
+  // muitas opções (ex.: o catálogo de máquinas): lista suspensa, sem fingir uma escolha quando não há valor
+  if (c.options.length > 4) {
+    return (
+      <label className="ctl">
+        <span className="ctl__label">{c.label}</span>
+        <select
+          className="ctl__select"
+          value={raw == null ? '' : String(raw)}
+          onChange={(e) => e.target.value && api.setParam(c.node, c.param, e.target.value as never)}
+        >
+          {raw == null && <option value="">Não declarada</option>}
+          {c.options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+  const v = String(raw ?? c.options[0].value);
   return (
     <div className="ctl">
       <span className="ctl__label">{c.label}</span>

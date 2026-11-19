@@ -2,7 +2,7 @@
 
 - **Status:** aceito (roteiro aprovado pelo Gustavo em 2026-11-19, itens 1 e 2)
 - **Data:** 2026-11-19
-- **Afeta:** `src/lib/sim` (motor), `src/lib/machines.ts` (novo), `src/components/Lab.tsx`, `src/components/SimView.tsx`, `src/components/LessonPlayer.tsx`
+- **Afeta:** `src/lib/sim` (motor), `src/lib/sim/machines.ts` (novo), `src/components/Lab.tsx`, `src/components/SimView.tsx`, `src/components/LessonPlayer.tsx`
 
 ## 1. Contexto
 
@@ -35,7 +35,7 @@ RAM, rede e disco só aparecem quando declarados.
 
 ### 2.3 Catálogo de máquinas (item 2)
 
-`src/lib/machines.ts` lista tamanhos (ex.: `small` = 2 vCPU / 4 GB / 500 Mbps, `large` = 8 vCPU / 32 GB / 2 Gbps), cada um com `costPerMonth`. O parâmetro `machine` de um nó aplica o tamanho (vCPU, RAM, rede, disco, custo). Controle `machine` no inspetor: escala vertical vira "trocar de máquina", com custo coerente. Valores explícitos no nó têm prioridade sobre os do catálogo.
+`src/lib/sim/machines.ts` (dentro do motor, que não importa nada de fora) lista tamanhos (ex.: `small` = 2 vCPU / 4 GB / 500 Mbps, `large` = 8 vCPU / 32 GB / 2 Gbps), cada um com `costPerMonth`. O parâmetro `machine` de um nó aplica o tamanho (vCPU, RAM, rede, disco, custo). Controle `machine` no inspetor: escala vertical vira "trocar de máquina", com custo coerente. Valores explícitos no nó têm prioridade sobre os do catálogo.
 
 ## 3. Alternativas descartadas
 

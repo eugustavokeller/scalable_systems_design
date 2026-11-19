@@ -6,6 +6,7 @@ import { ControlList } from './Controls';
 import { Icon } from './Icon';
 import { MetricStrip } from './Metrics';
 import { ResourceBars } from './Resources';
+import { MACHINES } from '@/lib/sim/machines';
 import { SimView } from './SimView';
 import { SPEEDS, useSimulation } from './useSimulation';
 
@@ -282,9 +283,13 @@ const RETRY = [
 ];
 
 /** Esquema de controles gerado por tipo de nó: qualquer topologia ganha um inspetor. */
+const MACHINE_OPTIONS = MACHINES.map((m) => ({ value: m.id, label: m.label }));
+
 function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
   const id = n.id;
   const down: Control = { type: 'down', node: id, label: n.label };
+  /** Máquina do catálogo (ADR 0009): trocar aplica vCPU, RAM, rede, disco e custo. */
+  const machine: Control = { type: 'select', node: id, param: 'machine', label: 'Máquina', options: MACHINE_OPTIONS };
   const map: Record<NodeKind, Control[]> = {
     client: [
       { type: 'slider', node: id, param: 'rps', label: 'Pedidos por segundo', min: 0, max: 600, step: 10, unit: '/s' },
@@ -318,7 +323,8 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
       down,
     ],
     server: [
-      { type: 'slider', node: id, param: 'concurrency', label: 'Concorrência (núcleos)', min: 1, max: 32, step: 1 },
+      machine,
+      { type: 'slider', node: id, param: 'concurrency', label: 'Vagas (pedidos simultâneos)', min: 1, max: 32, step: 1 },
       { type: 'slider', node: id, param: 'serviceMs', label: 'Tempo por pedido', min: 5, max: 400, step: 5, unit: 'ms' },
       { type: 'slider', node: id, param: 'queueLimit', label: 'Limite da fila', min: 0, max: 200, step: 4 },
       ...(hasSessions && n.params.readFrom?.length
@@ -366,6 +372,7 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
       down,
     ],
     worker: [
+      machine,
       { type: 'slider', node: id, param: 'concurrency', label: 'Workers', min: 1, max: 40, step: 1 },
       { type: 'slider', node: id, param: 'serviceMs', label: 'Tempo por job', min: 20, max: 1000, step: 10, unit: 'ms' },
       ...(n.params.idempotent != null
@@ -377,6 +384,7 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
       down,
     ],
     db: [
+      machine,
       { type: 'slider', node: id, param: 'concurrency', label: 'Conexões', min: 1, max: 64, step: 1 },
       { type: 'slider', node: id, param: 'serviceMs', label: 'Tempo por consulta', min: 2, max: 300, step: 2, unit: 'ms' },
       ...(n.params.replicaOf
@@ -385,6 +393,7 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
       down,
     ],
     cache: [
+      machine,
       { type: 'slider', node: id, param: 'capacity', label: 'Capacidade (itens)', min: 0, max: 2000, step: 20 },
       { type: 'slider', node: id, param: 'ttlMs', label: 'TTL', min: 500, max: 60000, step: 500, unit: 'ms' },
       down,
