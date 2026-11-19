@@ -989,6 +989,8 @@ class LoadBalancer extends SimNode {
     if (!pool.length) return undefined;
     const act = (t: string) => this.active.get(t) ?? 0;
     switch (this.p.strategy) {
+      case 'failover':
+        return pool[0];
       case 'random':
         return pool[Math.floor(this.sim.rng() * pool.length)];
       case 'p2c': {

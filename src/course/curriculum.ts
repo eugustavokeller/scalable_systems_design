@@ -35,6 +35,7 @@ export const ORDER = [
   'timeouts-e-retries',
   'circuit-breaker',
   'bulkhead',
+  'multi-regiao',
   'servindo-modelos',
   'rag',
   'tokens',

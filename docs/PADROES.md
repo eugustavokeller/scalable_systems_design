@@ -81,7 +81,7 @@ Regra de dependência: `lib/sim` não importa nada do projeto, `course` importa 
 |---|---|---|
 | `client` | `rps`, `writeRatio`, `heavyRatio`, `keys`, `zipf`, `timeoutMs`, `retry`, `maxAttempts`, `netMs`, `sessions`, `followReadMs` | 60 rps, timeout 2 s, sem retry; sem `sessions` e com `followReadMs` 0 |
 | `server` / `db` / `worker` | `concurrency`, `serviceMs`, `queueLimit`, `downstream`, `downstreamKinds`, `callTimeoutMs`, `callConcurrency`, `stallRatio`, `stallMs`, `fanout`, `fanoutCount`, `hedgeMs`, `breaker*`, `fallback`, `shards`, `shardCount`, `shardStrategy`, `replicas`, `writeQuorum`, `readQuorum`, `readRepair`, `readFrom`, `writeTo`, `replicaOf`, `lagMs`, `readRouting`, `rywMode`, `rywWindowMs` | servidor: 4 × 40 ms ≈ 100 rps; `readRouting` `round-robin`, `rywMode` `off`, `rywWindowMs` 0 |
-| `lb` | `targets`, `strategy`, `healthChecks`, `autoscale`, `asMin`, `asMax`, `asTarget`, `asBootMs`, `asCooldownMs` | round robin, sem health check, sem autoscaling |
+| `lb` | `targets`, `strategy` (inclui `failover`: primeiro alvo saudável), `healthChecks`, `autoscale`, `asMin`, `asMax`, `asTarget`, `asBootMs`, `asCooldownMs` | round robin, sem health check, sem autoscaling |
 | `cache` | `capacity`, `ttlMs`, `downstream` | 200 itens, TTL 30 s, LRU |
 | `queue` | `worker`, `maxBacklog`, `visibilityMs` | entrega at-least-once, sem prazo de confirmação |
 | `limiter` | `enabled`, `perClientRps`, `burst`, `downstream` | token bucket por cliente |

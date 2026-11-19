@@ -18,7 +18,8 @@ export type NodeKind =
 
 export type ReqKind = 'read' | 'write' | 'heavy';
 
-export type LbStrategy = 'round-robin' | 'least-conn' | 'random' | 'p2c';
+/** `failover`: sempre o primeiro alvo saudável da lista (ativo-passivo). */
+export type LbStrategy = 'round-robin' | 'least-conn' | 'random' | 'p2c' | 'failover';
 export type RetryPolicy = 'none' | 'immediate' | 'backoff';
 /** Como o app escolhe a réplica de leitura. `sticky` = réplica fixa por sessão. */
 export type ReadRouting = 'round-robin' | 'sticky';
