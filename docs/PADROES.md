@@ -16,6 +16,7 @@ src/
     glossary/*.ts   termos por lição
     lessons.test.ts validador de conteúdo
   components/       ilhas React (player, laboratório, busca, diagrama)
+    labEditor.ts    funções puras do modo "Montar" do Laboratório (adicionar, ligar, remover, layout, avisos)
   pages/            rotas Astro (HTML estático)
   styles/           tokens.css (design tokens) + global.css (componentes)
 ```

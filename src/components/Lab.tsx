@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { COL, cache, db, lb, limiter, pool, queue, server, spread, users, worker } from '@/course/builders';
 import type { Control } from '@/course/types';
 import type { NodeKind, NodeSpec, Scenario, WatchKey } from '@/lib/sim/types';
@@ -7,6 +7,7 @@ import { Icon } from './Icon';
 import { MetricStrip } from './Metrics';
 import { ResourceBars } from './Resources';
 import { MACHINES } from '@/lib/sim/machines';
+import { ADDABLE, KIND_LABEL, addNode, candidates, linkFields, removeNode, setLink, warnings, type LinkField } from './labEditor';
 import { SimView } from './SimView';
 import { SPEEDS, useSimulation } from './useSimulation';
 
@@ -437,6 +438,25 @@ function metricsFor(s: Scenario): WatchKey[] {
   return keys.slice(0, 7);
 }
 
+/** Topologia montada pelo aluno, guardada só neste navegador (conveniência; pode não existir). */
+const CUSTOM_KEY = 'dss:lab-custom';
+const loadCustom = (): Scenario | null => {
+  try {
+    const raw = localStorage.getItem(CUSTOM_KEY);
+    return raw ? (JSON.parse(raw) as Scenario) : null;
+  } catch {
+    return null;
+  }
+};
+const saveCustom = (s: Scenario | null) => {
+  try {
+    if (s) localStorage.setItem(CUSTOM_KEY, JSON.stringify(s));
+    else localStorage.removeItem(CUSTOM_KEY);
+  } catch {
+    /* armazenamento bloqueado: a topologia vale só nesta visita */
+  }
+};
+
 export default function Lab() {
   const [presetId, setPresetId] = useState(PRESETS[1].id);
   const [runs, setRuns] = useState(0);
@@ -444,11 +464,37 @@ export default function Lab() {
   const [speed, setSpeed] = useState(0.4);
   const preset = PRESETS.find((p) => p.id === presetId)!;
   const [selected, setSelected] = useState<string | null>('users');
+  /** Topologia em edição (modo "Montar"); null = modelo pronto. */
+  const [custom, setCustom] = useState<{ scenario: Scenario; version: number } | null>(null);
+  useEffect(() => {
+    const saved = loadCustom();
+    if (saved?.nodes?.length) setCustom({ scenario: saved, version: 1 });
+  }, []);
 
-  const sim = useSimulation({ scenario: preset.scenario, speed, playing, resetKey: `${presetId}:${runs}` });
-  const node = preset.scenario.nodes.find((n) => n.id === selected) ?? null;
-  const metricKeys = useMemo(() => metricsFor(preset.scenario), [preset]);
+  const scenario = custom?.scenario ?? preset.scenario;
+  const sim = useSimulation({ scenario, speed, playing, resetKey: `${presetId}:${runs}:${custom ? `c${custom.version}` : 'p'}` });
+  const node = scenario.nodes.find((n) => n.id === selected) ?? null;
+  const metricKeys = useMemo(() => metricsFor(scenario), [scenario]);
   const api = { sim: sim.simRef.current, setParam: sim.setParam, setDown: sim.setDown };
+
+  /** Aplica uma edição sobre a topologia atual, guardando antes o que foi ajustado ao vivo. */
+  const edit = (fn: (s: Scenario) => Scenario) => {
+    const live = sim.simRef.current;
+    const base: Scenario = {
+      ...scenario,
+      nodes: scenario.nodes.map((n) => ({ ...n, params: { ...(live?.node(n.id)?.p ?? n.params) }, down: live ? live.isDown(n.id) : n.down })),
+    };
+    const next = fn(base);
+    saveCustom(next);
+    setCustom((c) => ({ scenario: next, version: (c?.version ?? 0) + 1 }));
+  };
+  const startEditing = () => edit((s) => s);
+  const stopEditing = () => {
+    saveCustom(null);
+    setCustom(null);
+    setSelected(preset.scenario.nodes[0].id);
+  };
+  const issues = custom ? warnings(custom.scenario) : [];
 
   return (
     <div className="lab">
@@ -462,6 +508,10 @@ export default function Lab() {
             onClick={() => {
               setPresetId(p.id);
               setSelected(p.scenario.nodes[0].id);
+              if (custom) {
+                saveCustom(null);
+                setCustom(null);
+              }
             }}
           >
             <b>{p.name}</b>
@@ -475,7 +525,7 @@ export default function Lab() {
           <div className="stage__bar">
             <div className="stage__status">
               <span className={`live${playing ? ' is-on' : ''}`} />
-              Clique em um componente para ajustá-lo
+              {custom ? 'Montando a sua topologia' : 'Clique em um componente para ajustá-lo'}
             </div>
             <div className="stage__tools">
               <button type="button" className="iconbtn" onClick={() => setPlaying((p) => !p)} title={playing ? 'Pausar' : 'Continuar'}>
@@ -494,11 +544,50 @@ export default function Lab() {
               <button type="button" className="iconbtn" onClick={() => setRuns((r) => r + 1)} title="Reiniciar">
                 <Icon name="reset" size={15} />
               </button>
+              {custom ? (
+                <button type="button" className="btn btn--sm" onClick={stopEditing}>
+                  Voltar aos modelos
+                </button>
+              ) : (
+                <button type="button" className="btn btn--sm btn--primary" onClick={startEditing}>
+                  Montar a partir deste
+                </button>
+              )}
             </div>
           </div>
+          {custom && (
+            <div className="builder" role="toolbar" aria-label="Adicionar componente">
+              <span className="builder__label">Adicionar</span>
+              {ADDABLE.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  className="chip builder__add"
+                  onClick={() => {
+                    let added = '';
+                    edit((s) => {
+                      const r = addNode(s, k);
+                      added = r.id;
+                      return r.scenario;
+                    });
+                    setSelected(added);
+                  }}
+                >
+                  + {KIND_LABEL[k]}
+                </button>
+              ))}
+            </div>
+          )}
+          {issues.length > 0 && (
+            <ul className="builder__issues" aria-live="polite">
+              {issues.slice(0, 4).map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          )}
           <div className="stage__canvas">
             <SimView
-              scenario={preset.scenario}
+              scenario={scenario}
               simRef={sim.simRef}
               snap={sim.snap}
               epoch={sim.epoch}
@@ -516,7 +605,18 @@ export default function Lab() {
               <h2 className="narrative__title">{node.label}</h2>
               <InspectorStats id={node.id} snap={sim.snap} />
               <ResourceBars metrics={sim.snap?.nodes[node.id]} params={sim.simRef.current?.node(node.id)?.p ?? node.params} />
-              <ControlList key={node.id} controls={controlsFor(node, hasSessions(preset.scenario))} api={api} />
+              {custom && (
+                <LinkEditor
+                  scenario={custom.scenario}
+                  id={node.id}
+                  onLink={(param, value) => edit((s) => setLink(s, node.id, param, value))}
+                  onRemove={() => {
+                    edit((s) => removeNode(s, node.id));
+                    setSelected(null);
+                  }}
+                />
+              )}
+              <ControlList key={`${node.id}:${custom?.version ?? 0}`} controls={controlsFor(node, hasSessions(scenario))} api={api} />
             </>
           ) : (
             <p className="muted">Selecione um componente no diagrama.</p>
@@ -532,6 +632,65 @@ export default function Lab() {
 }
 
 const BREAKER_LABEL = { closed: 'fechado', open: 'aberto', 'half-open': 'meio aberto' } as const;
+
+/** Ligações do nó selecionado e o botão de remover (modo "Montar"). Mudar a topologia reinicia a simulação. */
+function LinkEditor({
+  scenario,
+  id,
+  onLink,
+  onRemove,
+}: {
+  scenario: Scenario;
+  id: string;
+  onLink: (param: LinkField['param'], value: string | string[] | undefined) => void;
+  onRemove: () => void;
+}) {
+  const node = scenario.nodes.find((n) => n.id === id);
+  if (!node) return null;
+  const p = node.params as Record<string, unknown>;
+  return (
+    <div className="builder__links">
+      {linkFields(node.kind).map((f) => {
+        const opts = candidates(scenario, id, f);
+        if (f.multi) {
+          const cur = (p[f.param] as string[] | undefined) ?? [];
+          return (
+            <fieldset key={f.param} className="ctl">
+              <legend className="ctl__label">{f.label}</legend>
+              {opts.length === 0 && <span className="muted">Adicione um componente compatível.</span>}
+              {opts.map((o) => (
+                <label key={o.id} className="builder__check">
+                  <input
+                    type="checkbox"
+                    checked={cur.includes(o.id)}
+                    onChange={(e) => onLink(f.param, e.target.checked ? [...cur, o.id] : cur.filter((t) => t !== o.id))}
+                  />
+                  {o.label}
+                </label>
+              ))}
+            </fieldset>
+          );
+        }
+        return (
+          <label key={f.param} className="ctl">
+            <span className="ctl__label">{f.label}</span>
+            <select className="ctl__select" value={(p[f.param] as string | undefined) ?? ''} onChange={(e) => onLink(f.param, e.target.value || undefined)}>
+              <option value="">Ninguém</option>
+              {opts.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        );
+      })}
+      <button type="button" className="btn btn--sm builder__remove" onClick={onRemove}>
+        Remover {node.label}
+      </button>
+    </div>
+  );
+}
 
 function InspectorStats({ id, snap }: { id: string; snap: ReturnType<typeof useSimulation>['snap'] }) {
   const m = snap?.nodes[id];

@@ -1984,3 +1984,60 @@ input[type='range']:active::-webkit-slider-thumb {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* ==========================================================================
+   Laboratório livre: montar topologias (roteiro, item 6)
+   ========================================================================== */
+.builder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-4);
+  border-bottom: 1px solid var(--border);
+}
+.builder__label {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.builder__add {
+  cursor: pointer;
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--text);
+}
+.builder__add:hover,
+.builder__add:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.builder__issues {
+  margin: 0;
+  padding: var(--s-2) var(--s-4) var(--s-2) calc(var(--s-4) * 2);
+  font-size: var(--text-xs);
+  color: var(--warn);
+  border-bottom: 1px solid var(--border);
+}
+.builder__links {
+  display: grid;
+  gap: var(--s-3);
+  margin: 0 0 var(--s-5);
+  padding: var(--s-3);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+}
+.builder__links fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.builder__check {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--text-sm);
+}
+.builder__remove {
+  justify-self: start;
+  color: var(--bad);
+}
