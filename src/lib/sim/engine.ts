@@ -329,6 +329,9 @@ class Station extends SimNode {
 
   handle(req: Req, reply: Reply) {
     if (this.down) return reply(false, 'down');
+    // banco com limite de conexões: acima dele, recusa na hora ("too many connections")
+    const maxConn = this.p.maxConnections;
+    if (maxConn != null && this.running.size + this.waiting.length >= maxConn) return reply(false, 'full');
     this.c.handled++;
     if (this.running.size < this.capacity()) this.run(req, reply);
     else if (this.waiting.length < (this.p.queueLimit ?? 0)) this.waiting.push({ req, reply });
@@ -518,7 +521,69 @@ class Station extends SimNode {
    * Chamada ao próximo salto. Sem `callTimeoutMs`, `breaker` e `fallback` é exatamente o
    * `send` de sempre (nenhum evento a mais no heap).
    */
+  /** Pool de conexões: em uso e fila de espera por conexão. */
+  poolBusy = 0;
+  poolQueue: { go: () => void; timer: { dead: boolean } }[] = [];
+
+  /**
+   * Chamada ao próximo salto passando pelo pool de conexões (roteiro 2, item 5). Sem pool e sem
+   * `connectMs`, é exatamente a chamada de antes.
+   */
   private call(next: string, req: Req, finish: (ok: boolean, code?: ReplyCode) => void) {
+    const p = this.p;
+    const size = this.effectivePool(next);
+    if ((p.poolSize ?? 0) > 0 && size === 0) return finish(false, 'full'); // não conseguiu abrir nenhuma conexão
+    if (size > 0) {
+      const go = () => {
+        this.poolBusy++;
+        this.callNow(next, req, (ok, code) => {
+          this.poolBusy--;
+          // libera a conexão para o próximo da fila (o que ainda não desistiu)
+          while (this.poolQueue.length) {
+            const w = this.poolQueue.shift()!;
+            if (w.timer.dead) continue;
+            w.timer.dead = true;
+            w.go();
+            break;
+          }
+          finish(ok, code);
+        });
+      };
+      if (this.poolBusy < size) return go();
+      const timer = { dead: false };
+      this.poolQueue.push({ go, timer });
+      this.sim.after(p.poolWaitMs ?? 1000, () => {
+        if (timer.dead) return;
+        timer.dead = true;
+        finish(false, 'timeout');
+      });
+      return;
+    }
+    if (p.connectMs != null) return this.sim.after(p.connectMs, () => this.callNow(next, req, finish));
+    this.callNow(next, req, finish);
+  }
+
+  /**
+   * Conexões que este pool realmente conseguiu abrir. Pools abrem todas as conexões no início e
+   * as mantêm; se a soma dos pools que apontam para um banco passa do `maxConnections` dele,
+   * quem chegou depois (ordem do cenário) fica só com o que sobrou, às vezes nada.
+   */
+  effectivePool(next: string): number {
+    const size = this.p.poolSize ?? 0;
+    if (size <= 0) return 0;
+    const max = this.sim.node(next)?.p.maxConnections;
+    if (max == null) return size;
+    let left = max;
+    for (const n of this.sim.allNodes()) {
+      if (!(n instanceof Station) || (n.p.poolSize ?? 0) <= 0 || n.p.downstream !== next) continue;
+      const got = Math.min(n.p.poolSize!, left);
+      if (n === this) return got;
+      left -= got;
+    }
+    return size;
+  }
+
+  private callNow(next: string, req: Req, finish: (ok: boolean, code?: ReplyCode) => void) {
     const p = this.p;
     if (p.callTimeoutMs == null && !p.breaker && !p.fallback && p.callConcurrency == null) return this.sim.send(this.id, next, req, finish);
     const fail = (code: ReplyCode) => {
@@ -1116,6 +1181,9 @@ export class Sim {
   node(id: string) {
     return this.nodes.get(id);
   }
+  allNodes() {
+    return this.nodes.values();
+  }
   nextId() {
     return ++this.ids;
   }
@@ -1440,6 +1508,8 @@ export class Sim {
       }
       if (n instanceof Limiter) m.limited = (d('limited') / dt) * 1000;
       if (n.p.callConcurrency != null) m.rejected = (d('rejected') / dt) * 1000;
+      if (n instanceof Station && (n.p.poolSize ?? 0) > 0)
+        m.pool = { busy: n.poolBusy, size: n.p.downstream ? n.effectivePool(n.p.downstream) : n.p.poolSize!, waiting: n.poolQueue.filter((w) => !w.timer.dead).length };
       if (n instanceof Station || n instanceof Cache) {
         const res: NonNullable<NodeMetrics['res']> = {};
         if (n instanceof Station) res.cpu = d('cpuMs') / (dt * (n.p.vcpu ?? n.capacity()));

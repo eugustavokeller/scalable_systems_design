@@ -158,6 +158,14 @@ export interface NodeParams {
   fanoutCount?: number;
   /** Pedido de reserva: sem resposta de uma chamada do fan-out em `hedgeMs`, manda uma segunda cópia e usa a primeira. */
   hedgeMs?: number;
+  /** Pool de conexões ao próximo salto: conexões abertas e reaproveitadas. 0/ausente = sem pool. */
+  poolSize?: number;
+  /** Quanto um pedido espera por uma conexão livre antes de falhar (ms). Padrão 1000. */
+  poolWaitMs?: number;
+  /** Sem pool: custo de abrir uma conexão nova a cada chamada (ms). */
+  connectMs?: number;
+  /** db: conexões simultâneas que o banco aceita; acima disso, recusa ("too many connections"). */
+  maxConnections?: number;
   /** Bulkhead: máximo de chamadas simultâneas ao próximo salto; acima disso, falha na hora com `full`. */
   callConcurrency?: number;
   /** Circuit breaker na chamada ao próximo salto. */
@@ -282,6 +290,8 @@ export interface NodeMetrics {
   res?: { cpu?: number; ram?: number; net?: number; disk?: number };
   /** Recurso mais usado, quando passa de 85%. */
   bottleneck?: 'cpu' | 'ram' | 'net' | 'disk';
+  /** server com pool: conexões em uso, pedidos esperando conexão e tempo de espera p95 (ms). */
+  pool?: { busy: number; size: number; waiting: number };
   /** server com `callConcurrency`: recusas por segundo pelo bulkhead. */
   rejected?: number;
   /** LB com autoscaling: servidores ligados (atendendo) e iniciando. */

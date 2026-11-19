@@ -131,3 +131,34 @@ describe('RAM do cache e máquina por réplica', () => {
     expect(uneven.p95!).toBeGreaterThan(even.p95! * 2);
   });
 });
+
+describe('pool de conexões', () => {
+  const apps = ['a1', 'a2'];
+  const fleet = (app: NodeParams, dbp: NodeParams = {}) => [
+    node('users', 'client', { target: 'lb', rps: 300 }),
+    node('lb', 'lb', { targets: apps, strategy: 'least-conn' }),
+    ...apps.map((id) => node(id, 'server', { concurrency: 32, serviceMs: 5, queueLimit: 100, downstream: 'db', ...app })),
+    node('db', 'db', { concurrency: 200, serviceMs: 10, queueLimit: 200, ...dbp }),
+  ];
+
+  it('abrir conexão a cada pedido soma o connectMs à latência', () => {
+    const plain = run(fleet({}));
+    const connect = run(fleet({ connectMs: 30 }));
+    expect(connect.p50!).toBeGreaterThan(plain.p50! + 20);
+  });
+
+  it('pool pequeno demais faz o app esperar e falhar com o banco folgado', () => {
+    const s = run(fleet({ poolSize: 1 }));
+    expect(s.errorRate).toBeGreaterThan(5);
+    expect(s.nodes.a1.pool!.waiting).toBeGreaterThan(0);
+  });
+
+  it('soma dos pools acima do maxConnections deixa a última instância sem conexão', () => {
+    const s = run(fleet({ poolSize: 30 }, { maxConnections: 40 }));
+    expect(s.nodes.a1.pool!.size).toBe(30);
+    expect(s.nodes.a2.pool!.size).toBe(10);
+    const none = run(fleet({ poolSize: 40 }, { maxConnections: 40 }));
+    expect(none.nodes.a2.pool!.size).toBe(0);
+    expect(none.errorRate).toBeGreaterThan(30);
+  });
+});

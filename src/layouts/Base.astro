@@ -14,6 +14,7 @@ interface Props {
 const { title, description, wide = false } = Astro.props;
 const fullTitle = title === 'Sistemas que Escalam' ? title : `${title} · Sistemas que Escalam`;
 const path = Astro.url.pathname;
+const canonical = new URL(path, Astro.site).href;
 ---
 
 <!doctype html>
@@ -24,7 +25,13 @@ const path = Astro.url.pathname;
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="canonical" href={canonical} />
+    <link rel="sitemap" href="/sitemap.xml" />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:site_name" content="Sistemas que Escalam" />
+    <meta name="twitter:card" content="summary" />
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
     <meta name="theme-color" content="#0a0c10" media="(prefers-color-scheme: dark)" />

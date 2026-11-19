@@ -22,6 +22,7 @@ export const ORDER = [
   'consistencia',
   'sharding',
   'quorum',
+  'pool-de-conexoes',
   'filas',
   'idempotencia',
   'pub-sub',

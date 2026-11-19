@@ -30,7 +30,8 @@ export function ResourceBars({ metrics, params, title = 'Recursos' }: { metrics:
   const res = metrics?.res;
   if (!res) return null;
   const keys = (Object.keys(LABEL) as Res[]).filter((k) => res[k] != null);
-  if (!keys.length) return null;
+  const pool = metrics?.pool;
+  if (!keys.length && !pool) return null;
   return (
     <div className="resbars" aria-label="Uso de recursos">
       <p className="resbars__title">
@@ -50,6 +51,20 @@ export function ResourceBars({ metrics, params, title = 'Recursos' }: { metrics:
           </div>
         );
       })}
+      {pool && (
+        <div className={`resbar resbar--${pool.size === 0 ? 'bad' : tone(pool.busy / pool.size)}`}>
+          <span className="resbar__label">Conexões</span>
+          <span className="resbar__cap">
+            {pool.size} no pool{pool.waiting > 0 ? ` · ${pool.waiting} esperando` : ''}
+          </span>
+          <span className="resbar__track" aria-hidden="true">
+            <span className="resbar__fill" style={{ width: `${pool.size ? Math.min(100, (pool.busy / pool.size) * 100) : 100}%` }} />
+          </span>
+          <span className="resbar__val">
+            {pool.busy}/{pool.size}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
