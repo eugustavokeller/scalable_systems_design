@@ -12,6 +12,7 @@ import type {
   Req,
   ReqKind,
   Scenario,
+  ShardStrategy,
   Snapshot,
 } from './types';
 
@@ -90,6 +91,58 @@ interface Completion {
   attempts: number;
   /** Resposta ok degradada (fallback). */
   degraded?: boolean;
+  /** Busca em todos os shards. */
+  scatter?: boolean;
+}
+
+// ---- sharding -------------------------------------------------------------------
+/** Nós virtuais por shard no anel do hash consistente. */
+const VNODES = 64;
+
+/** Hash inteiro fixo (sem RNG) de uma chave numérica. */
+const hashKey = (k: number) => {
+  let h = Math.imul(k ^ 0x9e3779b9, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
+};
+
+/** Hash de texto (FNV-1a) para as posições dos nós virtuais no anel. */
+const hashStr = (str: string) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193);
+  return hashKey(h >>> 0);
+};
+
+/** Anéis do hash consistente, por conjunto de shards em uso. */
+const rings = new Map<string, { pos: number; id: string }[]>();
+function ringOf(active: string[]) {
+  const k = active.join('|');
+  let r = rings.get(k);
+  if (!r) {
+    r = active.flatMap((id) => Array.from({ length: VNODES }, (_, v) => ({ pos: hashStr(`${id}#${v}`), id })));
+    r.sort((a, b) => a.pos - b.pos);
+    rings.set(k, r);
+  }
+  return r;
+}
+
+/** Dono de `key` entre os shards em uso. */
+export function shardOf(key: number, active: string[], strategy: ShardStrategy = 'hash-mod', keySpace = 2000): string {
+  const n = active.length;
+  if (strategy === 'range') return active[Math.min(n - 1, Math.max(0, Math.floor((key * n) / keySpace)))];
+  const h = hashKey(key);
+  if (strategy === 'hash-mod') return active[h % n];
+  const r = ringOf(active);
+  let lo = 0;
+  let hi = r.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (r[mid].pos < h) lo = mid + 1;
+    else hi = mid;
+  }
+  return r[lo % r.length].id;
 }
 
 /**
@@ -265,10 +318,53 @@ class Station extends SimNode {
 
     this.sim.after(dur, () => {
       if (!this.running.has(job)) return;
+      if (p.shards?.length) return this.shardCall(req, finish);
       const next = this.route(req);
       if (!next) return finish(true);
       this.call(next, req, finish);
     });
+  }
+
+  /** Shards em uso (os primeiros `shardCount`). */
+  activeShards(): string[] {
+    const all = this.p.shards ?? [];
+    const n = Math.max(1, Math.min(all.length, Math.round(this.p.shardCount ?? all.length)));
+    return all.slice(0, n);
+  }
+
+  /** Última configuração de shards vista e a fração de chaves que mudou de dono nela (`movedRate`). */
+  private shardCfg?: { active: string[]; strategy: ShardStrategy; keySpace: number };
+  movedFrac = 0;
+
+  /** Recalcula `movedFrac` se a configuração mudou desde a última vez: compara o dono de cada chave. */
+  checkReshard() {
+    const cfg = { active: this.activeShards(), strategy: this.p.shardStrategy ?? 'hash-mod', keySpace: this.p.keySpace ?? 2000 };
+    const old = this.shardCfg;
+    this.shardCfg = cfg;
+    if (!old || (old.strategy === cfg.strategy && old.keySpace === cfg.keySpace && old.active.join('|') === cfg.active.join('|'))) return;
+    let moved = 0;
+    for (let k = 0; k < cfg.keySpace; k++) {
+      if (shardOf(k, old.active, old.strategy, old.keySpace) !== shardOf(k, cfg.active, cfg.strategy, cfg.keySpace)) moved++;
+    }
+    this.movedFrac = moved / cfg.keySpace;
+  }
+
+  /** Roteador de shards: busca vai a todos; o resto, ao dono da chave. */
+  private shardCall(req: Req, finish: (ok: boolean, code?: ReplyCode) => void) {
+    const active = this.activeShards();
+    if (req.scatter) {
+      let pending = active.length;
+      let allOk = true;
+      for (const s of active) {
+        this.sim.send(this.id, s, req, (ok) => {
+          allOk &&= ok;
+          if (--pending === 0) finish(allOk, allOk ? undefined : '503');
+        });
+      }
+      return;
+    }
+    this.checkReshard();
+    this.sim.send(this.id, shardOf(req.key, active, this.p.shardStrategy, this.p.keySpace), req, finish);
   }
 
   /** Breakers por próximo salto (só com `breaker`). */
@@ -633,6 +729,12 @@ class Client extends SimNode {
     const logicalId = ++this.logical;
     const key = this.nextKey();
     const req: Req = { id: this.sim.nextId(), logicalId, origin: this.id, kind, key, born, attempt: 1 };
+    const sr = this.p.scatterRatio ?? 0;
+    // a busca sem chave varre cada shard: custa como um pedido pesado em cada um
+    if (sr > 0 && kind === 'read' && this.sim.rng() < sr) {
+      req.scatter = true;
+      req.kind = 'heavy';
+    }
     const n = this.p.sessions ?? 0;
     if (n > 0) {
       this.sessRng ??= mulberry32(((this.sim.seed ^ SESSION_STREAM) + hashId(this.id)) >>> 0);
@@ -688,6 +790,7 @@ class Client extends SimNode {
         group: this.spec.group ?? 'default',
         attempts: req.attempt,
         ...(degraded && ok ? { degraded: true } : {}),
+        ...(req.scatter ? { scatter: true } : {}),
       });
     };
     this.sim.recordAttempt();
@@ -950,6 +1053,13 @@ export class Sim {
     let backlog: number | null = null;
     let dbRps = 0;
     let hasFallback = false;
+    // shards fora de uso: não custam e aparecem como "sem uso"
+    const routers = [...this.nodes.values()].filter((n): n is Station => n instanceof Station && !!n.p.shards?.length);
+    const inactive = new Set<string>();
+    for (const r of routers) {
+      const act = new Set(r.activeShards());
+      for (const id of r.p.shards!) if (!act.has(id)) inactive.add(id);
+    }
 
     for (const n of this.nodes.values()) {
       const prev = this.prev.get(n.id) ?? { t: 0, c: { ...EMPTY }, util: 0, rps: 0 };
@@ -1006,7 +1116,8 @@ export class Sim {
       }
       if (n.p.fallback) hasFallback = true;
       // custo do que está ligado: desligar um reserva economiza; ligar custa.
-      cost += n.spec.kind === 'client' || n.down ? 0 : (n.p.costPerMonth ?? 0);
+      if (inactive.has(n.id)) m.inactive = true;
+      cost += n.spec.kind === 'client' || n.down || inactive.has(n.id) ? 0 : (n.p.costPerMonth ?? 0);
       nodes[n.id] = m;
     }
     for (const n of this.nodes.values()) {
@@ -1016,6 +1127,14 @@ export class Sim {
     }
 
     const jobLats = this.jobs.map((j) => j.lat).sort((a, b) => a - b);
+
+    let shardSkew: number | null = null;
+    if (routers.length) {
+      const loads = routers[0].activeShards().map((id) => nodes[id]?.rps ?? 0);
+      const mean = loads.reduce((a, b) => a + b, 0) / loads.length;
+      shardSkew = mean > 0 ? Math.max(...loads) / mean : 1;
+    }
+    const scatterLats = all.filter((f) => f.scatter).map((f) => f.lat).sort((a, b) => a - b);
 
     return {
       t: now,
@@ -1033,6 +1152,9 @@ export class Sim {
       rywRate: tot.rywDen ? tot.rywNum / tot.rywDen : null,
       monotonicRate: tot.monoDen ? tot.monoNum / tot.monoDen : null,
       primaryReadRate: tot.reads ? tot.primary / tot.reads : null,
+      shardSkew,
+      movedRate: routers.length ? (routers[0].checkReshard(), routers[0].movedFrac) : null,
+      scatterP95: percentile(scatterLats, 95),
       degradedRate: hasFallback ? (okCount ? all.filter((f) => f.degraded).length / okCount : 0) : null,
       backlog,
       jobLatency: percentile(jobLats, 95),
@@ -1067,6 +1189,7 @@ export function edgesOf(scn: Scenario): Edge[] {
     add(n.id, p.target);
     for (const t of p.targets ?? []) add(n.id, t);
     add(n.id, p.downstream);
+    for (const t of p.shards ?? []) add(n.id, t);
     for (const t of p.readFrom ?? []) add(n.id, t);
     add(n.id, p.writeTo);
     add(n.id, p.worker, 'async');

@@ -24,6 +24,8 @@ export type RetryPolicy = 'none' | 'immediate' | 'backoff';
 export type ReadRouting = 'round-robin' | 'sticky';
 /** Garantia read-your-writes: `primary-window` lê do primário por um tempo; `caught-up` lê de réplica já em dia. */
 export type RywMode = 'off' | 'primary-window' | 'caught-up';
+/** Como um roteador de shards escolhe o dono da chave. */
+export type ShardStrategy = 'hash-mod' | 'consistent' | 'range';
 /** Estado do circuit breaker de um `server` na chamada ao próximo salto. */
 export type BreakerState = 'closed' | 'open' | 'half-open';
 
@@ -56,6 +58,8 @@ export interface NodeParams {
    * sessão, `followReadMs` depois ("recarregar a página"). Soma carga: ver docs/PADROES.md.
    */
   followReadMs?: number;
+  /** Fração (0..1) das leituras que são buscas sem chave (vão a todos os shards). */
+  scatterRatio?: number;
   /** Para onde o nó envia: client → target. */
   target?: string;
 
@@ -84,6 +88,14 @@ export interface NodeParams {
   rywMode?: RywMode;
   /** Só para `rywMode = primary-window`: por quanto tempo após escrever a sessão lê do primário. */
   rywWindowMs?: number;
+  /** Roteador de shards: bancos donos das partições. Com ele, `downstream`/`readFrom`/`writeTo` são ignorados. */
+  shards?: string[];
+  /** Quantos dos `shards` estão em uso (os primeiros). Padrão: todos. */
+  shardCount?: number;
+  /** Função que escolhe o dono da chave (padrão `hash-mod`). */
+  shardStrategy?: ShardStrategy;
+  /** Espaço de chaves para `range` (padrão 2000, o `keys` padrão do cliente). */
+  keySpace?: number;
   /** Só pedidos destes tipos seguem para `downstream` (ausente = todos). Os outros terminam no nó. */
   downstreamKinds?: ReqKind[];
   /** Timeout da chamada ao próximo salto (ausente = espera para sempre). A dependência não cancela o trabalho. */
@@ -155,6 +167,8 @@ export interface Req {
   attempt: number;
   /** Usuário simulado (0..sessions-1) quando o cliente tem `sessions`. Herdado pelos retries. */
   session?: number;
+  /** Busca sem chave: o roteador de shards pergunta a todos (scatter-gather). */
+  scatter?: boolean;
   /** Leitura de acompanhamento (`followReadMs`): não gera outra leitura de acompanhamento. */
   followUp?: boolean;
   /**
@@ -192,6 +206,8 @@ export interface NodeMetrics {
   monotonic?: number | null;
   backlog?: number;
   limited?: number;
+  /** Shard fora de uso (além do `shardCount` do roteador). */
+  inactive?: boolean;
   /** server com `breaker`: estado atual do circuito. */
   breaker?: BreakerState;
   /** server com `breaker`: quantas vezes o circuito abriu na janela. */
@@ -217,6 +233,12 @@ export interface Snapshot {
   monotonicRate: number | null;
   /** Fração (0..1) das leituras concluídas em banco que foram servidas por um primário. */
   primaryReadRate: number | null;
+  /** Carga do shard mais carregado ÷ média dos shards em uso (1 = equilibrado). `null` sem roteador de shards. */
+  shardSkew: number | null;
+  /** Fração (0..1) das chaves que mudaram de dono na última mudança de shards (o que teria de migrar). `null` sem roteador. */
+  movedRate: number | null;
+  /** p95 das buscas em todos os shards (scatter-gather). `null` sem buscas na janela. */
+  scatterP95: number | null;
   /** Fração (0..1) das respostas ok que foram degradadas (fallback). `null` sem `fallback` em nenhum nó. */
   degradedRate: number | null;
   backlog: number | null;

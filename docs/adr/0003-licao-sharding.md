@@ -1,6 +1,6 @@
 # ADR 0003: Lição "Sharding" (particionar os dados)
 
-- **Status:** proposto (implementação começou pelas recomendações; ver "Perguntas em aberto")
+- **Status:** implementado pelas recomendações; aguarda a confirmação do Gustavo nas "Perguntas em aberto"
 - **Data:** 2026-11-19
 - **Afeta:** `src/lib/sim` (motor), `src/lib/metrics.ts`, `src/course/lessons/sharding.ts`, `src/course/glossary/sharding.ts`, `src/course/curriculum.ts`, `src/components/Lab.tsx`, `src/components/SimView.tsx`
 
@@ -100,6 +100,13 @@ Topologia 9 "Shards": `users` (escrita alta) → `router` (server com `shards: s
 3. **Scatter-gather (passo 6) entra?** Recomendado: sim; é o custo mais concreto do sharding.
 4. **Topologia 9 no Laboratório nesta entrega?** Recomendado: sim.
 
+## Revisões depois da implementação (2026-11-19)
+
+- **R1. `movedRate` é a fração do espaço de chaves, não dos pedidos.** A primeira versão contava pedidos cuja chave mudou de dono desde a última vez que foi vista. Isso vira um pico que some em segundos e mistura o que mudou com o que ainda não foi relido (de 4 para 5 shards, mostrava ~0,5 contra ~0,13). Agora o roteador, ao notar uma mudança de configuração, compara o dono de cada chave em `0..keySpace` antes e depois: 0,80 com `hash % N` e 0,21 com hash consistente, estáveis até a próxima mudança.
+- **R2. A busca em todos custa como pedido pesado.** Com custo de leitura, a cauda da busca quase não crescia com o número de shards. Uma busca sem chave varre cada shard, então ela usa `heavy` (`heavyFactor` do banco). O roteador das lições usa `heavyFactor: 1` para não cobrar 12× nele.
+- **R3. Hash consistente desequilibra mais com acesso concentrado.** Com 64 nós virtuais, chaves uniformes ficam a ±10% da média, mas com zipf as poucas chaves do topo decidem a carga, e no anel elas caíram até 1,2× a média (`hash % N`: 1,05×). Subir para 128 ou 200 nós virtuais não melhorou: é sorte de onde caem as chaves do topo. Por isso o desafio do passo 7 oferece só "por faixa" e "hash % N"; o hash consistente fica no passo 5, que é sobre migração.
+- **R4. Calibração do desafio.** 360 pedidos/s, metade escritas, zipf 0,6, 5% de buscas. Por faixa nunca passa; `hash % N` com 4 shards fica acima de 700 ms no p95 depois do aquecimento; com 5 fica abaixo de 460 ms (meta: 500 ms) e a busca abaixo de 640 ms (meta: 800 ms); 6 estoura o orçamento de US$ 2.200.
+
 ## Não verificado
 
-- Nenhum número foi rodado no simulador ainda.
+- A posição do diagrama com 6 shards foi vista no navegador só na largura de desktop.

@@ -74,6 +74,24 @@ export const METRICS: Record<MetricKey, MetricDef> = {
     fmt: (v) => pct(v == null ? null : v * 100),
     level: (v) => (v == null ? 'none' : v < 0.15 ? 'good' : v < 0.5 ? 'warn' : 'bad'),
   },
+  shardSkew: {
+    label: 'Desequilíbrio',
+    hint: 'Carga do shard mais carregado dividida pela média dos shards. 1× = equilibrado.',
+    fmt: (v) => (v == null ? '—' : `${dec(v, 2)}×`),
+    level: (v) => (v == null ? 'none' : v < 1.3 ? 'good' : v < 2 ? 'warn' : 'bad'),
+  },
+  movedRate: {
+    label: 'Chaves a migrar',
+    hint: 'Fração das chaves que mudaram de shard na última mudança no número de shards ou na estratégia: dados que teriam de ser copiados.',
+    fmt: (v) => pct(v == null ? null : v * 100),
+    level: (v) => (v == null ? 'none' : v < 0.1 ? 'good' : v < 0.4 ? 'warn' : 'bad'),
+  },
+  scatterP95: {
+    label: 'Busca em todos p95',
+    hint: 'p95 das buscas sem chave, que perguntam a todos os shards e esperam o mais lento.',
+    fmt: ms,
+    level: latLevel(250, 800),
+  },
   degradedRate: {
     label: 'Respostas degradadas',
     hint: 'Fração das respostas com sucesso que vieram do fallback (resposta pior, mas sem erro).',

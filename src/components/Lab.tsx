@@ -17,6 +17,9 @@ interface Preset {
 
 /** Posições verticais das 3 réplicas da topologia `sessoes`, calculadas uma vez. */
 const SESSOES_Y = spread(3, 150);
+/** Posições verticais dos 6 shards da topologia `shards`. */
+const SHARDS_Y = spread(6, 82);
+const SHARD_IDS = ['s1', 's2', 's3', 's4', 's5', 's6'];
 
 const PRESETS: Preset[] = [
   {
@@ -164,6 +167,28 @@ const PRESETS: Preset[] = [
       ],
     },
   },
+  {
+    id: 'shards',
+    name: 'Shards',
+    blurb: 'Escritas divididas entre bancos. Troque a estratégia, mude o número de shards e esquente uma chave.',
+    scenario: {
+      nodes: [
+        users('users', { target: 'r', rps: 200, writeRatio: 0.5, zipf: 0.9, scatterRatio: 0 }),
+        server(
+          'r',
+          { concurrency: 128, serviceMs: 3, heavyFactor: 1, queueLimit: 200, shards: SHARD_IDS, shardCount: 3, shardStrategy: 'hash-mod' },
+          { label: 'Roteador' },
+        ),
+        ...SHARD_IDS.map((id, i) => db(id, { concurrency: 4, serviceMs: 25 }, { label: `Shard ${i + 1}`, x: COL.data, y: SHARDS_Y[i] })),
+      ],
+    },
+  },
+];
+
+const SHARD_STRATEGY = [
+  { value: 'range', label: 'Por faixa' },
+  { value: 'hash-mod', label: 'Hash % N' },
+  { value: 'consistent', label: 'Consistente' },
 ];
 
 const READ_ROUTING = [
@@ -194,6 +219,12 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
       { type: 'slider', node: id, param: 'heavyRatio', label: 'Fração de pedidos pesados', min: 0, max: 0.3, step: 0.02 },
       { type: 'slider', node: id, param: 'timeoutMs', label: 'Timeout', min: 100, max: 5000, step: 100, unit: 'ms' },
       { type: 'select', node: id, param: 'retry', label: 'Retry', options: RETRY },
+      ...(n.params.scatterRatio != null
+        ? ([
+            { type: 'slider', node: id, param: 'zipf', label: 'Concentração de acesso (zipf)', min: 0.5, max: 2, step: 0.1 },
+            { type: 'slider', node: id, param: 'scatterRatio', label: 'Buscas em todos os shards', min: 0, max: 0.3, step: 0.05 },
+          ] as Control[])
+        : []),
       ...(n.params.sessions
         ? [{ type: 'slider', node: id, param: 'followReadMs', label: 'Recarregar depois de salvar', min: 0, max: 1000, step: 50, unit: 'ms' } as Control]
         : []),
@@ -222,6 +253,12 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
             { type: 'select', node: id, param: 'readRouting', label: 'Roteamento das leituras', options: READ_ROUTING },
             { type: 'select', node: id, param: 'rywMode', label: 'Garantia de leitura da própria escrita', options: RYW_MODE },
             { type: 'slider', node: id, param: 'rywWindowMs', label: 'Janela no primário', min: 0, max: 3000, step: 100, unit: 'ms' },
+          ] as Control[])
+        : []),
+      ...(n.params.shards?.length
+        ? ([
+            { type: 'slider', node: id, param: 'shardCount', label: 'Shards em uso', min: 1, max: n.params.shards.length, step: 1 },
+            { type: 'select', node: id, param: 'shardStrategy', label: 'Como escolher o dono', options: SHARD_STRATEGY },
           ] as Control[])
         : []),
       ...(n.params.callTimeoutMs != null || n.params.breaker != null
@@ -268,6 +305,7 @@ function hasSessions(s: Scenario) {
 }
 
 function metricsFor(s: Scenario): WatchKey[] {
+  if (s.nodes.some((n) => n.params.shards?.length)) return ['p95', 'errorRate', 'shardSkew', 'movedRate', 'scatterP95', 'cost'];
   if (s.nodes.some((n) => n.params.downstreamKinds))
     return ['errorRate@catalogo', 'errorRate@checkout', 'p95@checkout', 'degradedRate', 'p95', 'throughput'];
   if (hasSessions(s)) return ['p95', 'errorRate', 'rywRate', 'monotonicRate', 'primaryReadRate', 'staleRate', 'throughput'];

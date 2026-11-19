@@ -100,6 +100,7 @@ function subtitle(n: NodeSpec, snap: Snapshot | null, sim: Sim | null): string {
   const m = snap?.nodes[n.id];
   if (!m) return '';
   if (m.down) return 'fora do ar';
+  if (m.inactive) return 'sem uso';
   const p = (k: keyof NodeSpec['params']) => sim?.getParam(n.id, k) ?? n.params[k];
   switch (n.kind) {
     case 'client':
