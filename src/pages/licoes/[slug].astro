@@ -5,7 +5,6 @@ import { CHAPTERS, LESSONS, neighbors } from '../../course/curriculum';
 import { plain } from '../../components/RichText';
 import type { Lesson } from '../../course/types';
 import { REPO_URL, editUrl, fixUrl } from '../../lib/site';
-import '../../styles/platform.css';
 
 export function getStaticPaths() {
   return LESSONS.map((lesson) => ({ params: { slug: lesson.slug }, props: { lesson } }));

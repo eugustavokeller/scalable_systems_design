@@ -4,7 +4,6 @@ import ProgressDashboard from '../components/ProgressDashboard.tsx';
 import { CHAPTERS, LESSONS } from '../course/curriculum';
 import { MISSIONS } from '../course/missions';
 import { toLessonInfo } from '../lib/lessonInfo';
-import '../styles/platform.css';
 
 const chapters = CHAPTERS.map(({ id, num, title, hue }) => ({ id, num, title, hue }));
 const lessons = LESSONS.map(toLessonInfo);

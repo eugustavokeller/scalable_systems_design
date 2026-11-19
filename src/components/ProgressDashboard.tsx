@@ -107,7 +107,7 @@ export default function ProgressDashboard({ chapters, lessons, missionIds }: Pro
         ) : (
           <>
             <div>
-              <b>Certificado:</b> faltam {s.total - s.done} {s.total - s.done === 1 ? 'lição' : 'lições'} para concluir o curso.
+              <b>Certificado:</b> {s.total - s.done === 1 ? 'falta 1 lição' : `faltam ${s.total - s.done} lições`} para concluir o curso.
             </div>
             {next && (
               <a className="btn" href={`/licoes/${next.slug}${p.last?.slug === next.slug ? `#passo-${p.last.step + 1}` : ''}`}>

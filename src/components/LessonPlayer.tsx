@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CHAPTERS, getLesson, neighbors } from '@/course/curriculum';
+import { CHAPTERS, LESSONS, getLesson, neighbors } from '@/course/curriculum';
 import { playerHoldMs, type Challenge, type StepKind } from '@/course/types';
 import { progress, useProgress } from '@/lib/progress';
 import type { Snapshot } from '@/lib/sim/types';
@@ -209,6 +209,11 @@ export default function LessonPlayer({ slug }: { slug: string }) {
                 {finished}/{lesson.quiz.length} no quiz. O progresso fica salvo neste navegador.
               </p>
               <div className="finish__actions">
+                {LESSONS.every((l) => prog.done[l.slug]) && (
+                  <a className="btn btn--primary" href="/certificado">
+                    Curso concluído: ver certificado
+                  </a>
+                )}
                 {next ? (
                   <a className="btn btn--primary" href={`/licoes/${next.slug}`}>
                     Próxima: {next.title} <Icon name="right" size={16} />
