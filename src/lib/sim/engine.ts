@@ -1296,6 +1296,17 @@ export class Sim {
       const act = new Set(r.activeShards());
       for (const id of r.p.shards!) if (!act.has(id)) inactive.add(id);
     }
+    // fan-out: alvos além do `fanoutCount` também ficam "sem uso" (e, se forem filas, os workers delas)
+    for (const n of this.nodes.values()) {
+      const all = n.p.fanout;
+      if (!all?.length) continue;
+      const k = Math.max(1, Math.min(all.length, Math.round(n.p.fanoutCount ?? all.length)));
+      for (const id of all.slice(k)) {
+        inactive.add(id);
+        const w = this.nodes.get(id)?.p.worker;
+        if (w) inactive.add(w);
+      }
+    }
 
     for (const n of this.nodes.values()) {
       const prev = this.prev.get(n.id) ?? { t: 0, c: { ...EMPTY }, util: 0, rps: 0 };

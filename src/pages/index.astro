@@ -33,7 +33,7 @@ const first = LESSONS[0];
         <div><dt>{LESSONS.length}</dt><dd>lições</dd></div>
         <div><dt>{totalSteps}</dt><dd>passos simulados</dd></div>
         <div><dt>{challenges}</dt><dd>desafios</dd></div>
-        <div><dt>~{Math.round(totalMin / 6) / 10}h</dt><dd>no total</dd></div>
+        <div><dt>~{String(Math.round(totalMin / 6) / 10).replace(".", ",")} h</dt><dd>no total</dd></div>
       </dl>
     </div>
     <div class="hero__demo">

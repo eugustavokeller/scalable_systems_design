@@ -26,7 +26,7 @@ const tone = (v: number) => (v < 0.7 ? 'good' : v < 0.9 ? 'warn' : 'bad');
  * Uso de CPU, RAM, rede e disco de um nó (ADR 0009). Só mostra os recursos que o motor mede:
  * CPU sempre; os outros quando a máquina os declara.
  */
-export function ResourceBars({ metrics, params }: { metrics: NodeMetrics | undefined; params: NodeParams }) {
+export function ResourceBars({ metrics, params, title = 'Recursos' }: { metrics: NodeMetrics | undefined; params: NodeParams; title?: string }) {
   const res = metrics?.res;
   if (!res) return null;
   const keys = (Object.keys(LABEL) as Res[]).filter((k) => res[k] != null);
@@ -34,7 +34,7 @@ export function ResourceBars({ metrics, params }: { metrics: NodeMetrics | undef
   return (
     <div className="resbars" aria-label="Uso de recursos">
       <p className="resbars__title">
-        Recursos
+        {title}
         {metrics?.bottleneck && <span className="resbars__alert">gargalo: {LABEL[metrics.bottleneck]}</span>}
       </p>
       {keys.map((k) => {

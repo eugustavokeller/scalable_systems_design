@@ -47,6 +47,26 @@ function fitBox(nodes: NodeSpec[]) {
   return { x: x0, y: y0, w, h };
 }
 
+/**
+ * Colunas densas (ex.: 10 serviços num fan-out) ficariam com cards sobrepostos. Se dois nós da
+ * mesma coluna estão mais perto que a altura de um card, estica o eixo y em volta do centro
+ * (o enquadramento depois aproxima o conjunto). Só afeta o desenho.
+ */
+function spaced(nodes: NodeSpec[]): NodeSpec[] {
+  const byX = new Map<number, number[]>();
+  for (const n of nodes) byX.set(n.x, [...(byX.get(n.x) ?? []), n.y]);
+  let minGap = Infinity;
+  for (const ys of byX.values()) {
+    ys.sort((a, b) => a - b);
+    for (let i = 1; i < ys.length; i++) minGap = Math.min(minGap, ys[i] - ys[i - 1]);
+  }
+  const need = NH + 14;
+  if (!(minGap < need) || minGap <= 0) return nodes;
+  const k = need / minGap;
+  const cy = (Math.min(...nodes.map((n) => n.y)) + Math.max(...nodes.map((n) => n.y))) / 2;
+  return nodes.map((n) => ({ ...n, y: cy + (n.y - cy) * k }));
+}
+
 const clip = (s: string, n = 24) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 const KIND_HUE: Record<NodeSpec['kind'], string> = {
@@ -148,7 +168,7 @@ interface Props {
 }
 
 export function SimView({ scenario, simRef, snap, epoch, speed, highlight = [], selected, onSelect, ariaLabel }: Props) {
-  const nodes = scenario.nodes;
+  const nodes = useMemo(() => spaced(scenario.nodes), [scenario]);
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const edges = useMemo(() => edgesOf(scenario), [scenario]);
   const pathRefs = useRef(new Map<string, SVGPathElement>());

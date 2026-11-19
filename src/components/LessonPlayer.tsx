@@ -342,8 +342,11 @@ export default function LessonPlayer({ slug }: { slug: string }) {
               const node = step.scenario.nodes.find((n) => n.id === id);
               return (
                 <div key={id} className="tryit">
-                  <p className="eyebrow">Recursos · {node?.label ?? id}</p>
-                  <ResourceBars metrics={sim.snap?.nodes[id]} params={sim.simRef.current?.node(id)?.p ?? node?.params ?? {}} />
+                  <ResourceBars
+                    title={`Recursos · ${node?.label ?? id}`}
+                    metrics={sim.snap?.nodes[id]}
+                    params={sim.simRef.current?.node(id)?.p ?? node?.params ?? {}}
+                  />
                 </div>
               );
             })}
