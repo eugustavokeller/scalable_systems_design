@@ -183,3 +183,25 @@ describe('SLO', () => {
     expect(s.budgetLeft!).toBeLessThan(0);
   });
 });
+
+describe('sagas', () => {
+  const saga = (orch: NodeParams) => [
+    node('users', 'client', { target: 'o', rps: 50 }),
+    node('o', 'server', { concurrency: 64, serviceMs: 5, pipeline: ['a', 'b'], queueLimit: 200, ...orch }),
+    node('a', 'server', { concurrency: 16, serviceMs: 10 }),
+    node('b', 'server', { concurrency: 16, serviceMs: 10, failRatio: 0.2 }),
+  ];
+  it('sem compensação, falha na etapa 2 deixa a etapa 1 aplicada', () => {
+    const s = run(saga({}), 12_000);
+    expect(s.inconsistentRate!).toBeGreaterThan(0.1);
+  });
+  it('com compensação, nada fica inconsistente e as compensações aparecem', () => {
+    const s = run(saga({ compensate: true }), 12_000);
+    expect(s.inconsistentRate).toBe(0);
+    expect(s.compensationRate!).toBeGreaterThan(5);
+  });
+  it('pipeline sem regra de falha nem compensação não é saga', () => {
+    const s = run([node('users', 'client', { target: 'o', rps: 20 }), node('o', 'server', { pipeline: ['a'] }), node('a', 'server', {})], 5000);
+    expect(s.inconsistentRate).toBeNull();
+  });
+});

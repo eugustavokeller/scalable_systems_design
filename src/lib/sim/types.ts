@@ -171,6 +171,12 @@ export interface NodeParams {
   prefillMs?: number;
   /** server com batching: corta cada resposta neste número de tokens. */
   maxTokens?: number;
+  /** server: fração (0..1) dos pedidos recusados por regra de negócio (cartão negado, sem estoque). */
+  failRatio?: number;
+  /** server com `pipeline`: se uma etapa falha, desfaz as anteriores (saga com compensação). */
+  compensate?: boolean;
+  /** server com `pipeline`: ordem das etapas como texto ("a,b,c"); vence a `pipeline` quando definida. */
+  sagaOrder?: string;
   /** server: chama estes nós em sequência (um pipeline: embedding → busca → geração). */
   pipeline?: string[];
   /** limiter: limite por cliente em tokens por segundo (em vez de pedidos). */
@@ -280,6 +286,8 @@ export interface Req {
   qv?: number;
   /** Leitura de quórum: versão que a réplica tinha ao servir (preenchida por ela). */
   qServed?: number;
+  /** Chamada de compensação de uma saga (desfaz uma etapa). */
+  compensation?: boolean;
   /** Busca sem chave: o roteador de shards pergunta a todos (scatter-gather). */
   scatter?: boolean;
   /** Tokens de saída deste pedido (cliente com `tokensOut`). */
@@ -360,6 +368,10 @@ export interface Snapshot {
   monotonicRate: number | null;
   /** Fração (0..1) das leituras concluídas em banco que foram servidas por um primário. */
   primaryReadRate: number | null;
+  /** Sagas: fração (0..1) das sagas que terminaram com etapas aplicadas e não desfeitas. `null` sem saga. */
+  inconsistentRate: number | null;
+  /** Sagas: compensações executadas por segundo. `null` sem saga. */
+  compensationRate: number | null;
   /** Tokens gerados por segundo (pedidos bem-sucedidos com `tokensOut`). `null` sem tokens. */
   tokenRate: number | null;
   /** Custo por milhão de tokens gerados, em US$ (custo mensal ÷ tokens de um mês nesse ritmo). `null` sem tokens. */

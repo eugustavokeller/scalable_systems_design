@@ -74,6 +74,17 @@ export const METRICS: Record<MetricKey, MetricDef> = {
     fmt: (v) => pct(v == null ? null : v * 100),
     level: (v) => (v == null ? 'none' : v < 0.15 ? 'good' : v < 0.5 ? 'warn' : 'bad'),
   },
+  inconsistentRate: {
+    label: 'Pedidos inconsistentes',
+    hint: 'Sagas que falharam no meio e deixaram etapas aplicadas sem desfazer (estoque reservado de um pedido que não foi pago).',
+    fmt: (v) => pct(v == null ? null : v * 100),
+    level: (v) => (v == null ? 'none' : v === 0 ? 'good' : v < 0.01 ? 'warn' : 'bad'),
+  },
+  compensationRate: {
+    label: 'Compensações/s',
+    hint: 'Etapas desfeitas por segundo: trabalho feito e jogado fora porque uma etapa seguinte falhou.',
+    fmt: (v) => (v == null ? '—' : `${dec(v, v < 10 ? 1 : 0)}/s`),
+  },
   tokenRate: {
     label: 'Tokens/s',
     hint: 'Tokens gerados por segundo nos pedidos que deram certo: a vazão de um serviço de modelos.',

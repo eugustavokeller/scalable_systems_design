@@ -380,8 +380,14 @@ class Station extends SimNode {
     const sr = p.stallRatio ?? 0;
     if (sr > 0 && this.sim.rng() < sr) dur += p.stallMs ?? 500;
 
+    // recusa de negócio (cartão negado, sem estoque): só sorteia quando configurada; compensações não falham por regra
+    const rejectedByRule = (p.failRatio ?? 0) > 0 && !req.compensation && this.sim.rng() < p.failRatio!;
     const finish = (ok: boolean, code?: ReplyCode) => {
       if (!this.running.has(job)) return; // morreu no meio (crash)
+      if (rejectedByRule && ok) {
+        ok = false;
+        code = '503';
+      }
       this.touch();
       this.running.delete(job);
       if (ok) this.afterWork(req);
@@ -392,15 +398,8 @@ class Station extends SimNode {
     this.sim.after(dur, () => {
       if (!this.running.has(job)) return;
       if (p.fanout?.length) return this.fanoutCall(req, finish);
-      if (p.pipeline?.length) {
-        // pipeline: cada etapa em sequência; a primeira falha encerra
-        let i = 0;
-        const stage = (ok: boolean, code?: ReplyCode) => {
-          if (!ok || i >= p.pipeline!.length) return finish(ok, code);
-          this.call(p.pipeline![i++], req, stage);
-        };
-        return stage(true);
-      }
+      const steps = p.sagaOrder ? p.sagaOrder.split(',').map((x) => x.trim()).filter(Boolean) : p.pipeline;
+      if (steps?.length) return this.saga(steps, req, finish);
       if (p.replicas?.length) return this.quorumCall(req, finish);
       if (p.shards?.length) return this.shardCall(req, finish);
       const next = this.route(req);
@@ -444,6 +443,45 @@ class Station extends SimNode {
         });
       }
     }
+  }
+
+  /**
+   * Pipeline / saga (roteiro 3, item 3): etapas em sequência. Se a etapa k falha, com `compensate`
+   * as etapas 0..k-1 são desfeitas em ordem inversa (uma chamada de compensação a cada uma); sem
+   * compensação, elas ficam aplicadas e a saga termina inconsistente.
+   */
+  private saga(steps: string[], req: Req, finish: (ok: boolean, code?: ReplyCode) => void) {
+    const isSaga = steps.some((id) => (this.sim.node(id)?.p.failRatio ?? 0) > 0) || this.p.compensate != null;
+    let i = 0;
+    const stage = (ok: boolean, code?: ReplyCode) => {
+      if (ok && i < steps.length) return this.call(steps[i++], req, stage);
+      if (ok) {
+        if (isSaga) this.sim.recordSaga('ok', 0);
+        return finish(true, code);
+      }
+      const done = steps.slice(0, i - 1); // etapas que já tinham dado certo
+      if (!done.length || !isSaga) {
+        if (isSaga) this.sim.recordSaga('ok', 0);
+        return finish(false, code);
+      }
+      if (!this.p.compensate) {
+        this.sim.recordSaga('inconsistent', 0);
+        return finish(false, code);
+      }
+      // desfaz de trás para frente; se uma compensação falhar, a saga fica inconsistente
+      let j = done.length;
+      let allUndone = true;
+      const undo = (cok: boolean) => {
+        if (!cok) allUndone = false;
+        if (j === 0) {
+          this.sim.recordSaga(allUndone ? 'ok' : 'inconsistent', done.length);
+          return finish(false, code);
+        }
+        this.call(done[--j], { ...req, id: this.sim.nextId(), kind: 'write', compensation: true }, undo);
+      };
+      undo(true);
+    };
+    stage(true);
   }
 
   /** Réplica de quórum: maior versão aplicada por chave. */
@@ -1412,6 +1450,12 @@ export class Sim {
     if (this.fanoutLog.length > 100_000) this.fanoutLog = this.fanoutLog.filter((e) => e.t > this.now - this.windowMs);
   }
 
+  private sagaLog: { t: number; bad: 0 | 1; comp: number }[] = [];
+  recordSaga(outcome: 'ok' | 'inconsistent', compensations: number) {
+    this.sagaLog.push({ t: this.now, bad: outcome === 'inconsistent' ? 1 : 0, comp: compensations });
+    if (this.sagaLog.length > 100_000) this.sagaLog = this.sagaLog.filter((e) => e.t > this.now - this.windowMs);
+  }
+
   private quorumLog: { t: number; stale: 0 | 1 }[] = [];
   recordQuorumRead(stale: boolean) {
     this.quorumLog.push({ t: this.now, stale: stale ? 1 : 0 });
@@ -1514,6 +1558,7 @@ export class Sim {
     this.quorumLog = this.quorumLog.filter((e) => e.t > from);
     this.effectLog = this.effectLog.filter((e) => e.t > from);
     this.fanoutLog = this.fanoutLog.filter((e) => e.t > from);
+    this.sagaLog = this.sagaLog.filter((e) => e.t > from);
     const dups = this.effectLog.reduce((a, e) => a + e.dup, 0);
     const firsts = this.effectLog.length - dups;
     this.readLog = this.readLog.filter((e) => e.t > from);
@@ -1723,6 +1768,8 @@ export class Sim {
           : 0
         : null,
       ...this.tokenMetrics(all, span, cost),
+      inconsistentRate: this.sagaLog.length ? this.sagaLog.reduce((a, e) => a + e.bad, 0) / this.sagaLog.length : null,
+      compensationRate: this.sagaLog.length ? this.sagaLog.reduce((a, e) => a + e.comp, 0) / span : null,
       ...this.sloMetrics(),
       duplicateRate: this.effectLog.length ? Math.min(1, dups / Math.max(1, firsts)) : null,
       quorumStaleRate: [...this.nodes.values()].some((n) => n.p.replicas?.length)

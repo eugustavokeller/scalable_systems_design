@@ -29,6 +29,7 @@ export const ORDER = [
   'filas',
   'idempotencia',
   'pub-sub',
+  'sagas',
   'slo',
   'rate-limiting',
   'timeouts-e-retries',
