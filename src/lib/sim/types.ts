@@ -158,6 +158,21 @@ export interface NodeParams {
   fanoutCount?: number;
   /** Pedido de reserva: sem resposta de uma chamada do fan-out em `hedgeMs`, manda uma segunda cópia e usa a primeira. */
   hedgeMs?: number;
+  // --- sistemas com IA (roteiro 3, item 2) ---
+  /** client: tokens de saída por pedido (média; metade fixa, metade exponencial). */
+  tokensOut?: number;
+  /** server: lote máximo da GPU. > 0 liga o batching: cada vaga (`concurrency`) é uma GPU que roda um lote por vez. */
+  batchMax?: number;
+  /** server com batching: quanto o primeiro pedido espera o lote encher antes de rodar (ms). */
+  batchWaitMs?: number;
+  /** server com batching: tempo para gerar cada token (ms), cresce ~4% por pedido a mais no lote. */
+  msPerToken?: number;
+  /** server com batching: processar o prompt antes do primeiro token (ms). */
+  prefillMs?: number;
+  /** server: chama estes nós em sequência (um pipeline: embedding → busca → geração). */
+  pipeline?: string[];
+  /** limiter: limite por cliente em tokens por segundo (em vez de pedidos). */
+  perClientTokens?: number;
   /** db: linhas na tabela consultada. Com ele, o custo da consulta cresce com o tamanho (roteiro 3, item 1). */
   rows?: number;
   /** db com `rows`: há índice na coluna consultada (O(log n)); sem índice, varredura (O(n)). */
@@ -265,6 +280,8 @@ export interface Req {
   qServed?: number;
   /** Busca sem chave: o roteador de shards pergunta a todos (scatter-gather). */
   scatter?: boolean;
+  /** Tokens de saída deste pedido (cliente com `tokensOut`). */
+  tokens?: number;
   /** Leitura de acompanhamento (`followReadMs`): não gera outra leitura de acompanhamento. */
   followUp?: boolean;
   /**
@@ -305,9 +322,9 @@ export interface NodeMetrics {
   jobP95?: number | null;
   limited?: number;
   /** Uso de cada recurso (frações; passam de 1 quando falta). CPU sempre; os outros só quando declarados. */
-  res?: { cpu?: number; ram?: number; net?: number; disk?: number };
+  res?: { cpu?: number; gpu?: number; ram?: number; net?: number; disk?: number };
   /** Recurso mais usado, quando passa de 85%. */
-  bottleneck?: 'cpu' | 'ram' | 'net' | 'disk';
+  bottleneck?: 'cpu' | 'gpu' | 'ram' | 'net' | 'disk';
   /** server com pool: conexões em uso, pedidos esperando conexão e tempo de espera p95 (ms). */
   pool?: { busy: number; size: number; waiting: number };
   /** server com `callConcurrency`: recusas por segundo pelo bulkhead. */
@@ -341,6 +358,10 @@ export interface Snapshot {
   monotonicRate: number | null;
   /** Fração (0..1) das leituras concluídas em banco que foram servidas por um primário. */
   primaryReadRate: number | null;
+  /** Tokens gerados por segundo (pedidos bem-sucedidos com `tokensOut`). `null` sem tokens. */
+  tokenRate: number | null;
+  /** Custo por milhão de tokens gerados, em US$ (custo mensal ÷ tokens de um mês nesse ritmo). `null` sem tokens. */
+  costPerMTok: number | null;
   /** Fração (0..1) de pedidos bons (ok e abaixo do limite de latência do SLO) na janela. `null` sem SLO. */
   sloGood: number | null;
   /** Velocidade de consumo do orçamento: (1 − bons) ÷ (1 − alvo) na janela. 1 = gasta exatamente o orçamento. */

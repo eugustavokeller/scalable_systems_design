@@ -74,6 +74,17 @@ export const METRICS: Record<MetricKey, MetricDef> = {
     fmt: (v) => pct(v == null ? null : v * 100),
     level: (v) => (v == null ? 'none' : v < 0.15 ? 'good' : v < 0.5 ? 'warn' : 'bad'),
   },
+  tokenRate: {
+    label: 'Tokens/s',
+    hint: 'Tokens gerados por segundo nos pedidos que deram certo: a vazão de um serviço de modelos.',
+    fmt: num,
+    higherIsBetter: true,
+  },
+  costPerMTok: {
+    label: 'US$ por milhão de tokens',
+    hint: 'Custo mensal da infraestrutura dividido pelos tokens que ela gera num mês nesse ritmo.',
+    fmt: (v) => (v == null ? '—' : `US$ ${dec(v, v < 10 ? 2 : 0)}`),
+  },
   sloGood: {
     label: 'Pedidos bons (SLI)',
     hint: 'Fração dos pedidos que deram certo e responderam abaixo do limite de latência do SLO.',

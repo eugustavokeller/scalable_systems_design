@@ -1,6 +1,6 @@
 import type { NodeMetrics, NodeParams } from '@/lib/sim/types';
 
-const LABEL = { cpu: 'CPU', ram: 'RAM', net: 'Rede', disk: 'Disco' } as const;
+const LABEL = { cpu: 'CPU', gpu: 'GPU', ram: 'RAM', net: 'Rede', disk: 'Disco' } as const;
 type Res = keyof typeof LABEL;
 
 const dec = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1).replace('.', ','));
@@ -11,6 +11,8 @@ function capacity(k: Res, p: NodeParams): string {
   switch (k) {
     case 'cpu':
       return p.vcpu != null ? `${dec(p.vcpu)} vCPU` : `${p.concurrency ?? 1} vagas`;
+    case 'gpu':
+      return `${p.concurrency ?? 1} GPU · lote até ${p.batchMax ?? 1}`;
     case 'ram':
       return `${dec(p.ramGb ?? 0)} GB`;
     case 'net':

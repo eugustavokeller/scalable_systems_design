@@ -99,6 +99,8 @@ interface Completion {
   degraded?: boolean;
   /** Busca em todos os shards. */
   scatter?: boolean;
+  /** Tokens gerados (pedido bem-sucedido com tokens). */
+  tokens?: number;
 }
 
 // ---- sharding -------------------------------------------------------------------
@@ -334,6 +336,7 @@ class Station extends SimNode {
 
   handle(req: Req, reply: Reply) {
     if (this.down) return reply(false, 'down');
+    if ((this.p.batchMax ?? 0) > 0) return this.enqueueBatch(req, reply);
     // banco com limite de conexões: acima dele, recusa na hora ("too many connections")
     const maxConn = this.p.maxConnections;
     if (maxConn != null && this.running.size + this.waiting.length >= maxConn) return reply(false, 'full');
@@ -389,6 +392,15 @@ class Station extends SimNode {
     this.sim.after(dur, () => {
       if (!this.running.has(job)) return;
       if (p.fanout?.length) return this.fanoutCall(req, finish);
+      if (p.pipeline?.length) {
+        // pipeline: cada etapa em sequência; a primeira falha encerra
+        let i = 0;
+        const stage = (ok: boolean, code?: ReplyCode) => {
+          if (!ok || i >= p.pipeline!.length) return finish(ok, code);
+          this.call(p.pipeline![i++], req, stage);
+        };
+        return stage(true);
+      }
       if (p.replicas?.length) return this.quorumCall(req, finish);
       if (p.shards?.length) return this.shardCall(req, finish);
       const next = this.route(req);
@@ -761,6 +773,57 @@ class Station extends SimNode {
     return p.writeTo ?? (first[0] ?? readFrom[0]);
   }
 
+  // ---- batching de GPU (roteiro 3, item 2) ---------------------------------------------
+  private batchQueue: { req: Req; reply: Reply; enq: number }[] = [];
+  private batchTimer = false;
+  private batchesRunning = 0;
+
+  private enqueueBatch(req: Req, reply: Reply) {
+    if (this.batchQueue.length >= (this.p.queueLimit ?? 0) + (this.p.batchMax ?? 1) * this.capacity()) return reply(false, '503');
+    this.c.handled++;
+    this.batchQueue.push({ req, reply, enq: this.sim.now });
+    this.tryBatch();
+  }
+
+  /**
+   * Cada GPU (vaga) roda um lote por vez. Um lote sai quando enche (`batchMax`) ou quando o pedido
+   * mais antigo já esperou `batchWaitMs`. Duração: prefill + maior saída do lote × ms por token,
+   * com ~4% a mais por pedido extra no lote (a GPU paraleliza, mas não de graça).
+   */
+  private tryBatch() {
+    const p = this.p;
+    const max = Math.max(1, Math.round(p.batchMax ?? 1));
+    const wait = p.batchWaitMs ?? 0;
+    while (!this.down && this.batchesRunning < this.capacity() && this.batchQueue.length) {
+      const oldest = this.batchQueue[0];
+      if (this.batchQueue.length < max && this.sim.now - oldest.enq < wait) {
+        if (!this.batchTimer) {
+          this.batchTimer = true;
+          this.sim.after(oldest.enq + wait - this.sim.now, () => {
+            this.batchTimer = false;
+            this.tryBatch();
+          });
+        }
+        return;
+      }
+      const batch = this.batchQueue.splice(0, max);
+      const longest = Math.max(...batch.map((b) => b.req.tokens ?? 1));
+      const dur = (p.prefillMs ?? 50) + longest * (p.msPerToken ?? 20) * (1 + 0.04 * (batch.length - 1));
+      this.touch();
+      const job = { reply: () => {} };
+      this.running.add(job);
+      this.batchesRunning++;
+      this.sim.after(dur, () => {
+        if (!this.running.has(job)) return; // GPU caiu no meio
+        this.touch();
+        this.running.delete(job);
+        this.batchesRunning--;
+        for (const b of batch) b.reply(true);
+        this.tryBatch();
+      });
+    }
+  }
+
   private pump() {
     while (this.running.size < this.capacity() && this.waiting.length) {
       const w = this.waiting.shift()!;
@@ -1034,17 +1097,19 @@ class Limiter extends SimNode {
     if (!down) return reply(false, '503');
     this.c.handled++;
     if (this.p.enabled) {
-      const rate = this.p.perClientRps ?? 10;
+      const byTokens = this.p.perClientTokens != null;
+      const rate = byTokens ? this.p.perClientTokens! : (this.p.perClientRps ?? 10);
       const burst = this.p.burst ?? rate;
+      const cost = byTokens ? (req.tokens ?? 1) : 1;
       const b = this.buckets.get(req.origin) ?? { tokens: burst, at: this.sim.now };
       b.tokens = Math.min(burst, b.tokens + ((this.sim.now - b.at) / 1000) * rate);
       b.at = this.sim.now;
       this.buckets.set(req.origin, b);
-      if (b.tokens < 1) {
+      if (b.tokens < cost) {
         this.c.limited++;
         return reply(false, '429');
       }
-      b.tokens -= 1;
+      b.tokens -= cost;
     }
     this.sim.send(this.id, down, req, reply);
   }
@@ -1080,6 +1145,9 @@ class Client extends SimNode {
     const key = this.nextKey();
     const req: Req = { id: this.sim.nextId(), logicalId, origin: this.id, kind, key, born, attempt: 1 };
     if (this.p.respKb != null) req.respKb = this.p.respKb;
+    // tokens de saída: só sorteia quando configurado (não mexe no RNG das lições antigas)
+    const tk = this.p.tokensOut;
+    if (tk != null && tk > 0) req.tokens = Math.max(1, Math.round(serviceTime(this.sim.rng, tk)));
     const sr = this.p.scatterRatio ?? 0;
     // a busca sem chave varre cada shard: custa como um pedido pesado em cada um
     if (sr > 0 && kind === 'read' && this.sim.rng() < sr) {
@@ -1142,6 +1210,7 @@ class Client extends SimNode {
         attempts: req.attempt,
         ...(degraded && ok ? { degraded: true } : {}),
         ...(req.scatter ? { scatter: true } : {}),
+        ...(ok && req.tokens ? { tokens: req.tokens } : {}),
       });
     };
     this.sim.recordAttempt();
@@ -1363,6 +1432,15 @@ export class Sim {
     this.jobs.push({ t: this.now, lat, q });
   }
 
+  /** Tokens por segundo e custo por milhão de tokens (só com clientes que geram tokens). */
+  private tokenMetrics(all: Completion[], span: number, cost: number): Pick<Snapshot, 'tokenRate' | 'costPerMTok'> {
+    const hasTokens = [...this.nodes.values()].some((n) => n.spec.kind === 'client' && (n.p.tokensOut ?? 0) > 0);
+    if (!hasTokens) return { tokenRate: null, costPerMTok: null };
+    const rate = all.reduce((a, f) => a + (f.tokens ?? 0), 0) / span;
+    const perMonth = rate * 30 * 24 * 3600;
+    return { tokenRate: rate, costPerMTok: perMonth > 0 ? (cost / perMonth) * 1e6 : null };
+  }
+
   /** SLI na janela das métricas, burn rate e orçamento restante na janela do orçamento. */
   private sloMetrics(): Pick<Snapshot, 'sloGood' | 'burnRate' | 'budgetLeft'> {
     const slo = this.slo;
@@ -1562,7 +1640,9 @@ export class Sim {
         m.pool = { busy: n.poolBusy, size: n.p.downstream ? n.effectivePool(n.p.downstream) : n.p.poolSize!, waiting: n.poolQueue.filter((w) => !w.timer.dead).length };
       if (n instanceof Station || n instanceof Cache) {
         const res: NonNullable<NodeMetrics['res']> = {};
-        if (n instanceof Station) res.cpu = d('cpuMs') / (dt * (n.p.vcpu ?? n.capacity()));
+        // GPU com batching: uso = fração do tempo com lote rodando; demais: CPU gasta ÷ núcleos
+        if (n instanceof Station && (n.p.batchMax ?? 0) > 0) res.gpu = util;
+        else if (n instanceof Station) res.cpu = d('cpuMs') / (dt * (n.p.vcpu ?? n.capacity()));
         const ram = n.ramUsage();
         if (ram != null) res.ram = ram;
         const net = n.netUsage(now);
@@ -1571,7 +1651,7 @@ export class Sim {
         m.res = res;
         let top: NodeMetrics['bottleneck'];
         let best = 0.85;
-        for (const k of ['cpu', 'ram', 'net', 'disk'] as const) {
+        for (const k of ['cpu', 'gpu', 'ram', 'net', 'disk'] as const) {
           const v = res[k];
           if (v != null && v >= best) {
             best = v;
@@ -1579,7 +1659,7 @@ export class Sim {
           }
         }
         // "gargalo" só para máquinas declaradas: sem recursos, a CPU mostrada é só a ocupação das vagas
-        const declared = n.p.vcpu != null || n.p.ramGb != null || n.p.netMbps != null || res.disk != null;
+        const declared = n.p.vcpu != null || n.p.ramGb != null || n.p.netMbps != null || res.disk != null || res.gpu != null;
         if (top && declared) m.bottleneck = top;
       }
       if (n instanceof Station && n.p.breaker) {
@@ -1597,7 +1677,9 @@ export class Sim {
       if (n.p.fallback) hasFallback = true;
       // custo do que está ligado: desligar um reserva economiza; ligar custa.
       if (inactive.has(n.id)) m.inactive = true;
-      cost += n.spec.kind === 'client' || n.down || inactive.has(n.id) ? 0 : (n.p.costPerMonth ?? 0);
+      // GPUs com batching: o custo é por GPU (cada vaga é uma placa)
+      const units = n instanceof Station && (n.p.batchMax ?? 0) > 0 ? n.capacity() : 1;
+      cost += n.spec.kind === 'client' || n.down || inactive.has(n.id) ? 0 : (n.p.costPerMonth ?? 0) * units;
       nodes[n.id] = m;
     }
     for (const n of this.nodes.values()) {
@@ -1637,6 +1719,7 @@ export class Sim {
           ? this.fanoutLog.reduce((a, e) => a + e.hedged, 0) / this.fanoutLog.length
           : 0
         : null,
+      ...this.tokenMetrics(all, span, cost),
       ...this.sloMetrics(),
       duplicateRate: this.effectLog.length ? Math.min(1, dups / Math.max(1, firsts)) : null,
       quorumStaleRate: [...this.nodes.values()].some((n) => n.p.replicas?.length)
@@ -1684,6 +1767,7 @@ export function edgesOf(scn: Scenario): Edge[] {
     for (const t of p.shards ?? []) add(n.id, t);
     for (const t of p.replicas ?? []) add(n.id, t);
     for (const t of p.fanout ?? []) add(n.id, t);
+    for (const t of p.pipeline ?? []) add(n.id, t);
     for (const t of p.readFrom ?? []) add(n.id, t);
     add(n.id, p.writeTo);
     add(n.id, p.worker, 'async');

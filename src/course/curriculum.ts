@@ -6,7 +6,8 @@ export const CHAPTERS: Chapter[] = [
   { id: 'dados', num: '03', title: 'Dados', blurb: 'Réplicas, consistência, partições e quórum.', hue: 'var(--hue-violet)' },
   { id: 'comunicacao', num: '04', title: 'Comunicação', blurb: 'Filas, idempotência e eventos.', hue: 'var(--hue-amber)' },
   { id: 'confiabilidade', num: '05', title: 'Confiabilidade', blurb: 'Limites, timeouts e falhas em cascata.', hue: 'var(--hue-rose)' },
-  { id: 'casos', num: '06', title: 'Estudos de caso', blurb: 'Projetos de ponta a ponta que juntam tudo.', hue: 'var(--hue-green)' },
+  { id: 'ia', num: '06', title: 'Sistemas com IA', blurb: 'Servir modelos, RAG e o custo de cada token.', hue: 'var(--hue-blue)' },
+  { id: 'casos', num: '07', title: 'Estudos de caso', blurb: 'Projetos de ponta a ponta que juntam tudo.', hue: 'var(--hue-green)' },
 ];
 
 /** Ordem do curso. Adicionar uma lição = criar o arquivo + colocar o slug aqui. */
@@ -33,6 +34,7 @@ export const ORDER = [
   'timeouts-e-retries',
   'circuit-breaker',
   'bulkhead',
+  'servindo-modelos',
   'encurtador',
 ] as const;
 
