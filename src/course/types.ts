@@ -95,6 +95,8 @@ export interface Step {
   warmupMs?: number;
   /** Nós a destacar no diagrama. */
   highlight?: string[];
+  /** Nós cujo uso de CPU, RAM, rede e disco aparece na narrativa (ADR 0009). */
+  resources?: string[];
 }
 
 export interface QuizQuestion {

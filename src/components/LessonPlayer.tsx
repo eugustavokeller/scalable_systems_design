@@ -9,6 +9,7 @@ import { MetricStrip } from './Metrics';
 import { Quiz } from './Quiz';
 import { rich } from './RichText';
 import { SimView } from './SimView';
+import { ResourceBars } from './Resources';
 import { SPEEDS, useSimulation } from './useSimulation';
 
 export const KIND: Record<StepKind, { label: string; icon: string }> = {
@@ -336,6 +337,16 @@ export default function LessonPlayer({ slug }: { slug: string }) {
                 )}
               </div>
             )}
+
+            {step.resources?.map((id) => {
+              const node = step.scenario.nodes.find((n) => n.id === id);
+              return (
+                <div key={id} className="tryit">
+                  <p className="eyebrow">Recursos · {node?.label ?? id}</p>
+                  <ResourceBars metrics={sim.snap?.nodes[id]} params={sim.simRef.current?.node(id)?.p ?? node?.params ?? {}} />
+                </div>
+              );
+            })}
 
             {step.controls && step.controls.length > 0 && (
               <div className="tryit">

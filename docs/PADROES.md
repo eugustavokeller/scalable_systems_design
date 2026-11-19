@@ -47,6 +47,7 @@ Regra de dependência: `lib/sim` não importa nada do projeto, `course` importa 
     solution: [{ node: 'lb', param: 'strategy', value: 'least-conn' }],
   },
   script: [{ at: 2000, label: 'Servidor A caiu', run: (sim) => sim.setDown('a', true) }],
+  resources: ['a'],                    // opcional: barras de CPU, RAM, rede e disco do nó na narrativa
 }
 ```
 

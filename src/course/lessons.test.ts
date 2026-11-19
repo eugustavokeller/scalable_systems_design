@@ -165,6 +165,7 @@ for (const lesson of LESSONS) {
         const ids = new Set(step.scenario.nodes.map((n) => n.id));
         for (const c of step.controls ?? []) expect(ids.has(c.node), `controle → ${c.node}`).toBe(true);
         for (const h of step.highlight ?? []) expect(ids.has(h)).toBe(true);
+        for (const r of step.resources ?? []) expect(ids.has(r), `recursos → ${r}`).toBe(true);
         const s = play(step, 8000).snapshot();
         for (const k of step.watch) {
           const v = metricValue(s, k);

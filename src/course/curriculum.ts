@@ -12,6 +12,7 @@ export const CHAPTERS: Chapter[] = [
 export const ORDER = [
   'latencia-e-vazao',
   'cauda-em-escala',
+  'gargalo',
   'escala-vertical-horizontal',
   'balanceamento-de-carga',
   'cache',
