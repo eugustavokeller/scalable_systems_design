@@ -167,6 +167,12 @@ export function createApp(deps: Deps) {
 
     if (m === 'GET' && path === '/api/health') return json(res, 200, { ok: true });
 
+    // usado pelo forward_auth do Caddy em /conteudo/*: as lições pagas completas só saem com acesso
+    if ((m === 'GET' || m === 'HEAD') && path === '/api/acesso') {
+      res.writeHead(hasAccess(user()) ? 204 : 403, { 'cache-control': 'no-store' });
+      return res.end();
+    }
+
     if (m === 'GET' && path === '/api/me') {
       const u = user();
       return json(res, 200, { email: u?.email ?? null, access: hasAccess(u), payments: !!deps.payments });

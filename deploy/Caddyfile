@@ -6,6 +6,16 @@
 		reverse_proxy api:8787
 	}
 
+	# lições pagas completas (scripts/split-lessons.mjs): só com sessão que tem acesso
+	handle /conteudo/* {
+		forward_auth api:8787 {
+			uri /api/acesso
+		}
+		header Cache-Control "private, no-store"
+		root * /srv
+		file_server
+	}
+
 	handle {
 		root * /srv
 		try_files {path} {path}/ {path}.html

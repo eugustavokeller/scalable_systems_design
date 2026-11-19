@@ -78,6 +78,9 @@ describe('pagamento', () => {
     const r = await get('/api/checkout/sucesso?session_id=cs_1');
     expect(r.headers.get('location')).toBe('/conta?bemvindo=1');
     expect(await (await get('/api/me', { cookie: cookieOf(r) })).json()).toMatchObject({ email: 'bia@exemplo.com', access: true });
+    // conteúdo pago (/conteudo/* no Caddy): 204 com acesso, 403 sem sessão
+    expect((await get('/api/acesso', { cookie: cookieOf(r) })).status).toBe(204);
+    expect((await get('/api/acesso')).status).toBe(403);
   });
 
   it('Pix ainda não pago fica pendente até o webhook', async () => {
