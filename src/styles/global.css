@@ -2109,3 +2109,14 @@ input[type='range']:active::-webkit-slider-thumb {
   color: var(--good);
   border-bottom: 1px solid var(--border);
 }
+
+/* Missões do Laboratório */
+.lab__tabs {
+  margin: 0 0 var(--s-4);
+}
+.mission {
+  margin: var(--s-3) var(--s-4);
+}
+.mission__hint {
+  font-size: var(--text-xs);
+}

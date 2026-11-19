@@ -70,6 +70,12 @@ export const progress = {
     const k = `${slug}:${step}`;
     if (!s.challenges[k]) save({ ...s, challenges: { ...s.challenges, [k]: true } });
   },
+  /** Missão do Laboratório cumprida (guardada junto dos desafios, como `lab:<id>`). */
+  mission(id: string) {
+    const s = progress.get();
+    const k = `lab:${id}`;
+    if (!s.challenges[k]) save({ ...s, challenges: { ...s.challenges, [k]: true } });
+  },
   finish(slug: string, score: number) {
     const s = progress.get();
     save({ ...s, quiz: { ...s.quiz, [slug]: Math.max(s.quiz[slug] ?? 0, score) }, done: { ...s.done, [slug]: true } });

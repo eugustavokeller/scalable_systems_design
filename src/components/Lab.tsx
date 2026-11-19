@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { MISSIONS, getMission, type Mission } from '@/course/missions';
+import { playerHoldMs } from '@/course/types';
+import { progress, useProgress } from '@/lib/progress';
 import { COL, cache, db, lb, limiter, pool, queue, server, spread, users, worker } from '@/course/builders';
 import type { Control } from '@/course/types';
 import type { NodeKind, NodeSpec, Scenario, WatchKey } from '@/lib/sim/types';
@@ -480,6 +483,10 @@ export default function Lab() {
   const [selected, setSelected] = useState<string | null>('users');
   /** Topologia em edição (modo "Montar"); null = modelo pronto. */
   const [custom, setCustom] = useState<{ scenario: Scenario; version: number } | null>(null);
+  /** Missão ativa (roteiro 2, item 3) e a aba de cima: modelos prontos ou missões. */
+  const [missionId, setMissionId] = useState<string | null>(null);
+  const [tab, setTab] = useState<'modelos' | 'missoes'>('modelos');
+  const mission = missionId ? getMission(missionId) ?? null : null;
   /** Mensagem curta depois de copiar, exportar ou importar. */
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
@@ -501,7 +508,13 @@ export default function Lab() {
   }, [notice]);
 
   const scenario = custom?.scenario ?? preset.scenario;
-  const sim = useSimulation({ scenario, speed, playing, resetKey: `${presetId}:${runs}:${custom ? `c${custom.version}` : 'p'}` });
+  const sim = useSimulation({
+    scenario,
+    speed,
+    playing,
+    script: mission?.script,
+    resetKey: `${presetId}:${runs}:${custom ? `c${custom.version}` : 'p'}:${missionId ?? ''}`,
+  });
   const node = scenario.nodes.find((n) => n.id === selected) ?? null;
   const metricKeys = useMemo(() => metricsFor(scenario), [scenario]);
   const api = { sim: sim.simRef.current, setParam: sim.setParam, setDown: sim.setDown };
@@ -554,7 +567,15 @@ export default function Lab() {
       setNotice('Esse arquivo não é uma topologia válida.');
     }
   };
+  const startMission = (m: Mission, scenario = m.start) => {
+    const copy = structuredClone(scenario);
+    saveCustom(copy);
+    setCustom((c) => ({ scenario: copy, version: (c?.version ?? 0) + 1 }));
+    setMissionId(m.id);
+    setSelected(copy.nodes[0].id);
+  };
   const stopEditing = () => {
+    setMissionId(null);
     saveCustom(null);
     setCustom(null);
     if (window.location.hash.includes('t=')) history.replaceState(null, '', window.location.pathname);
@@ -564,7 +585,16 @@ export default function Lab() {
 
   return (
     <div className="lab">
-      <div className="lab__presets" role="tablist" aria-label="Topologias">
+      <div className="segmented lab__tabs" role="radiogroup" aria-label="O que abrir">
+        <button type="button" role="radio" aria-checked={tab === 'modelos'} className={tab === 'modelos' ? 'is-on' : ''} onClick={() => setTab('modelos')}>
+          Modelos prontos
+        </button>
+        <button type="button" role="radio" aria-checked={tab === 'missoes'} className={tab === 'missoes' ? 'is-on' : ''} onClick={() => setTab('missoes')}>
+          Missões
+        </button>
+      </div>
+      {tab === 'missoes' && <MissionList active={missionId} onStart={(m) => startMission(m)} />}
+      <div className="lab__presets" role="tablist" aria-label="Topologias" hidden={tab !== 'modelos'}>
         {PRESETS.map((p) => (
           <button
             key={p.id}
@@ -574,6 +604,7 @@ export default function Lab() {
             onClick={() => {
               setPresetId(p.id);
               setSelected(p.scenario.nodes[0].id);
+              setMissionId(null);
               if (custom) {
                 saveCustom(null);
                 setCustom(null);
@@ -656,6 +687,14 @@ export default function Lab() {
               ))}
             </div>
           )}
+          {mission && (
+            <MissionPanel
+              key={`${mission.id}:${custom?.version ?? 0}:${runs}`}
+              mission={mission}
+              snap={sim.snap}
+              onSolution={() => startMission(mission, mission.reference)}
+            />
+          )}
           {notice && (
             <p className="builder__notice" role="status">
               {notice}
@@ -710,6 +749,77 @@ export default function Lab() {
           <MetricStrip keys={metricKeys} snap={sim.snap} history={sim.history} />
         </div>
       </div>
+    </div>
+  );
+}
+
+function MissionList({ active, onStart }: { active: string | null; onStart: (m: Mission) => void }) {
+  const p = useProgress();
+  return (
+    <div className="lab__presets" aria-label="Missões">
+      {MISSIONS.map((m) => {
+        const done = !!p.challenges[`lab:${m.id}`];
+        return (
+          <button key={m.id} type="button" className={`preset${active === m.id ? ' is-on' : ''}`} onClick={() => onStart(m)}>
+            <b>
+              {m.title} {done && <span className="chip chip--good">cumprida</span>}
+            </b>
+            <span>{m.brief}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Metas da missão ao vivo: cada condição, a estabilidade exigida e o "cumprida" salvo no navegador. */
+function MissionPanel({ mission, snap, onSolution }: { mission: Mission; snap: ReturnType<typeof useSimulation>['snap']; onSolution: () => void }) {
+  const since = useRef<number | null>(null);
+  const [held, setHeld] = useState(0);
+  const [solved, setSolved] = useState(false);
+  const pass = snap ? mission.conditions.map((c) => c.test(snap)) : mission.conditions.map(() => false);
+  useEffect(() => {
+    if (!snap || solved) return;
+    if (pass.every(Boolean)) {
+      since.current ??= snap.t;
+      const h = Math.min(1, (snap.t - since.current) / playerHoldMs(mission));
+      setHeld(h);
+      if (h >= 1) {
+        setSolved(true);
+        progress.mission(mission.id);
+      }
+    } else {
+      since.current = null;
+      setHeld(0);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snap]);
+  return (
+    <div className={`challenge mission${solved ? ' is-solved' : ''}`}>
+      <div className="challenge__head">
+        <Icon name={solved ? 'check' : 'target'} size={16} stroke={2.2} />
+        <b>{solved ? `Missão cumprida: ${mission.title}` : `Missão: ${mission.title}`}</b>
+      </div>
+      <p>{mission.brief}</p>
+      <ul className="challenge__conds">
+        {mission.conditions.map((c, i) => (
+          <li key={c.label} className={pass[i] ? 'is-pass' : ''}>
+            <Icon name={pass[i] ? 'check' : 'x'} size={13} stroke={2.4} />
+            {c.label}
+          </li>
+        ))}
+      </ul>
+      {!solved && (
+        <div className="challenge__hold" aria-label="Estabilidade">
+          <span style={{ width: `${held * 100}%` }} />
+        </div>
+      )}
+      <p className="muted mission__hint">Dica: {mission.hint}</p>
+      {!solved && (
+        <button type="button" className="linkbtn" onClick={onSolution}>
+          Ver uma solução
+        </button>
+      )}
     </div>
   );
 }
