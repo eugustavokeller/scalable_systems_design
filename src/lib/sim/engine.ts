@@ -486,7 +486,28 @@ class Station extends SimNode {
     if (req.session !== undefined) this.sim.sessionCommit(req.origin, req.session, req.key, now, v);
   }
 
+  /** Chaves de idempotência já aplicadas (`origin|logicalId` → instante), na ordem de aplicação. */
+  private applied = new Map<string, number>();
+
+  /** true se a operação já foi aplicada aqui e ainda está lembrada (não aplica de novo). */
+  private alreadyApplied(req: Req) {
+    if (!this.p.idempotent) return false;
+    const k = `${req.origin}|${req.logicalId}`;
+    const now = this.sim.now;
+    const at = this.applied.get(k);
+    if (at !== undefined && now - at < (this.p.dedupTtlMs ?? Infinity)) return true;
+    this.applied.delete(k);
+    this.applied.set(k, now);
+    if (this.applied.size > 100_000) this.applied.delete(this.applied.keys().next().value!);
+    return false;
+  }
+
   private afterWork(req: Req) {
+    // efeito: escrita concluída num db ou job concluído num worker (cópias de quórum não contam)
+    if (!req.quorum && ((this.spec.kind === 'db' && req.kind === 'write') || this.spec.kind === 'worker')) {
+      if (this.alreadyApplied(req)) return;
+      this.sim.recordEffect(req);
+    }
     if (this.spec.kind !== 'db') return;
     if (req.quorum) return this.quorumWork(req);
     if (req.kind === 'write') return this.commit(req);
@@ -717,12 +738,19 @@ class Queue extends SimNode {
     while (this.backlog.length && !w.down && this.inflight < w.capacity()) {
       const item = this.backlog.shift()!;
       this.inflight++;
-      this.sim.send(this.id, w.id, { ...item.req, kind: item.req.kind }, (ok) => {
+      let settled = false;
+      const settle = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
         this.inflight--;
         if (ok) this.sim.recordJob(this.sim.now - item.req.born);
         else this.backlog.unshift(item); // at-least-once: volta para a fila
         this.sim.after(ok ? 0 : 50, () => this.dispatch());
-      });
+      };
+      // visibility timeout: sem confirmação no prazo, o job volta para a fila (o worker original segue rodando)
+      const vis = this.p.visibilityMs;
+      if (vis != null) this.sim.after(vis, () => settle(false));
+      this.sim.send(this.id, w.id, { ...item.req, kind: item.req.kind }, settle);
     }
   }
 
@@ -1016,6 +1044,18 @@ export class Sim {
     }
   }
 
+  /** Efeitos por operação lógica e a janela de primeiros efeitos e duplicados (para `duplicateRate`). */
+  private effects = new Map<string, number>();
+  private effectLog: { t: number; dup: 0 | 1 }[] = [];
+  recordEffect(req: Req) {
+    const k = `${req.origin}|${req.logicalId}`;
+    const c = (this.effects.get(k) ?? 0) + 1;
+    this.effects.set(k, c);
+    if (this.effects.size > 200_000) this.effects.delete(this.effects.keys().next().value!);
+    if (c <= 2) this.effectLog.push({ t: this.now, dup: c === 2 ? 1 : 0 });
+    if (this.effectLog.length > 50_000) this.effectLog = this.effectLog.filter((e) => e.t > this.now - this.windowMs);
+  }
+
   private quorumLog: { t: number; stale: 0 | 1 }[] = [];
   recordQuorumRead(stale: boolean) {
     this.quorumLog.push({ t: this.now, stale: stale ? 1 : 0 });
@@ -1071,6 +1111,9 @@ export class Sim {
     this.finals = this.finals.filter((f) => f.t > from);
     this.jobs = this.jobs.filter((j) => j.t > from);
     this.quorumLog = this.quorumLog.filter((e) => e.t > from);
+    this.effectLog = this.effectLog.filter((e) => e.t > from);
+    const dups = this.effectLog.reduce((a, e) => a + e.dup, 0);
+    const firsts = this.effectLog.length - dups;
     this.readLog = this.readLog.filter((e) => e.t > from);
 
     // Leituras de sessão e no primário: somas na janela móvel, no total e por nó.
@@ -1219,6 +1262,7 @@ export class Sim {
       rywRate: tot.rywDen ? tot.rywNum / tot.rywDen : null,
       monotonicRate: tot.monoDen ? tot.monoNum / tot.monoDen : null,
       primaryReadRate: tot.reads ? tot.primary / tot.reads : null,
+      duplicateRate: this.effectLog.length ? Math.min(1, dups / Math.max(1, firsts)) : null,
       quorumStaleRate: [...this.nodes.values()].some((n) => n.p.replicas?.length)
         ? this.quorumLog.length
           ? this.quorumLog.reduce((a, e) => a + e.stale, 0) / this.quorumLog.length

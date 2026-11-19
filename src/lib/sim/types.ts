@@ -88,6 +88,10 @@ export interface NodeParams {
   rywMode?: RywMode;
   /** Só para `rywMode = primary-window`: por quanto tempo após escrever a sessão lê do primário. */
   rywWindowMs?: number;
+  /** db/worker: lembra as operações já aplicadas e não as aplica de novo (chave de idempotência). */
+  idempotent?: boolean;
+  /** db/worker com `idempotent`: por quanto tempo a chave é lembrada (padrão: para sempre). */
+  dedupTtlMs?: number;
   /** Coordenador de quórum: réplicas sem líder (N = tamanho). Com ele, `downstream`, `readFrom`, `writeTo` e `shards` são ignorados. */
   replicas?: string[];
   /** Confirmações exigidas numa escrita (padrão: maioria). */
@@ -136,6 +140,8 @@ export interface NodeParams {
 
   // --- queue ---
   maxBacklog?: number;
+  /** Prazo para o worker confirmar o job; passado o prazo, a fila o entrega de novo (o original continua). */
+  visibilityMs?: number;
   worker?: string;
   enqueueMs?: number;
 
@@ -247,6 +253,8 @@ export interface Snapshot {
   monotonicRate: number | null;
   /** Fração (0..1) das leituras concluídas em banco que foram servidas por um primário. */
   primaryReadRate: number | null;
+  /** Fração (0..1) das operações com efeito na janela que foram aplicadas mais de uma vez. `null` sem efeitos. */
+  duplicateRate: number | null;
   /** Fração (0..1) das leituras de quórum que devolveram versão mais velha que a última escrita já confirmada. `null` sem coordenador. */
   quorumStaleRate: number | null;
   /** Carga do shard mais carregado ÷ média dos shards em uso (1 = equilibrado). `null` sem roteador de shards. */

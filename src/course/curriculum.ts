@@ -19,6 +19,7 @@ export const ORDER = [
   'sharding',
   'quorum',
   'filas',
+  'idempotencia',
   'rate-limiting',
   'timeouts-e-retries',
   'circuit-breaker',

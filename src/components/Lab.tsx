@@ -203,6 +203,19 @@ const PRESETS: Preset[] = [
       ],
     },
   },
+  {
+    id: 'pagamentos',
+    name: 'Pagamentos',
+    blurb: 'Retries e fila com prazo de confirmação. Encontre de onde vêm os efeitos duplicados e elimine-os.',
+    scenario: {
+      nodes: [
+        users('users', { target: 'api', rps: 6, timeoutMs: 300, retry: 'backoff', maxAttempts: 3 }, { label: 'App' }),
+        server('api', { concurrency: 16, serviceMs: 220, downstream: 'q' }, { label: 'API' }),
+        queue('q', { worker: 'w', visibilityMs: 600 }, { label: 'Fila' }),
+        worker('w', { concurrency: 8, serviceMs: 700, idempotent: false, dedupTtlMs: 60_000 }, { label: 'Workers', x: COL.data }),
+      ],
+    },
+  },
 ];
 
 const SHARD_STRATEGY = [
@@ -302,6 +315,12 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
     worker: [
       { type: 'slider', node: id, param: 'concurrency', label: 'Workers', min: 1, max: 40, step: 1 },
       { type: 'slider', node: id, param: 'serviceMs', label: 'Tempo por job', min: 20, max: 1000, step: 10, unit: 'ms' },
+      ...(n.params.idempotent != null
+        ? ([
+            { type: 'toggle', node: id, param: 'idempotent', label: 'Idempotente' },
+            { type: 'slider', node: id, param: 'dedupTtlMs', label: 'Prazo da chave', min: 100, max: 60_000, step: 100, unit: 'ms' },
+          ] as Control[])
+        : []),
       down,
     ],
     db: [
@@ -317,7 +336,12 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
       { type: 'slider', node: id, param: 'ttlMs', label: 'TTL', min: 500, max: 60000, step: 500, unit: 'ms' },
       down,
     ],
-    queue: [{ type: 'slider', node: id, param: 'maxBacklog', label: 'Tamanho máximo', min: 10, max: 10000, step: 10 }],
+    queue: [
+      { type: 'slider', node: id, param: 'maxBacklog', label: 'Tamanho máximo', min: 10, max: 10000, step: 10 },
+      ...(n.params.visibilityMs != null
+        ? [{ type: 'slider', node: id, param: 'visibilityMs', label: 'Prazo de confirmação', min: 200, max: 5000, step: 100, unit: 'ms' } as Control]
+        : []),
+    ],
     limiter: [
       { type: 'toggle', node: id, param: 'enabled', label: 'Limitar' },
       { type: 'slider', node: id, param: 'perClientRps', label: 'Taxa por cliente', min: 1, max: 200, step: 1, unit: '/s' },
@@ -332,6 +356,7 @@ function hasSessions(s: Scenario) {
 }
 
 function metricsFor(s: Scenario): WatchKey[] {
+  if (s.nodes.some((n) => n.params.visibilityMs != null)) return ['duplicateRate', 'amplification', 'backlog', 'jobLatency', 'errorRate', 'p95'];
   if (s.nodes.some((n) => n.params.replicas?.length))
     return ['p95@escrita', 'p95@leitura', 'errorRate@escrita', 'errorRate@leitura', 'quorumStaleRate', 'dbRps'];
   if (s.nodes.some((n) => n.params.shards?.length)) return ['p95', 'errorRate', 'shardSkew', 'movedRate', 'scatterP95', 'cost'];

@@ -1,6 +1,6 @@
 # ADR 0005: Lição "Idempotência" (efeitos duplicados)
 
-- **Status:** proposto (implementação começou pelas recomendações; ver "Perguntas em aberto")
+- **Status:** implementado pelas recomendações; aguarda a confirmação do Gustavo nas "Perguntas em aberto"
 - **Data:** 2026-11-19
 - **Afeta:** `src/lib/sim` (motor), `src/lib/metrics.ts`, `src/course/lessons/idempotencia.ts`, `src/course/glossary/idempotencia.ts`, `src/course/curriculum.ts`, `src/components/Lab.tsx`
 
@@ -76,6 +76,11 @@ Topologia 11 "Pagamentos": `users` com retry → `api` → `q` (com `visibilityM
 1. **Posição:** logo depois de `filas`, no capítulo Comunicação (recomendado)?
 2. **Topologia 11 no Laboratório nesta entrega?** Recomendado: sim.
 
+## Revisões depois da implementação (2026-11-19)
+
+- **R1. Metas do desafio.** Com 8 pedidos/s, os workers ficavam a ~87% de uso mesmo com a solução, e o backlog crescia aos poucos. O desafio usa 6/s. A meta "erros < 1%" saiu: com o timeout fixo de 300 ms e a API lenta, ~2% dos pedidos esgotam as 3 tentativas, e com poucos pedidos na janela um só erro vale 5%. Ela virou "backlog < 20", que mede o desperdício de capacidade que só o prazo certo resolve. Tempo do job: < 6 s (com idempotência e prazo de 600 ms passa de 14 s).
+- **R2. Números medidos.** Passo 1: ~5% de duplicados com timeout de 300 ms, ~0 com 1 s. Passo 3: ~50% com prazo de 600 ms, 0 com 2 s. Passo 5: 8,5% com a chave lembrada por 100 ms, 1,3% com 500 ms, 0 a partir de ~800 ms.
+
 ## Não verificado
 
-- Nenhum número foi rodado no simulador ainda.
+- O Laboratório (topologia 11) foi conferido pelo TypeScript e pelos testes, não no navegador.

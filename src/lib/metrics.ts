@@ -74,6 +74,12 @@ export const METRICS: Record<MetricKey, MetricDef> = {
     fmt: (v) => pct(v == null ? null : v * 100),
     level: (v) => (v == null ? 'none' : v < 0.15 ? 'good' : v < 0.5 ? 'warn' : 'bad'),
   },
+  duplicateRate: {
+    label: 'Efeitos duplicados',
+    hint: 'Operações (escritas, jobs) aplicadas mais de uma vez: a cobrança em dobro, o e-mail repetido.',
+    fmt: (v) => pct(v == null ? null : v * 100),
+    level: (v) => (v == null ? 'none' : v === 0 ? 'good' : v < 0.01 ? 'warn' : 'bad'),
+  },
   quorumStaleRate: {
     label: 'Leituras velhas (quórum)',
     hint: 'Leituras que devolveram uma versão mais velha que a última escrita já confirmada ao cliente.',
