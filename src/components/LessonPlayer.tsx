@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CHAPTERS, LESSONS, getLesson, neighbors } from '@/course/curriculum';
 import { playerHoldMs, type Challenge, type StepKind } from '@/course/types';
 import { progress, useProgress } from '@/lib/progress';
+import { useAccount } from '@/lib/account';
+import { PAYWALL, PREVIEW_STEPS, stepLocked } from '@/lib/paywall';
+import { Paywall } from './Paywall';
 import type { Snapshot } from '@/lib/sim/types';
 import { ControlList } from './Controls';
 import { Icon } from './Icon';
@@ -69,6 +72,9 @@ export default function LessonPlayer({ slug }: { slug: string }) {
   const [finished, setFinished] = useState<number | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const prog = useProgress();
+  const account = useAccount();
+  const isLocked = (i: number) => stepLocked({ paywall: PAYWALL, access: account.access, chapter: lesson.chapter, index: i });
+  const locked = isLocked(index);
 
   const onQuiz = index >= total;
   const step = lesson.steps[Math.min(index, total - 1)];
@@ -159,7 +165,7 @@ export default function LessonPlayer({ slug }: { slug: string }) {
             <button
               key={i}
               type="button"
-              className={`steps__item${i === index ? ' is-current' : ''}${seen ? ' is-seen' : ''}`}
+              className={`steps__item${i === index ? ' is-current' : ''}${seen ? ' is-seen' : ''}${isLocked(i) ? ' is-locked' : ''}`}
               onClick={() => go(i)}
               aria-current={i === index ? 'step' : undefined}
               title={`${i + 1}. ${s.title}`}
@@ -186,7 +192,9 @@ export default function LessonPlayer({ slug }: { slug: string }) {
         </button>
       </nav>
 
-      {onQuiz ? (
+      {locked ? (
+        <Paywall remaining={total - PREVIEW_STEPS} email={account.email} loading={account.status === 'loading'} />
+      ) : onQuiz ? (
         <section className="card quizcard">
           <p className="eyebrow">Revisão · {lesson.quiz.length} perguntas</p>
           <h2 className="h2">O que ficou?</h2>

@@ -1,0 +1,18 @@
+---
+import Base from '../layouts/Base.astro';
+import { BuyPage } from '../components/AccountPages.tsx';
+import { LESSONS } from '../course/curriculum';
+import { isFreeLesson } from '../lib/paywall';
+
+const minutes = LESSONS.reduce((s, l) => s + l.minutes, 0);
+const hours = String(Math.round(minutes / 6) / 10).replace('.', ',');
+const paidLessons = LESSONS.filter((l) => !isFreeLesson(l.chapter)).length;
+---
+
+<Base title="Curso completo" description="Todas as lições simuladas, desafios, quiz e certificado, com pagamento único e acesso vitalício.">
+  <header class="page-head">
+    <p class="eyebrow">Sistemas que Escalam</p>
+    <h1 class="h2">Libere o curso completo</h1>
+  </header>
+  <BuyPage client:load lessons={LESSONS.length} paidLessons={paidLessons} hours={hours} />
+</Base>

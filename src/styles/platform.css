@@ -443,8 +443,20 @@ li[data-state='done'] .dash__dot {
     justify-content: center;
   }
 }
-@media (max-width: 380px) {
+/* com quatro ou mais itens o menu rola na horizontal em vez de empurrar a busca para fora */
+@media (max-width: 560px) {
+  .topnav {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(90deg, #000 85%, transparent);
+  }
+  .topnav::-webkit-scrollbar {
+    display: none;
+  }
   .topnav a {
+    flex: none;
     padding: 6px;
     font-size: var(--text-xs);
   }
@@ -517,4 +529,74 @@ li[data-state='done'] .dash__dot {
   font-size: var(--text-xs);
   color: var(--muted);
   font-weight: 500;
+}
+
+/* ---- cobrança ---- */
+.paywall {
+  padding: var(--s-8);
+  text-align: left;
+  min-height: 260px;
+  animation: rise var(--dur-slow) var(--ease-out);
+}
+.paywall .h2 {
+  max-width: 28ch;
+  margin: var(--s-2) 0 var(--s-3);
+}
+.paywall .lead {
+  max-width: 62ch;
+}
+.paywall__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+  margin-top: var(--s-6);
+}
+.steps__item.is-locked {
+  opacity: 0.55;
+}
+.buy {
+  display: grid;
+  gap: var(--s-4);
+  max-width: 560px;
+}
+.buy__card {
+  padding: var(--s-8);
+}
+.buy__price {
+  margin: var(--s-2) 0 0;
+  font: 600 var(--text-2xl) / 1.05 var(--font-sans);
+  letter-spacing: -0.03em;
+}
+.buy__list {
+  margin: var(--s-5) 0 var(--s-6);
+  padding-left: 1.2em;
+  display: grid;
+  gap: var(--s-2);
+  color: var(--text-2);
+}
+.buy__fine {
+  margin: var(--s-4) 0 0;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.buy__fine a {
+  color: var(--text-2);
+}
+.buy__free {
+  font-size: var(--text-sm);
+}
+.account {
+  display: grid;
+  gap: var(--s-4);
+  max-width: 560px;
+}
+.account .form:empty {
+  min-height: 180px;
+}
+@media (max-width: 720px) {
+  .paywall,
+  .buy__card {
+    padding: var(--s-5);
+  }
 }

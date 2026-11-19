@@ -1,0 +1,30 @@
+import { PREVIEW_STEPS, PRICE_LABEL } from '@/lib/paywall';
+
+/** Cartão no lugar do passo bloqueado: o que falta, quanto custa e como entrar se já comprou. */
+export function Paywall({ remaining, email, loading }: { remaining: number; email: string | null; loading: boolean }) {
+  if (loading) return <section className="card paywall" aria-busy="true" />;
+  return (
+    <section className="card paywall" aria-labelledby="paywall-title">
+      <p className="eyebrow">Curso completo</p>
+      <h2 className="h2" id="paywall-title">
+        Os {PREVIEW_STEPS} primeiros passos são grátis. Os outros {remaining} e o quiz fazem parte do curso completo.
+      </h2>
+      <p className="lead">
+        Todas as lições, desafios, quiz e certificado, com acesso vitalício{PRICE_LABEL ? ` por ${PRICE_LABEL}, pagamento único` : ' e pagamento único'}.
+        O capítulo Fundamentos e o Laboratório continuam abertos.
+      </p>
+      <div className="paywall__actions">
+        <a className="btn btn--primary btn--lg" href="/assinar">
+          Liberar o curso completo
+        </a>
+        {email ? (
+          <span className="muted">Entrou como {email}, ainda sem o curso completo.</span>
+        ) : (
+          <a className="btn btn--lg" href="/conta">
+            Já comprei: entrar
+          </a>
+        )}
+      </div>
+    </section>
+  );
+}

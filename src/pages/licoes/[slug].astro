@@ -5,6 +5,7 @@ import { CHAPTERS, LESSONS, neighbors } from '../../course/curriculum';
 import { plain } from '../../components/RichText';
 import type { Lesson } from '../../course/types';
 import SuggestionBox from '../../components/SuggestionBox.tsx';
+import { PAYWALL, PREVIEW_STEPS, isFreeLesson } from '../../lib/paywall';
 
 export function getStaticPaths() {
   return LESSONS.map((lesson) => ({ params: { slug: lesson.slug }, props: { lesson } }));
@@ -14,6 +15,8 @@ const { lesson } = Astro.props as { lesson: Lesson };
 const chapter = CHAPTERS.find((c) => c.id === lesson.chapter)!;
 const { prev, next } = neighbors(lesson.slug);
 const num = LESSONS.indexOf(lesson) + 1;
+// lição paga: o roteiro em texto (HTML público, indexável) mostra só a prévia; dos outros passos, só o título
+const openSteps = PAYWALL && !isFreeLesson(lesson.chapter) ? PREVIEW_STEPS : lesson.steps.length;
 ---
 
 <Base title={lesson.title} description={lesson.summary} wide>
@@ -53,13 +56,16 @@ const num = LESSONS.indexOf(lesson) + 1;
                 <a href={`#passo-${i + 1}`}>
                   <b>{s.title}</b>
                 </a>
-                {s.body.map((p) => (
-                  <p>{plain(p)}</p>
-                ))}
+                {i < openSteps && s.body.map((p) => <p>{plain(p)}</p>)}
               </li>
             ))
           }
         </ol>
+        {openSteps < lesson.steps.length && (
+          <p>
+            <a href="/assinar">O texto dos outros passos faz parte do curso completo.</a>
+          </p>
+        )}
       </div>
     </details>
   </section>
