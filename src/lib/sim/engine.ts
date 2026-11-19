@@ -775,6 +775,18 @@ class Cache extends SimNode {
     return this.store.size;
   }
 
+  /**
+   * Itens que cabem: a `capacity` configurada, limitada pela RAM quando a máquina a declara
+   * (como o `maxmemory` de um Redis: o cache descarta itens em vez de entrar em swap).
+   */
+  effectiveCapacity() {
+    const cap = this.p.capacity ?? 0;
+    const ram = this.p.ramGb;
+    if (ram == null) return cap;
+    const free = Math.max(0, ram - (this.p.baseRamGb ?? 0.5));
+    return Math.min(cap, Math.floor((free * 1048576) / (this.p.itemKb ?? 4)));
+  }
+
   handle(req: Req, reply: Reply) {
     const down = this.p.downstream;
     if (!down) return reply(false, '503');
@@ -793,10 +805,11 @@ class Cache extends SimNode {
     }
     this.c.misses++;
     this.sim.send(this.id, down, req, (ok, code) => {
-      if (ok && !this.down && (this.p.capacity ?? 0) > 0) {
+      const cap = this.effectiveCapacity();
+      if (ok && !this.down && cap > 0) {
         this.store.delete(req.key);
         this.store.set(req.key, this.sim.now + (this.p.ttlMs ?? 0));
-        while (this.store.size > (this.p.capacity ?? 0)) {
+        while (this.store.size > cap) {
           this.store.delete(this.store.keys().next().value!);
         }
       }

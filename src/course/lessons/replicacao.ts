@@ -1,6 +1,7 @@
 import { COL, db, server, spread, users } from '../builders';
 import type { Lesson } from '../types';
 import type { NodeParams, NodeSpec } from '@/lib/sim/types';
+import { MACHINES } from '@/lib/sim/machines';
 
 /** App folgado: aqui o gargalo é sempre o banco. */
 const APP: NodeParams = { concurrency: 64, serviceMs: 5 };
@@ -180,6 +181,35 @@ export const lesson: Lesson = {
       controls: [writeSlider(0.6)],
       highlight: ['primary'],
       resources: ['primary'],
+    },
+    {
+      kind: 'experimento',
+      title: 'A réplica mais fraca',
+      body: [
+        'Para economizar, a réplica 2 foi criada numa máquina menor: 1 vCPU, contra 4 da réplica 1. O app continua dividindo as leituras em rodízio, metade para cada uma, sem saber disso.',
+        'A réplica 2 trabalha com a CPU acima de 100% e vira o [[gargalo]]: metade das leituras espera nela, a fila transborda e o sistema todo passa a dar timeout, com a réplica 1 folgada. Troque a máquina da réplica 2 para a média e veja o p95 voltar. A outra saída seria um balanceamento que pese a capacidade de cada réplica.',
+      ],
+      callout: {
+        kind: 'alerta',
+        text: 'Num rodízio, o conjunto anda no ritmo do membro mais lento. Réplicas devem ter a mesma máquina, ou o roteamento precisa saber que não têm.',
+      },
+      scenario: {
+        nodes: cluster({ rps: 240, writeRatio: 0 }, 2, 0).map((n) =>
+          n.id === 'r1' ? { ...n, params: { ...n.params, machine: 'medium' } } : n.id === 'r2' ? { ...n, params: { ...n.params, machine: 'micro' } } : n,
+        ),
+      },
+      watch: ['p95', 'errorRate', 'throughput', 'cost'],
+      controls: [
+        {
+          type: 'select',
+          node: 'r2',
+          param: 'machine',
+          label: 'Máquina da réplica 2',
+          options: MACHINES.map((m) => ({ value: m.id, label: `${m.label} · US$ ${m.costPerMonth}` })),
+        },
+      ],
+      highlight: ['r2'],
+      resources: ['r1', 'r2'],
     },
   ],
   quiz: [

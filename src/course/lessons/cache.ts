@@ -1,6 +1,7 @@
 import { cache, db, server, users } from '../builders';
 import type { Lesson } from '../types';
 import type { NodeParams } from '@/lib/sim/types';
+import { MACHINES } from '@/lib/sim/machines';
 
 /** Servidor de aplicação leve: o gargalo da lição é o banco, não o app. */
 const APP: NodeParams = { concurrency: 32, serviceMs: 8 };
@@ -150,6 +151,31 @@ export const lesson: Lesson = {
       controls: [{ type: 'down', node: 'cache', label: 'Cache' }],
       highlight: ['cache', 'db'],
       resources: ['db'],
+    },
+    {
+      kind: 'experimento',
+      title: 'Um cache maior que a memória',
+      body: [
+        'O cache guarda relatórios prontos de ~20 MB cada, e está configurado para 1.500 deles: 30 GB. Mas ele roda numa máquina pequena, de 4 GB. Como um Redis com limite de memória, ele não entra em swap: **descarta** itens para caber. Na prática, guarda só uns 175.',
+        'Olhe a RAM do cache cravada em 100% e o acerto em ~60%. A configuração diz 1.500, mas quem manda é a memória. Troque a máquina: na de memória (32 GB) os 1.500 cabem, o acerto sobe para ~90% e o banco recebe um quarto das leituras.',
+      ],
+      callout: {
+        kind: 'dica',
+        text: 'Capacidade de cache se mede em bytes, não em itens. Itens = memória livre ÷ tamanho médio do item; e itens grandes são os primeiros a merecer compressão.',
+      },
+      scenario: { nodes: withCache({}, { capacity: 1500, itemKb: 20_000, machine: 'small' }) },
+      watch: ['hitRate', 'dbRps', 'p95', 'cost'],
+      controls: [
+        {
+          type: 'select',
+          node: 'cache',
+          param: 'machine',
+          label: 'Máquina do cache',
+          options: MACHINES.map((m) => ({ value: m.id, label: `${m.label} · US$ ${m.costPerMonth}` })),
+        },
+      ],
+      highlight: ['cache'],
+      resources: ['cache'],
     },
   ],
   quiz: [

@@ -99,3 +99,35 @@ describe('catálogo de máquinas', () => {
     expect(large.p95!).toBeLessThan(small.p95! / 2);
   });
 });
+
+describe('RAM do cache e máquina por réplica', () => {
+  const cached = (cache: NodeParams) =>
+    run([
+      node('users', 'client', { target: 'c', rps: 200, keys: 20_000, zipf: 0.9, respKb: 2 }),
+      node('c', 'cache', { downstream: 'd', capacity: 20_000, ttlMs: 600_000, ...cache }),
+      node('d', 'db', { concurrency: 32, serviceMs: 20 }),
+    ], 30_000);
+
+  it('a RAM limita quantos itens o cache guarda, e o acerto cai', () => {
+    const big = cached({ ramGb: 32, itemKb: 500 });
+    const small = cached({ ramGb: 1, itemKb: 500 });
+    expect(small.nodes.c.res!.ram!).toBeLessThanOrEqual(1.01);
+    expect(small.nodes.c.res!.ram!).toBeGreaterThan(0.9);
+    expect(small.hitRate!).toBeLessThan(big.hitRate! - 0.1);
+  });
+
+  it('uma réplica numa máquina fraca vira o gargalo das leituras', () => {
+    const cluster = (weak?: string) =>
+      run([
+        node('users', 'client', { target: 'app', rps: 400 }),
+        node('app', 'server', { concurrency: 64, serviceMs: 5, readFrom: ['r1', 'r2'], writeTo: 'p' }),
+        node('p', 'db', { concurrency: 4, serviceMs: 25 }),
+        node('r1', 'db', { replicaOf: 'p', concurrency: 4, serviceMs: 25, machine: 'medium' }),
+        node('r2', 'db', { replicaOf: 'p', concurrency: 4, serviceMs: 25, machine: weak ?? 'medium' }),
+      ]);
+    const even = cluster();
+    const uneven = cluster('micro');
+    expect(uneven.nodes.r2.bottleneck).toBe('cpu');
+    expect(uneven.p95!).toBeGreaterThan(even.p95! * 2);
+  });
+});

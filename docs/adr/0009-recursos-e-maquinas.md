@@ -37,6 +37,11 @@ RAM, rede e disco só aparecem quando declarados.
 
 `src/lib/sim/machines.ts` (dentro do motor, que não importa nada de fora) lista tamanhos (ex.: `small` = 2 vCPU / 4 GB / 500 Mbps, `large` = 8 vCPU / 32 GB / 2 Gbps), cada um com `costPerMonth`. O parâmetro `machine` de um nó aplica o tamanho (vCPU, RAM, rede, disco, custo). Controle `machine` no inspetor: escala vertical vira "trocar de máquina", com custo coerente. Valores explícitos no nó têm prioridade sobre os do catálogo.
 
+### 2.4 Revisão (roteiro 2, item 1)
+
+- **RAM do cache.** Com `ramGb` declarado, o cache guarda no máximo `(ramGb − baseRamGb) ÷ itemKb` itens, mesmo que `capacity` seja maior: ele descarta em vez de entrar em swap, como um Redis com `maxmemory`. A lição `cache` ganhou o passo "Um cache maior que a memória" (acerto de ~60% na máquina pequena, ~90% na de memória).
+- **Máquina por réplica.** Já funcionava (cada `db` aceita `machine`). A lição `replicacao` ganhou "A réplica mais fraca": uma réplica de 1 vCPU no rodízio derruba o sistema enquanto a outra fica folgada.
+
 ## 3. Alternativas descartadas
 
 - **Mostrar recursos fictícios sem efeito.** Seria mais simples, mas o aluno veria "RAM 120%" sem nada acontecer. Todo número mostrado precisa ter efeito no modelo.
