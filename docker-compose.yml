@@ -1,0 +1,40 @@
+# Produção na VPS: `docker compose up -d --build`. Variáveis em .env (modelo em .env.example).
+services:
+  web:
+    build:
+      context: .
+      target: web
+      args:
+        SITE_URL: https://${DOMAIN}
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+  api:
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      SITE_URL: https://${DOMAIN}
+    volumes:
+      - app_data:/data
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8787/api/health']
+      interval: 30s
+      timeout: 3s
+
+volumes:
+  caddy_data:
+  caddy_config:
+  app_data:

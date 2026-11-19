@@ -11,4 +11,6 @@ export default defineConfig({
   site,
   integrations: [react()],
   trailingSlash: 'ignore',
+  // em desenvolvimento, `npm run api` sobe a API em :8787 e o Astro repassa /api para ela
+  vite: { server: { proxy: { '/api': 'http://localhost:8787' } } },
 });

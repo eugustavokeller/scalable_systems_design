@@ -1,4 +1,4 @@
 /// <reference types="vitest" />
 import { getViteConfig } from 'astro/config';
 
-export default getViteConfig({ test: { include: ['src/**/*.test.ts'] } });
+export default getViteConfig({ test: { include: ['src/**/*.test.ts', 'server/**/*.test.ts'] } });
