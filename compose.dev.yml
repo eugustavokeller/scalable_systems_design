@@ -1,5 +1,5 @@
-# Ambiente local completo em Docker, o mais perto possível da produção (docker-compose.yml):
-# o site com acesso pago servido pelo Caddy, a API com SQLite, o e-mail preso no Mailpit e,
+# Ambiente local completo em Docker, o mesmo desenho da produção (docker-compose.yml):
+# o site com acesso pago servido pelo Caddy, a API com Postgres e Redis, o e-mail preso no Mailpit e,
 # opcionalmente, o Stripe em modo de teste com o stripe-cli repassando os webhooks.
 #
 #   docker compose -f compose.dev.yml up --build        site em http://localhost:8080, e-mails em http://localhost:8025
@@ -30,35 +30,57 @@ services:
       target: api
     # o código da API vem do disco: editar server/*.ts reinicia o processo
     command: ['node', '--watch', 'server/main.ts']
+    # padrões em deploy/dev.env; o .env.dev (opcional, fora do git) sobrescreve
     env_file:
+      - path: deploy/dev.env
       - path: .env.dev
         required: false
-    environment:
-      NODE_ENV: development
-      SITE_URL: http://localhost:8080
-      SMTP_HOST: mailpit
-      SMTP_PORT: '1025'
-      # o Mailpit aceita qualquer usuário: assim o login SMTP é exercitado como na produção
-      SMTP_USER: dev
-      SMTP_PASS: dev
-      MAIL_FROM: Sistemas que Escalam <curso@localhost>
-      ADMIN_TOKEN: dev-admin-token-somente-local-0000
     volumes:
       - ./server:/app/server:ro
-      - api_data:/data
     healthcheck:
       test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8787/api/health']
       interval: 5s
       timeout: 3s
       retries: 10
     depends_on:
-      - mailpit
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      mailpit:
+        condition: service_started
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: sqe
+      POSTGRES_PASSWORD: sqe
+      POSTGRES_DB: sqe
+    # só na sua máquina (127.0.0.1): para psql, para a API fora do Docker e para os testes
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./deploy/postgres-init.dev.sql:/docker-entrypoint-initdb.d/10-test.sql:ro
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'sqe', '-d', 'sqe']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # cache e contadores: sem disco, como na produção (perder o Redis só esfria o cache)
+  redis:
+    image: redis:8-alpine
+    command: ['redis-server', '--save', '', '--appendonly', 'no', '--maxmemory', '64mb', '--maxmemory-policy', 'allkeys-lru']
+    ports:
+      - '127.0.0.1:6379:6379'
 
   # SMTP falso: a API manda o link de login por SMTP de verdade e ele aparece em http://localhost:8025
   mailpit:
     image: axllent/mailpit:v1.34.0
     ports:
       - '8025:8025'
+      - '127.0.0.1:1025:1025'
     environment:
       MP_SMTP_AUTH_ACCEPT_ANY: '1'
       MP_SMTP_AUTH_ALLOW_INSECURE: '1'
@@ -80,4 +102,4 @@ services:
       - api
 
 volumes:
-  api_data:
+  pg_data:

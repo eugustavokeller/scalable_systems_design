@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { progress, useProgress } from '@/lib/progress';
+import { useAccount } from '@/lib/account';
 import { courseStats, type LessonInfo } from '@/lib/stats';
 
 interface ChapterInfo {
@@ -18,9 +19,11 @@ interface Props {
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 const STATE_LABEL = { new: 'não iniciada', started: 'em andamento', done: 'concluída' } as const;
 
-/** Painel do aluno: tudo calculado do progresso salvo no navegador, com backup para levar a outro aparelho. */
+/** Painel do aluno: calculado do progresso (no navegador e, com conta, também na conta), com backup em arquivo. */
 export default function ProgressDashboard({ chapters, lessons, missionIds }: Props) {
   const p = useProgress();
+  // usar a conta aqui também liga a sincronização do progresso
+  const signedIn = !!useAccount().email;
   const s = courseStats(p, lessons, missionIds);
   const file = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState<{ kind: 'good' | 'bad'; text: string } | null>(null);
@@ -160,7 +163,13 @@ export default function ProgressDashboard({ chapters, lessons, missionIds }: Pro
       <section className="dash__backup" aria-labelledby="dash-backup">
         <h2 id="dash-backup">Backup do progresso</h2>
         <p className="muted">
-          O progresso fica só neste navegador, sem conta e sem servidor. Baixe um backup para não perder nada ou para continuar em outro aparelho.
+          {signedIn ? (
+            'O progresso está salvo na sua conta e aparece em qualquer aparelho em que você entrar. O backup em arquivo continua disponível.'
+          ) : (
+            <>
+              Sem conta, o progresso fica só neste navegador. <a href="/conta">Entre</a> para salvar na conta, ou baixe um backup para não perder nada.
+            </>
+          )}
         </p>
         <div className="dash__actions">
           <button type="button" className="btn" onClick={download}>
@@ -173,7 +182,7 @@ export default function ProgressDashboard({ chapters, lessons, missionIds }: Pro
           <button
             type="button"
             className="linkbtn"
-            onClick={() => confirm('Apagar todo o progresso salvo neste navegador? Baixe um backup antes se quiser guardar.') && progress.reset()}
+            onClick={() => confirm(signedIn ? 'Apagar todo o progresso, neste navegador e na sua conta? Baixe um backup antes se quiser guardar.' : 'Apagar todo o progresso salvo neste navegador? Baixe um backup antes se quiser guardar.') && progress.reset()}
           >
             zerar progresso
           </button>

@@ -15,6 +15,10 @@ export function createMailer(env: NodeJS.ProcessEnv): Mailer {
     port: Number(env.SMTP_PORT ?? 465),
     secure: Number(env.SMTP_PORT ?? 465) === 465,
     auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
+    // SMTP lento não pode segurar o pedido de login por minutos
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
   });
   const from = env.MAIL_FROM ?? env.SMTP_USER;
   return {

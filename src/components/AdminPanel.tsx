@@ -20,73 +20,59 @@ interface Summary {
   purchases: { created_at: string; email: string; amount: number | null; currency: string | null; status: string }[];
 }
 
-const KEY = 'dss:admin';
 const STATUS = ['nova', 'aceita', 'feita', 'descartada'];
 const money = (cents: number | null, cur: string | null) =>
   cents === null ? '—' : (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: (cur ?? 'brl').toUpperCase() });
 const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 
-/** Painel de gestão: vendas e sugestões dos alunos. A senha (ADMIN_TOKEN) fica só nesta aba. */
+/** Painel de gestão: vendas e sugestões dos alunos. Acesso pela sessão de um e-mail de ADMIN_EMAILS. */
 export default function AdminPanel({ titles }: { titles: Record<string, string> }) {
-  const [token, setToken] = useState<string | null>(null);
   const [data, setData] = useState<Summary | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [checked, setChecked] = useState(false);
   const [filter, setFilter] = useState<'abertas' | 'todas'>('abertas');
+  const [grantMsg, setGrantMsg] = useState('');
 
-  const load = async (t: string) => {
+  // a sessão (cookie) diz quem é: só e-mails de ADMIN_EMAILS passam
+  const load = async () => {
     try {
-      setData(await api<Summary>('/api/admin/resumo', undefined, { authorization: `Bearer ${t}` }));
-      setToken(t);
+      setData(await api<Summary>('/api/admin/resumo'));
       setError(null);
-      try {
-        sessionStorage.setItem(KEY, t);
-      } catch {
-        /* ignore */
-      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falhou.');
-      setToken(null);
+      setData(null);
+    } finally {
+      setChecked(true);
     }
   };
 
   useEffect(() => {
-    try {
-      const t = sessionStorage.getItem(KEY);
-      if (t) void load(t);
-    } catch {
-      /* ignore */
-    }
+    void load();
   }, []);
 
-  if (!token || !data) {
+  if (!data) {
+    if (!checked) return <div className="form" aria-busy="true" />;
     return (
-      <form
-        className="form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void load(String(new FormData(e.currentTarget).get('token') ?? ''));
-        }}
-      >
-        <h2>Entrar no painel</h2>
-        <label htmlFor="admin-token">Senha (ADMIN_TOKEN do servidor)</label>
-        <input id="admin-token" name="token" type="password" autoComplete="current-password" required />
-        {error && (
+      <div className="form">
+        <h2>Painel restrito</h2>
+        <p>Entre com um e-mail de administrador (lista ADMIN_EMAILS no .env do servidor).</p>
+        {error && error !== 'Não autorizado.' && (
           <p className="form-error" role="alert">
             {error}
           </p>
         )}
         <div className="suggest__actions">
-          <button className="btn btn--primary" type="submit">
+          <a className="btn btn--primary" href="/conta">
             Entrar
-          </button>
+          </a>
         </div>
-      </form>
+      </div>
     );
   }
 
   const setStatus = async (id: number, status: string) => {
-    await api(`/api/admin/sugestoes/${id}`, { status }, { authorization: `Bearer ${token}` });
-    await load(token);
+    await api(`/api/admin/sugestoes/${id}`, { status });
+    await load();
   };
   const list = data.suggestions.filter((s) => filter === 'todas' || s.status === 'nova' || s.status === 'aceita');
 
@@ -149,6 +135,36 @@ export default function AdminPanel({ titles }: { titles: Record<string, string> 
         )}
       </section>
 
+      <section className="admin__section" aria-labelledby="adm-grant">
+        <header>
+          <h2 id="adm-grant">Acesso manual</h2>
+        </header>
+        <form
+          className="admin__grant"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const f = new FormData(e.currentTarget);
+            const access = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'liberar';
+            try {
+              await api('/api/admin/acesso', { email: f.get('email'), access });
+              setGrantMsg(`Acesso ${access ? 'liberado' : 'revogado'} para ${f.get('email')}.`);
+              await load();
+            } catch (err) {
+              setGrantMsg(err instanceof Error ? err.message : 'Falhou.');
+            }
+          }}
+        >
+          <input name="email" type="email" required placeholder="e-mail do aluno" aria-label="E-mail do aluno" />
+          <button className="btn btn--sm btn--primary" type="submit" value="liberar">
+            Liberar curso
+          </button>
+          <button className="btn btn--sm" type="submit" value="revogar">
+            Revogar
+          </button>
+        </form>
+        <p className="muted admin__hint">Para cortesias, parcerias ou testar sem Stripe. {grantMsg}</p>
+      </section>
+
       <section className="admin__section" aria-labelledby="adm-buy">
         <header>
           <h2 id="adm-buy">Compras</h2>
@@ -182,21 +198,9 @@ export default function AdminPanel({ titles }: { titles: Record<string, string> 
       </section>
 
       <div>
-        <button
-          type="button"
-          className="linkbtn"
-          onClick={() => {
-            try {
-              sessionStorage.removeItem(KEY);
-            } catch {
-              /* ignore */
-            }
-            setToken(null);
-            setData(null);
-          }}
-        >
-          sair do painel
-        </button>
+        <a className="linkbtn" href="/conta">
+          minha conta
+        </a>
       </div>
     </div>
   );

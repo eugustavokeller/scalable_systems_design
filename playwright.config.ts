@@ -10,6 +10,8 @@ const env = (globalThis as { process?: { env: Record<string, string | undefined>
  */
 export default defineConfig({
   testDir: 'e2e',
+  // e2e/plataforma roda contra o Docker, com outra configuração (playwright.plataforma.config.ts)
+  testIgnore: 'plataforma/**',
   timeout: 60_000,
   fullyParallel: true,
   reporter: 'list',

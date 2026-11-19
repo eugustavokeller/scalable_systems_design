@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { progress, useProgress } from '@/lib/progress';
+import { useAccount } from '@/lib/account';
 import { courseStats, type LessonInfo } from '@/lib/stats';
 
 interface Props {
@@ -11,7 +12,7 @@ const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { day
 
 /**
  * Certificado de conclusão gerado no navegador a partir do progresso local.
- * É um comprovante pessoal, não uma credencial verificável: isso exigiria contas e um servidor.
+ * É um comprovante pessoal, não uma credencial verificável (o nome vem do perfil da conta, se houver).
  */
 export default function Certificate({ lessons, chapters }: Props) {
   const p = useProgress();
@@ -19,10 +20,15 @@ export default function Certificate({ lessons, chapters }: Props) {
   const [name, setName] = useState('');
   const [hydrated, setHydrated] = useState(false);
 
+  const profileName = useAccount().profile?.name;
   useEffect(() => {
     setHydrated(true);
     setName(progress.get().name ?? '');
   }, []);
+  // sem nome escolhido aqui, usa o do perfil da conta
+  useEffect(() => {
+    if (profileName && !progress.get().name) setName(profileName);
+  }, [profileName]);
   useEffect(() => {
     if (s.complete) progress.certify();
   }, [s.complete]);

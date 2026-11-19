@@ -600,3 +600,21 @@ li[data-state='done'] .dash__dot {
     padding: var(--s-5);
   }
 }
+
+.admin__grant {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+.admin__grant input {
+  flex: 1;
+  min-width: 220px;
+  padding: 6px var(--s-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.admin__hint {
+  margin: var(--s-2) 0 0;
+  font-size: var(--text-sm);
+}

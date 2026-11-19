@@ -1,12 +1,13 @@
 import Stripe from 'stripe';
-import type { CheckoutInfo, Payments, PaymentEvent } from './app.ts';
+import { PRODUCT, type CheckoutInfo, type Payments, type PaymentEvent } from './app.ts';
 
 /**
  * Stripe Checkout em modo pagamento único. Preço, meios de pagamento (cartão, Pix) e
  * cupons são configurados no painel do Stripe, não aqui.
  */
 export function stripePayments(o: { secretKey: string; webhookSecret: string; priceId: string }): Payments {
-  const stripe = new Stripe(o.secretKey);
+  // timeout curto e retries: o SDK repete com a mesma chave de idempotência, sem cobrar duas vezes
+  const stripe = new Stripe(o.secretKey, { timeout: 10_000, maxNetworkRetries: 2 });
   const info = (s: Stripe.Checkout.Session): CheckoutInfo => ({
     id: s.id,
     paid: s.payment_status === 'paid' || s.payment_status === 'no_payment_required',
@@ -14,6 +15,7 @@ export function stripePayments(o: { secretKey: string; webhookSecret: string; pr
     amount: s.amount_total,
     currency: s.currency,
     paymentIntent: typeof s.payment_intent === 'string' ? s.payment_intent : (s.payment_intent?.id ?? null),
+    product: s.metadata?.produto ?? null,
   });
   return {
     async createCheckout({ email, successUrl, cancelUrl }) {
@@ -25,6 +27,7 @@ export function stripePayments(o: { secretKey: string; webhookSecret: string; pr
         cancel_url: cancelUrl,
         allow_promotion_codes: true,
         locale: 'pt-BR',
+        metadata: { produto: PRODUCT },
       });
       if (!s.url) throw new Error('Stripe não devolveu a URL do checkout.');
       return { url: s.url };
@@ -37,11 +40,11 @@ export function stripePayments(o: { secretKey: string; webhookSecret: string; pr
       switch (ev.type) {
         case 'checkout.session.completed':
         case 'checkout.session.async_payment_succeeded':
-          return { type: 'paid', checkout: info(ev.data.object) };
+          return { eventId: ev.id, type: 'paid', checkout: info(ev.data.object) };
         case 'charge.refunded': {
           const pi = ev.data.object.payment_intent;
           const id = typeof pi === 'string' ? pi : pi?.id;
-          return id && ev.data.object.refunded ? { type: 'refunded', paymentIntent: id } : { type: 'ignored' };
+          return id && ev.data.object.refunded ? { eventId: ev.id, type: 'refunded', paymentIntent: id } : { type: 'ignored' };
         }
         default:
           return { type: 'ignored' };

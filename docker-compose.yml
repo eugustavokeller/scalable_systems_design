@@ -27,14 +27,41 @@ services:
     env_file: .env
     environment:
       SITE_URL: https://${DOMAIN}
-    volumes:
-      - app_data:/data
+      DATABASE_URL: postgres://sqe:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}@postgres:5432/sqe
+      REDIS_URL: redis://redis:6379
     healthcheck:
       test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8787/api/health']
       interval: 30s
       timeout: 3s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  # fonte da verdade: contas, compras e sugestões. Backup diário com pg_dump (docs/PUBLICACAO.md).
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sqe
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: sqe
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'sqe', '-d', 'sqe']
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  # cache de sessão e limite por IP. Sem disco: se reiniciar, o cache esfria e a API lê do Postgres.
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--save', '', '--appendonly', 'no', '--maxmemory', '64mb', '--maxmemory-policy', 'allkeys-lru']
 
 volumes:
   caddy_data:
   caddy_config:
-  app_data:
+  pg_data:

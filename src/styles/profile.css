@@ -1,0 +1,75 @@
+/* Conta: entrar com Google, perfil e exclusão. Usa os tokens de tokens.css. */
+.signin {
+  display: grid;
+  gap: var(--s-3);
+}
+.btn-google {
+  justify-self: start;
+  margin-top: var(--s-2);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.signin__alt > summary,
+.profile__danger > summary {
+  cursor: pointer;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+.signin__alt[open] > summary,
+.profile__danger[open] > summary {
+  margin-bottom: var(--s-3);
+}
+
+.profile__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-bottom: var(--s-2);
+}
+.profile__head h2 {
+  overflow-wrap: anywhere;
+}
+.profile__avatar {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--surface-3);
+}
+.profile__avatar--initials {
+  display: grid;
+  place-items: center;
+  font-weight: 650;
+  color: var(--text);
+}
+.form .profile__headline {
+  margin: 2px 0 0;
+  color: var(--text);
+}
+.form .profile__email {
+  margin: 2px 0 0;
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.form .profile__hint {
+  margin: 0;
+  font-size: var(--text-xs);
+}
+.form .profile__check {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--text-sm);
+}
+.form .profile__check input {
+  width: auto;
+}
+.btn--danger {
+  background: var(--bad);
+  border-color: transparent;
+  color: #fff;
+}
+.btn--danger:hover:not(:disabled) {
+  filter: brightness(1.1);
+}

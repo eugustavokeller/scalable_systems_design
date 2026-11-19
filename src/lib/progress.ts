@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * Progresso do aluno: só no navegador (localStorage), versionado.
+ * Progresso do aluno: no navegador (localStorage), versionado, e na conta quando o aluno entrou
+ * (startProgressSync: junta o daqui com o da conta, nunca perde o que foi feito em outro aparelho).
  * Leitura/escrita sempre protegidas: modo privado ou storage bloqueado não quebram o site.
  */
 export interface Progress {
@@ -84,7 +85,9 @@ export const progress = {
     const s = progress.get();
     save({ ...s, quiz: { ...s.quiz, [slug]: Math.max(s.quiz[slug] ?? 0, score) }, done: { ...s.done, [slug]: true } });
   },
+  /** Apaga tudo. Com a conta sincronizada, apaga também na conta. */
   reset() {
+    forceNextPush = true;
     save(EMPTY);
   },
   setName(name: string) {
@@ -158,4 +161,85 @@ export function mergeProgress(a: Progress, b: Progress): Progress {
 
 export function useProgress(): Progress {
   return useSyncExternalStore(progress.subscribe, progress.get, () => EMPTY);
+}
+
+/* ---------- sincronização com a conta ---------- */
+
+let syncing = false;
+let forceNextPush = false;
+let pushTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function remote(): Promise<Progress | null> {
+  const r = await fetch('/api/progresso', { credentials: 'same-origin', headers: { accept: 'application/json' } });
+  if (!r.ok) throw new Error(String(r.status));
+  const { data } = (await r.json()) as { data: unknown };
+  return data ? parseProgress(JSON.stringify(data)) : null;
+}
+
+/** Junta com o que está na conta (outro aparelho pode ter avançado) e grava o resultado nos dois lados. */
+async function push() {
+  const force = forceNextPush;
+  forceNextPush = false;
+  let next = progress.get();
+  if (!force) {
+    const r = await remote();
+    if (r) {
+      next = mergeProgress(next, r);
+      if (JSON.stringify(next) !== JSON.stringify(progress.get())) {
+        state = next;
+        try {
+          localStorage.setItem(KEY, JSON.stringify(next));
+        } catch {
+          /* ignore */
+        }
+        subs.forEach((f) => f());
+      }
+    }
+  }
+  await fetch('/api/progresso', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ data: next }),
+  });
+}
+
+const schedule = () => {
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => {
+    pushTimer = undefined;
+    void push().catch(() => {});
+  }, 2_000);
+};
+
+/** Liga a sincronização (chamada quando a conta responde com um e-mail). Uma vez por página. */
+export function startProgressSync() {
+  if (syncing || typeof window === 'undefined') return;
+  syncing = true;
+  // o que mudar nos últimos segundos antes de fechar a aba fica aqui e sobe na próxima visita (nada se perde)
+  void push()
+    .then(() => {
+      subs.add(schedule);
+    })
+    .catch(() => {
+      syncing = false;
+    });
+}
+
+/** Manda já o que estiver esperando o intervalo (antes de sair da conta). */
+export async function flushProgress() {
+  if (!pushTimer) return;
+  clearTimeout(pushTimer);
+  pushTimer = undefined;
+  await push().catch(() => {});
+}
+
+/** Ao sair da conta: o progresso já está na conta, então sai deste navegador (o próximo a entrar não herda). */
+export function stopProgressSync() {
+  clearTimeout(pushTimer);
+  pushTimer = undefined;
+  subs.delete(schedule);
+  syncing = false;
+  forceNextPush = false;
+  save(EMPTY);
 }

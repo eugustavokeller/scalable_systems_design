@@ -1,16 +1,33 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import { startProgressSync } from './progress';
 
 /** Conta do aluno vista pelo navegador. A verdade está na API (/api/me); aqui é só um cache. */
+export interface Profile {
+  name: string | null;
+  headline: string | null;
+  /** null quando não há foto ou o aluno escolheu esconder */
+  avatarUrl: string | null;
+  hasAvatar: boolean;
+  showAvatar: boolean;
+  /** conta ligada ao Google */
+  google: boolean;
+}
+
 export interface Account {
   email: string | null;
   access: boolean;
   payments: boolean;
+  /** a API tem o login com Google configurado */
+  googleLogin: boolean;
+  /** e-mail listado em ADMIN_EMAILS no servidor */
+  admin: boolean;
+  profile: Profile | null;
   /** false enquanto não respondeu; 'offline' se a API não existe (site estático puro, dev sem API) */
   status: 'loading' | 'ok' | 'offline';
 }
 
 const KEY = 'dss:account';
-const INITIAL: Account = { email: null, access: false, payments: false, status: 'loading' };
+const INITIAL: Account = { email: null, access: false, payments: false, googleLogin: false, admin: false, profile: null, status: 'loading' };
 let state: Account = INITIAL;
 let fetched = false;
 const subs = new Set<() => void>();
@@ -23,6 +40,8 @@ function set(next: Account) {
     /* ignore */
   }
   subs.forEach((f) => f());
+  // entrou: o progresso passa a ser salvo também na conta
+  if (next.status === 'ok' && next.email) startProgressSync();
 }
 
 export async function refreshAccount(): Promise<Account> {
@@ -30,12 +49,24 @@ export async function refreshAccount(): Promise<Account> {
     const r = await fetch('/api/me', { credentials: 'same-origin', headers: { accept: 'application/json' } });
     if (!r.ok || !r.headers.get('content-type')?.includes('application/json')) throw new Error();
     const j = await r.json();
-    set({ email: j.email ?? null, access: !!j.access, payments: !!j.payments, status: 'ok' });
+    set({
+      email: j.email ?? null,
+      access: !!j.access,
+      payments: !!j.payments,
+      googleLogin: !!j.googleLogin,
+      admin: !!j.admin,
+      profile: j.profile ?? null,
+      status: 'ok',
+    });
   } catch {
     set({ ...INITIAL, status: 'offline' });
   }
   return state;
 }
+
+/** Link para entrar com o Google e voltar para a página atual. */
+export const googleLoginUrl = (back?: string) =>
+  `/api/auth/google?volta=${encodeURIComponent(back ?? (typeof location === 'undefined' ? '/conta' : location.pathname + location.hash))}`;
 
 function get(): Account {
   if (!fetched && typeof window !== 'undefined') {

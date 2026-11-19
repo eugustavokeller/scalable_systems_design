@@ -45,7 +45,7 @@ export default function CourseProgress({ total, titles }: { total: number; title
         </a>
       )}
       {done > 0 && (
-        <button type="button" className="linkbtn" onClick={() => confirm('Apagar todo o progresso salvo neste navegador?') && progress.reset()}>
+        <button type="button" className="linkbtn" onClick={() => confirm('Apagar todo o progresso? Se você entrou na conta, ele é apagado lá também.') && progress.reset()}>
           zerar
         </button>
       )}

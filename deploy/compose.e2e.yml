@@ -1,0 +1,10 @@
+# Só para `npm run test:plataforma`: liga o Stripe na API com chaves falsas, sem rede.
+# O teste assina os webhooks com o mesmo segredo, então o caminho real de stripe.ts
+# (validação da assinatura e leitura do evento) é exercitado sem conta no Stripe.
+# Sobrescreve chaves do .env.dev, se houver: depois do teste, suba de novo sem este arquivo.
+services:
+  api:
+    environment:
+      STRIPE_SECRET_KEY: sk_test_e2e_sem_rede
+      STRIPE_WEBHOOK_SECRET: whsec_e2e_somente_local
+      STRIPE_PRICE_ID: price_e2e
