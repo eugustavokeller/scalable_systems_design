@@ -1058,7 +1058,7 @@ export class Sim {
 
   private hopMs(from: string) {
     const n = this.nodes.get(from);
-    return n?.spec.kind === 'client' ? (n.p.netMs ?? 20) : INTERNAL_HOP_MS;
+    return n?.spec.kind === 'client' ? (n.p.netMs ?? 20) : (n?.p.linkMs ?? INTERNAL_HOP_MS);
   }
 
   /** Envia `req` de `from` para `to`, simulando latência de rede de ida e volta. */
@@ -1270,10 +1270,12 @@ export class Sim {
     for (const g of new Set(all.map((f) => f.group))) {
       const fs = all.filter((f) => f.group === g);
       const ok = fs.filter((f) => f.ok).length;
+      const gl = fs.map((f) => f.lat).sort((a, b) => a - b);
       byGroup[g] = {
         errorRate: fs.length ? ((fs.length - ok) / fs.length) * 100 : 0,
         throughput: ok / span,
-        p95: percentile(fs.map((f) => f.lat).sort((a, b) => a - b), 95),
+        p50: percentile(gl, 50),
+        p95: percentile(gl, 95),
       };
     }
 

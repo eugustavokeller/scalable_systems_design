@@ -16,6 +16,7 @@ export const ORDER = [
   'escala-vertical-horizontal',
   'balanceamento-de-carga',
   'cache',
+  'cdn',
   'replicacao',
   'consistencia',
   'sharding',

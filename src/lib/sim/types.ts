@@ -47,6 +47,8 @@ export interface NodeParams {
   maxAttempts?: number;
   /** Latência de rede (ida) entre o cliente e o primeiro salto. */
   netMs?: number;
+  /** Nós internos: latência de rede (ida) para o próximo salto (padrão 1 ms, mesma região). Ex.: borda → origem em outro continente. */
+  linkMs?: number;
   /**
    * Usuários simulados por trás do cliente (ids 0..sessions-1). Ausente = sem sessão:
    * nada é rastreado e `rywRate`/`monotonicRate` ficam `null`. Não é controle ao vivo
@@ -313,14 +315,14 @@ export interface Snapshot {
   backlog: number | null;
   jobLatency: number | null;
   dbRps: number;
-  byGroup: Record<string, { errorRate: number; throughput: number; p95: number | null }>;
+  byGroup: Record<string, { errorRate: number; throughput: number; p50: number | null; p95: number | null }>;
   nodes: Record<string, NodeMetrics>;
 }
 
 export type MetricKey = Exclude<keyof Snapshot, 't' | 'byGroup' | 'nodes'>;
 
 /** Métrica de um grupo de clientes (`byGroup`), escrita `métrica@grupo`. Ex.: `errorRate@catalogo`. */
-export type GroupMetricKey = `${'errorRate' | 'throughput' | 'p95'}@${string}`;
+export type GroupMetricKey = `${'errorRate' | 'throughput' | 'p50' | 'p95'}@${string}`;
 
 /** O que um painel de métricas pode mostrar: métrica global ou de um grupo. */
 export type WatchKey = MetricKey | GroupMetricKey;

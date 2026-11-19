@@ -81,6 +81,8 @@ describe('regressão: sem os parâmetros novos, nada muda', () => {
         delete m.res;
         delete m.bottleneck;
       }
+      // p50 por grupo (lição de CDN) também é posterior às fixtures
+      for (const g of Object.values(now.byGroup as Record<string, Record<string, unknown>>)) delete g.p50;
       const kept: Record<string, unknown> = {};
       for (const k of Object.keys(golden)) kept[k] = now[k];
       expect(kept).toEqual(golden);

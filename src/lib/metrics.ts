@@ -137,6 +137,8 @@ const GROUP_LABEL: Record<string, string> = {
   checkout: 'checkout',
   normal: 'normais',
   bot: 'script',
+  brasil: 'Brasil',
+  asia: 'Ásia',
   leitura: 'leituras',
   escrita: 'escritas',
 };
@@ -145,7 +147,7 @@ const isGroupKey = (k: WatchKey): k is GroupMetricKey => k.includes('@');
 
 const splitGroupKey = (k: GroupMetricKey) => {
   const i = k.indexOf('@');
-  return { metric: k.slice(0, i) as 'errorRate' | 'throughput' | 'p95', group: k.slice(i + 1) };
+  return { metric: k.slice(0, i) as 'errorRate' | 'throughput' | 'p50' | 'p95', group: k.slice(i + 1) };
 };
 
 /** Definição de uma métrica do painel, incluindo as de grupo (`errorRate@catalogo`). */
