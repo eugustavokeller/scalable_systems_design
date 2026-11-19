@@ -112,6 +112,27 @@ export interface NodeParams {
   downstreamKinds?: ReqKind[];
   /** Timeout da chamada ao próximo salto (ausente = espera para sempre). A dependência não cancela o trabalho. */
   callTimeoutMs?: number;
+  // --- recursos da máquina (ADR 0009); cada um só tem efeito quando declarado ---
+  /** Tamanho do catálogo (`src/lib/machines.ts`); valores explícitos no nó têm prioridade. */
+  machine?: string;
+  /** Núcleos de CPU. Sem ele, o uso de CPU é mostrado com vcpu = concurrency, sem efeito. */
+  vcpu?: number;
+  /** Fração (0..1) do tempo de serviço gasta em CPU (o resto é espera de E/S). Padrão 1. */
+  cpuShare?: number;
+  /** Memória da máquina (GB). Acima de 100%, swap: serviço 4× mais lento. */
+  ramGb?: number;
+  /** Memória por pedido em andamento ou na fila (MB). Padrão 2. */
+  memPerReqMb?: number;
+  /** Memória do processo vazio (GB). Padrão 0,5. */
+  baseRamGb?: number;
+  /** cache: tamanho de cada item (KB). Padrão 4. */
+  itemKb?: number;
+  /** Banda de rede de saída da máquina (Mbps). */
+  netMbps?: number;
+  /** Operações de disco por segundo que a máquina aguenta (db). */
+  diskIops?: number;
+  /** client: tamanho de cada resposta (KB). Padrão 2. */
+  respKb?: number;
   /** Fração (0..1) dos pedidos que sofrem uma pausa rara (GC, disco). */
   stallRatio?: number;
   /** Duração da pausa (ms), somada ao tempo de serviço. Padrão 500. */
@@ -193,6 +214,8 @@ export interface Req {
   attempt: number;
   /** Usuário simulado (0..sessions-1) quando o cliente tem `sessions`. Herdado pelos retries. */
   session?: number;
+  /** Tamanho da resposta (KB), herdado do `respKb` do cliente. */
+  respKb?: number;
   /** Cópia enviada por um coordenador de quórum a uma réplica. */
   quorum?: boolean;
   /** Escrita de quórum: versão que a réplica aplica. */
@@ -240,6 +263,10 @@ export interface NodeMetrics {
   /** Fila: p95 do tempo do job (do pedido até o fim no worker) só desta fila, na janela. `null` sem jobs. */
   jobP95?: number | null;
   limited?: number;
+  /** Uso de cada recurso (frações; passam de 1 quando falta). CPU sempre; os outros só quando declarados. */
+  res?: { cpu?: number; ram?: number; net?: number; disk?: number };
+  /** Recurso mais usado, quando passa de 85%. */
+  bottleneck?: 'cpu' | 'ram' | 'net' | 'disk';
   /** server com `callConcurrency`: recusas por segundo pelo bulkhead. */
   rejected?: number;
   /** Shard fora de uso (além do `shardCount` do roteador). */

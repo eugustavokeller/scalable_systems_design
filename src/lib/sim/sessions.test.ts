@@ -75,8 +75,12 @@ describe('regressão: sem os parâmetros novos, nada muda', () => {
     for (const golden of c.snaps) {
       sim.advanceTo(golden.t);
       const now = sim.snapshot() as unknown as Record<string, unknown>;
-      // métricas por nó criadas depois das fixtures (ADR 0008: jobP95 por fila) não fazem parte da comparação
-      for (const m of Object.values(now.nodes as Record<string, Record<string, unknown>>)) delete m.jobP95;
+      // métricas por nó criadas depois das fixtures (ADR 0008: jobP95; ADR 0009: res e bottleneck) não fazem parte da comparação
+      for (const m of Object.values(now.nodes as Record<string, Record<string, unknown>>)) {
+        delete m.jobP95;
+        delete m.res;
+        delete m.bottleneck;
+      }
       const kept: Record<string, unknown> = {};
       for (const k of Object.keys(golden)) kept[k] = now[k];
       expect(kept).toEqual(golden);

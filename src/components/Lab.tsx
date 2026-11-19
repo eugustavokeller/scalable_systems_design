@@ -5,6 +5,7 @@ import type { NodeKind, NodeSpec, Scenario, WatchKey } from '@/lib/sim/types';
 import { ControlList } from './Controls';
 import { Icon } from './Icon';
 import { MetricStrip } from './Metrics';
+import { ResourceBars } from './Resources';
 import { SimView } from './SimView';
 import { SPEEDS, useSimulation } from './useSimulation';
 
@@ -505,6 +506,7 @@ export default function Lab() {
               <p className="eyebrow">Inspetor</p>
               <h2 className="narrative__title">{node.label}</h2>
               <InspectorStats id={node.id} snap={sim.snap} />
+              <ResourceBars metrics={sim.snap?.nodes[node.id]} params={sim.simRef.current?.node(node.id)?.p ?? node.params} />
               <ControlList key={node.id} controls={controlsFor(node, hasSessions(preset.scenario))} api={api} />
             </>
           ) : (

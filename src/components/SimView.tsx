@@ -4,6 +4,7 @@ import type { Sim } from '@/lib/sim/engine';
 import type { NodeSpec, Scenario, Snapshot } from '@/lib/sim/types';
 import { fmtMs, fmtNum } from '@/lib/metrics';
 import { iconPath } from './Icon';
+import { RESOURCE_LABEL } from './Resources';
 
 export const VIEW_W = 1000;
 export const VIEW_H = 560;
@@ -101,6 +102,7 @@ function subtitle(n: NodeSpec, snap: Snapshot | null, sim: Sim | null): string {
   if (!m) return '';
   if (m.down) return 'fora do ar';
   if (m.inactive) return 'sem uso';
+  if (m.bottleneck) return `gargalo: ${RESOURCE_LABEL[m.bottleneck]}`;
   const p = (k: keyof NodeSpec['params']) => sim?.getParam(n.id, k) ?? n.params[k];
   switch (n.kind) {
     case 'client':

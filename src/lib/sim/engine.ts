@@ -216,11 +216,45 @@ interface Counters {
   reads: number;
   limited: number;
   rejected: number;
+  /** ms de CPU gastos (tempo de serviço × cpuShare). */
+  cpuMs: number;
+}
+
+/** Média móvel exponencial de uma taxa (por ms), com constante de 1 s. */
+class Rate {
+  private v = 0;
+  private t = 0;
+  get(now: number) {
+    return this.v * Math.exp(-(now - this.t) / 1000);
+  }
+  add(now: number, amount: number) {
+    this.v = this.get(now) + amount / 1000;
+    this.t = now;
+  }
 }
 
 abstract class SimNode {
   down: boolean;
-  c: Counters = { handled: 0, busyIntegral: 0, hits: 0, misses: 0, stale: 0, reads: 0, limited: 0, rejected: 0 };
+  c: Counters = { handled: 0, busyIntegral: 0, hits: 0, misses: 0, stale: 0, reads: 0, limited: 0, rejected: 0, cpuMs: 0 };
+  /** Bits enviados por ms e operações de disco por ms (médias móveis), para os recursos. */
+  net = new Rate();
+  io = new Rate();
+
+  /** Uso da RAM (fração), ou undefined sem `ramGb`. */
+  ramUsage(): number | undefined {
+    const p = this.p;
+    if (p.ramGb == null) return undefined;
+    const reqs = this.busy() + (this instanceof Cache ? 0 : this.queueLen());
+    const items = this instanceof Cache ? this.queueLen() : 0;
+    const gb = (p.baseRamGb ?? 0.5) + (reqs * (p.memPerReqMb ?? 2)) / 1024 + (items * (p.itemKb ?? 4)) / 1048576;
+    return gb / p.ramGb;
+  }
+
+  /** Uso da rede de saída (fração), ou undefined sem `netMbps`. */
+  netUsage(now: number): number | undefined {
+    const mbps = this.p.netMbps;
+    return mbps == null ? undefined : (this.net.get(now) * 1000) / (mbps * 1e6);
+  }
   constructor(
     readonly sim: Sim,
     readonly spec: NodeSpec,
@@ -307,6 +341,19 @@ class Station extends SimNode {
     const p = this.p;
     const factor = req.kind === 'heavy' ? (p.heavyFactor ?? 1) : req.kind === 'write' ? (p.writeFactor ?? 1) : 1;
     let dur = serviceTime(this.sim.rng, (p.serviceMs ?? 10) * factor);
+    // recursos (ADR 0009): CPU gasta; contenção de CPU, swap e disco só com o recurso declarado
+    const share = p.cpuShare ?? 1;
+    this.c.cpuMs += dur * share;
+    let stretch = 1;
+    if (p.vcpu != null) stretch = Math.max(1, (this.running.size * share) / p.vcpu);
+    if ((this.ramUsage() ?? 0) > 1) stretch *= 4;
+    if (this.spec.kind === 'db') {
+      const now = this.sim.now;
+      this.io.add(now, 1);
+      // disco como um dispositivo compartilhado: a espera cresce como numa fila perto de 100% de uso
+      if (p.diskIops != null) stretch *= Math.min(20, 1 / Math.max(0.05, 1 - (this.io.get(now) * 1000) / p.diskIops));
+    }
+    dur *= stretch;
     // pausa rara (GC, disco): só consome o RNG quando configurada
     const sr = p.stallRatio ?? 0;
     if (sr > 0 && this.sim.rng() < sr) dur += p.stallMs ?? 500;
@@ -864,6 +911,7 @@ class Client extends SimNode {
     const logicalId = ++this.logical;
     const key = this.nextKey();
     const req: Req = { id: this.sim.nextId(), logicalId, origin: this.id, kind, key, born, attempt: 1 };
+    if (this.p.respKb != null) req.respKb = this.p.respKb;
     const sr = this.p.scatterRatio ?? 0;
     // a busca sem chave varre cada shard: custa como um pedido pesado em cada um
     if (sr > 0 && kind === 'read' && this.sim.rng() < sr) {
@@ -1020,7 +1068,16 @@ export class Sim {
       if (!target) return this.after(leg, () => reply(false, 'down'));
       target.handle(req, (ok, code) => {
         this.emit({ from: to, to: from, kind, dir: 'res', ok, t: this.now });
-        this.after(leg, () => reply(ok, code));
+        // rede de saída do nó (ADR 0009): tempo de envio que cresce perto da banda cheia
+        let tx = 0;
+        const mbps = target.p.netMbps;
+        if (mbps != null) {
+          const bits = (req.respKb ?? 2) * 8192;
+          target.net.add(this.now, bits);
+          const rho = target.netUsage(this.now) ?? 0;
+          tx = bits / (mbps * 1000) / Math.max(0.05, 1 - rho);
+        }
+        this.after(leg + tx, () => reply(ok, code));
       });
     });
   }
@@ -1271,6 +1328,28 @@ export class Sim {
       }
       if (n instanceof Limiter) m.limited = (d('limited') / dt) * 1000;
       if (n.p.callConcurrency != null) m.rejected = (d('rejected') / dt) * 1000;
+      if (n instanceof Station || n instanceof Cache) {
+        const res: NonNullable<NodeMetrics['res']> = {};
+        if (n instanceof Station) res.cpu = d('cpuMs') / (dt * (n.p.vcpu ?? n.capacity()));
+        const ram = n.ramUsage();
+        if (ram != null) res.ram = ram;
+        const net = n.netUsage(now);
+        if (net != null) res.net = net;
+        if (n.p.diskIops != null) res.disk = (n.io.get(now) * 1000) / n.p.diskIops;
+        m.res = res;
+        let top: NodeMetrics['bottleneck'];
+        let best = 0.85;
+        for (const k of ['cpu', 'ram', 'net', 'disk'] as const) {
+          const v = res[k];
+          if (v != null && v >= best) {
+            best = v;
+            top = k;
+          }
+        }
+        // "gargalo" só para máquinas declaradas: sem recursos, a CPU mostrada é só a ocupação das vagas
+        const declared = n.p.vcpu != null || n.p.ramGb != null || n.p.netMbps != null || n.p.diskIops != null;
+        if (top && declared) m.bottleneck = top;
+      }
       if (n instanceof Station && n.p.breaker) {
         let state: BreakerState = 'closed';
         let opens = 0;
@@ -1345,7 +1424,7 @@ export class Sim {
   }
 }
 
-const EMPTY: Counters = { handled: 0, busyIntegral: 0, hits: 0, misses: 0, stale: 0, reads: 0, limited: 0, rejected: 0 };
+const EMPTY: Counters = { handled: 0, busyIntegral: 0, hits: 0, misses: 0, stale: 0, reads: 0, limited: 0, rejected: 0, cpuMs: 0 };
 
 /** Arestas derivadas dos parâmetros — o autor não precisa declarar links à mão. */
 export interface Edge {

@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { Sim } from './engine';
+import type { NodeParams, NodeSpec } from './types';
+
+/** ADR 0009: CPU, RAM, rede e disco por nó, com uso medido e efeito só quando declarados. */
+
+const node = (id: string, kind: NodeSpec['kind'], params: NodeParams): NodeSpec => ({ id, kind, label: id, x: 0, y: 0, params });
+
+function run(nodes: NodeSpec[], ms = 15_000) {
+  const sim = new Sim({ nodes });
+  for (let t = 1000; t <= ms; t += 1000) {
+    sim.advanceTo(t);
+    if (t < ms) sim.snapshot();
+  }
+  return sim.snapshot();
+}
+
+const app = (client: NodeParams, server: NodeParams) => [
+  node('users', 'client', { target: 'a', ...client }),
+  node('a', 'server', { concurrency: 8, serviceMs: 40, queueLimit: 200, ...server }),
+];
+
+describe('recursos', () => {
+  it('sem recursos declarados, só a CPU aparece (vcpu = vagas) e sem efeito', () => {
+    const s = run(app({ rps: 100 }, {}));
+    expect(s.nodes.a.res?.cpu).toBeGreaterThan(0.3);
+    expect(s.nodes.a.res?.ram).toBeUndefined();
+    expect(s.nodes.a.res?.net).toBeUndefined();
+  });
+
+  it('CPU: menos núcleos que o trabalho estica o serviço e passa de 100%', () => {
+    const plenty = run(app({ rps: 100 }, { vcpu: 8 }));
+    const few = run(app({ rps: 100 }, { vcpu: 2 }));
+    expect(few.nodes.a.res!.cpu!).toBeGreaterThan(1);
+    expect(few.p95!).toBeGreaterThan(plenty.p95! * 2);
+    expect(few.nodes.a.bottleneck).toBe('cpu');
+  });
+
+  it('CPU: serviço que espera E/S tem vagas cheias com CPU baixa', () => {
+    const s = run(app({ rps: 190 }, { cpuShare: 0.1 }));
+    expect(s.nodes.a.util).toBeGreaterThan(0.8);
+    expect(s.nodes.a.res!.cpu!).toBeLessThan(0.2);
+  });
+
+  it('RAM: fila longa com pedidos pesados em memória passa de 100% e entra em swap', () => {
+    const ok = run(app({ rps: 190 }, { ramGb: 4, memPerReqMb: 8 }));
+    const tight = run(app({ rps: 190 }, { ramGb: 0.6, memPerReqMb: 8 }));
+    expect(tight.nodes.a.res!.ram!).toBeGreaterThan(1);
+    expect(tight.p95!).toBeGreaterThan(ok.p95! * 2);
+    expect(tight.nodes.a.bottleneck).toBe('ram');
+  });
+
+  it('rede: respostas grandes saturam a banda e a latência sobe com CPU sobrando', () => {
+    const small = run(app({ rps: 100, respKb: 2 }, { netMbps: 100 }));
+    const big = run(app({ rps: 100, respKb: 120 }, { netMbps: 100 }));
+    expect(big.nodes.a.res!.net!).toBeGreaterThan(0.85);
+    expect(big.p95!).toBeGreaterThan(small.p95! + 50);
+    expect(big.nodes.a.bottleneck).toBe('net');
+  });
+
+  it('disco: escritas acima dos IOPS deixam o banco lento com CPU sobrando', () => {
+    const db = (iops: number) =>
+      run([
+        node('users', 'client', { target: 'd', rps: 300, writeRatio: 1 }),
+        node('d', 'db', { concurrency: 32, serviceMs: 10, writeFactor: 1, diskIops: iops, queueLimit: 400 }),
+      ]);
+    const fast = db(5000);
+    const slow = db(200);
+    expect(slow.nodes.d.res!.disk!).toBeGreaterThan(0.9);
+    expect(slow.p95!).toBeGreaterThan(fast.p95! * 2);
+    expect(slow.nodes.d.bottleneck).toBe('disk');
+  });
+});
