@@ -11,8 +11,10 @@ interface Props {
   title: string;
   description: string;
   wide?: boolean;
+  /** Fora de buscadores (painel, conta). */
+  noindex?: boolean;
 }
-const { title, description, wide = false } = Astro.props;
+const { title, description, wide = false, noindex = false } = Astro.props;
 const fullTitle = title === 'Sistemas que Escalam' ? title : `${title} · Sistemas que Escalam`;
 const path = Astro.url.pathname;
 const canonical = new URL(path, Astro.site).href;
@@ -27,6 +29,7 @@ const canonical = new URL(path, Astro.site).href;
     <meta name="description" content={description} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="canonical" href={canonical} />
+    {noindex && <meta name="robots" content="noindex, nofollow" />}
     <link rel="sitemap" href="/sitemap.xml" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content={canonical} />

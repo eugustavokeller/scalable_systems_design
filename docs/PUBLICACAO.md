@@ -34,6 +34,7 @@ Libere as portas 80 e 443 no firewall da VPS (painel da Hostinger e `ufw`, se at
 |---|---|---|
 | `DOMAIN` | `.env` | domínio principal; o build usa `https://$DOMAIN` como `SITE_URL` |
 | `SITE_URL` | build e API | link canônico, sitemap, links do e-mail e retorno do Stripe |
+| `PUBLIC_PRICE_LABEL` | build | preço mostrado na página de compra (ex.: `R$ 197`); o valor cobrado é o do Stripe |
 | `PUBLIC_PAYWALL` | build | `1` liga o bloqueio das lições pagas (o Dockerfile já liga) |
 | `ADMIN_TOKEN` | API | senha do painel `/admin` (mínimo 24 caracteres) |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID` | API | cobrança; sem as três, o botão de compra avisa que ainda não está disponível |

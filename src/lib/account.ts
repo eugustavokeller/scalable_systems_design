@@ -1,0 +1,82 @@
+import { useEffect, useSyncExternalStore } from 'react';
+
+/** Conta do aluno vista pelo navegador. A verdade está na API (/api/me); aqui é só um cache. */
+export interface Account {
+  email: string | null;
+  access: boolean;
+  payments: boolean;
+  /** false enquanto não respondeu; 'offline' se a API não existe (site estático puro, dev sem API) */
+  status: 'loading' | 'ok' | 'offline';
+}
+
+const KEY = 'dss:account';
+const INITIAL: Account = { email: null, access: false, payments: false, status: 'loading' };
+let state: Account = INITIAL;
+let fetched = false;
+const subs = new Set<() => void>();
+
+function set(next: Account) {
+  state = next;
+  try {
+    sessionStorage.setItem(KEY, JSON.stringify(next));
+  } catch {
+    /* ignore */
+  }
+  subs.forEach((f) => f());
+}
+
+export async function refreshAccount(): Promise<Account> {
+  try {
+    const r = await fetch('/api/me', { credentials: 'same-origin', headers: { accept: 'application/json' } });
+    if (!r.ok || !r.headers.get('content-type')?.includes('application/json')) throw new Error();
+    const j = await r.json();
+    set({ email: j.email ?? null, access: !!j.access, payments: !!j.payments, status: 'ok' });
+  } catch {
+    set({ ...INITIAL, status: 'offline' });
+  }
+  return state;
+}
+
+function get(): Account {
+  if (!fetched && typeof window !== 'undefined') {
+    fetched = true;
+    try {
+      const cached = JSON.parse(sessionStorage.getItem(KEY) ?? 'null');
+      if (cached?.status === 'ok') state = cached;
+    } catch {
+      /* ignore */
+    }
+    void refreshAccount();
+  }
+  return state;
+}
+
+export function useAccount(): Account {
+  const a = useSyncExternalStore(
+    (f) => {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+    get,
+    () => INITIAL,
+  );
+  useEffect(() => void get(), []);
+  return a;
+}
+
+export async function api<T = unknown>(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  const r = await fetch(path, {
+    method: body === undefined ? 'GET' : 'POST',
+    credentials: 'same-origin',
+    headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let j: { error?: string } = {};
+  try {
+    j = await r.json();
+  } catch {
+    throw new Error('Serviço indisponível. Tente de novo em instantes.');
+  }
+  if (!r.ok) throw new Error(j.error ?? 'Algo deu errado.');
+  return j as T;
+}
