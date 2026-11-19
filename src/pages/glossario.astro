@@ -1,0 +1,102 @@
+---
+import Base from '../layouts/Base.astro';
+import { GLOSSARY } from '../course/glossary';
+import { LESSONS } from '../course/curriculum';
+
+/** Onde cada termo aparece: a primeira ocorrência em cada lição (passo e título). */
+const where = new Map<string, { slug: string; title: string; step: number }[]>();
+for (const l of LESSONS) {
+  l.steps.forEach((s, i) => {
+    const text = [...s.body, s.callout?.text ?? ''].join(' ');
+    for (const m of text.matchAll(/\[\[([^\]]+)\]\]/g)) {
+      const k = m[1].toLowerCase();
+      const list = where.get(k) ?? [];
+      if (!list.some((x) => x.slug === l.slug)) list.push({ slug: l.slug, title: l.title, step: i + 1 });
+      where.set(k, list);
+    }
+  });
+}
+
+const terms = Object.entries(GLOSSARY).sort(([a], [b]) => a.localeCompare(b, 'pt-BR'));
+const letters = [...new Set(terms.map(([t]) => t[0].toUpperCase()))];
+const anchor = (t: string) => `t-${t.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
+
+/** Folha de consulta: as contas que aparecem no curso, cada uma com a lição que a usa. */
+const FORMULAS = [
+  { name: 'Lei de Little', expr: 'L = λ × W', what: 'Pedidos em andamento = chegada por segundo × tempo de cada um. Vale para vagas, conexões, workers e filas.', slug: 'latencia-e-vazao' },
+  { name: 'Capacidade de um servidor', expr: 'vazão máx. ≈ vagas ÷ tempo por pedido', what: '4 vagas e 40 ms por pedido: ~100 pedidos/s. Perto disso, a fila e o p95 disparam.', slug: 'latencia-e-vazao' },
+  { name: 'Uso de CPU', expr: 'uso = pedidos/s × CPU por pedido ÷ núcleos', what: '120/s × 40 ms ÷ 4 vCPU = 120%: falta máquina.', slug: 'gargalo' },
+  { name: 'Cauda em fan-out', expr: 'P(pelo menos um lento) = 1 − (1 − p)ᴺ', what: '1% de lentos em cada um de 10 serviços: ~10% das páginas lentas.', slug: 'cauda-em-escala' },
+  { name: 'Workers necessários', expr: 'workers ≈ jobs/s × tempo por job', what: '8 jobs/s × 0,7 s ≈ 6 workers, mais folga.', slug: 'filas' },
+  { name: 'Servidores para o autoscaling', expr: 'servidores = carga ÷ (capacidade × uso alvo)', what: '500/s ÷ (100/s × 0,6) ≈ 9 servidores.', slug: 'autoscaling' },
+  { name: 'Quórum', expr: 'R + W > N', what: 'Leitura e escrita sempre se cruzam: nenhuma leitura volta mais velha que a última escrita confirmada.', slug: 'quorum' },
+  { name: 'Hash consistente', expr: 'chaves movidas ≈ 1 ÷ N', what: 'Com hash % N, mudar N move quase todas as chaves.', slug: 'sharding' },
+  { name: 'Itens no cache', expr: 'itens ≈ memória livre ÷ tamanho do item', what: '3,5 GB livres ÷ 20 MB ≈ 175 itens.', slug: 'cache' },
+  { name: 'Conexões totais', expr: 'conexões = instâncias × pool', what: 'Tem que caber no limite do banco, contando o máximo de instâncias.', slug: 'pool-de-conexoes' },
+  { name: 'Orçamento de erros', expr: 'orçamento = 1 − SLO', what: '99,9% em 30 dias: ~43 min. Burn rate = (1 − bons) ÷ (1 − SLO).', slug: 'slo' },
+  { name: 'Amplificação de retries', expr: 'chamadas ≤ tentativas ^ camadas', what: '3 camadas com 3 tentativas: até 27 chamadas por pedido.', slug: 'timeouts-e-retries' },
+];
+const lessonTitle = Object.fromEntries(LESSONS.map((l) => [l.slug, l.title]));
+---
+
+<Base title="Glossário e folha de consulta" description="Todos os termos do curso, onde cada um aparece, e as contas de capacidade que você vai usar em projeto e em entrevista.">
+  <header class="lesson-head">
+    <nav class="crumbs" aria-label="Você está em"><a href="/">Início</a><span aria-hidden="true">/</span><span>Glossário</span></nav>
+    <div class="lesson-head__row">
+      <div>
+        <h1 class="lesson-head__title">Glossário e folha de consulta</h1>
+        <p class="lesson-head__summary">{terms.length} termos e as contas de ordem de grandeza do curso, cada um com o passo onde aparece.</p>
+      </div>
+    </div>
+  </header>
+
+  <section class="cheats" aria-labelledby="formulas">
+    <h2 class="h2" id="formulas">Folha de consulta</h2>
+    <div class="cheats__grid">
+      {
+        FORMULAS.map((f) => (
+          <article class="card cheat">
+            <h3>{f.name}</h3>
+            <p class="cheat__expr">{f.expr}</p>
+            <p>{f.what}</p>
+            <a href={`/licoes/${f.slug}`}>{lessonTitle[f.slug] ?? f.slug} →</a>
+          </article>
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="gloss" aria-labelledby="termos">
+    <h2 class="h2" id="termos">Termos</h2>
+    <nav class="gloss__letters" aria-label="Letras">
+      {letters.map((l) => <a href={`#letra-${l}`}>{l}</a>)}
+    </nav>
+    <dl class="gloss__list">
+      {
+        terms.map(([t, def], i) => {
+          const first = i === 0 || terms[i - 1][0][0].toUpperCase() !== t[0].toUpperCase();
+          return (
+            <div class="gloss__item" id={anchor(t)}>
+              {first && <span class="gloss__letter" id={`letra-${t[0].toUpperCase()}`}>{t[0].toUpperCase()}</span>}
+              <dt>{t}</dt>
+              <dd>
+                <p>{def}</p>
+                {where.get(t) && (
+                  <p class="gloss__where">
+                    Aparece em:{' '}
+                    {where.get(t)!.map((w, j) => (
+                      <>
+                        {j > 0 && ', '}
+                        <a href={`/licoes/${w.slug}#passo-${w.step}`}>{w.title}</a>
+                      </>
+                    ))}
+                  </p>
+                )}
+              </dd>
+            </div>
+          );
+        })
+      }
+    </dl>
+  </section>
+</Base>

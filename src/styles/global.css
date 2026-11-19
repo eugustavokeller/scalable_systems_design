@@ -2120,3 +2120,84 @@ input[type='range']:active::-webkit-slider-thumb {
 .mission__hint {
   font-size: var(--text-xs);
 }
+
+/* ==========================================================================
+   Glossário e folha de consulta
+   ========================================================================== */
+.cheats,
+.gloss {
+  margin: 0 0 var(--s-12);
+}
+.cheats__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--s-3);
+}
+.cheat h3 {
+  margin: 0 0 var(--s-2);
+  font-size: var(--text-sm);
+}
+.cheat__expr {
+  font: 600 var(--text-sm) / 1.5 var(--font-mono);
+  color: var(--accent);
+}
+.cheat p {
+  margin: 0 0 var(--s-2);
+  font-size: var(--text-sm);
+}
+.cheat a {
+  font-size: var(--text-xs);
+}
+.gloss__letters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-4);
+  font-family: var(--font-mono);
+}
+.gloss__list {
+  margin: 0;
+}
+.gloss__item {
+  padding: var(--s-3) 0;
+  border-bottom: 1px solid var(--border);
+  scroll-margin-top: var(--s-16);
+}
+.gloss__letter {
+  display: block;
+  margin: var(--s-4) 0 var(--s-2);
+  font: 700 var(--text-lg, 1.25rem) / 1 var(--font-mono);
+  color: var(--muted);
+  scroll-margin-top: var(--s-16);
+}
+.gloss__item dt {
+  font-weight: 600;
+}
+.gloss__item dd {
+  margin: var(--s-1) 0 0;
+}
+.gloss__item dd p {
+  margin: 0;
+}
+.gloss__where {
+  margin-top: var(--s-1) !important;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.cheat {
+  padding: var(--s-4);
+}
+/* Com 4 links, o menu do topo não cabe em celulares estreitos: links mais compactos e rolagem
+   horizontal só dentro do menu, nunca da página. */
+@media (max-width: 480px) {
+  .topnav {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .topnav a {
+    padding: 6px 6px;
+    white-space: nowrap;
+    font-size: var(--text-xs);
+  }
+}
