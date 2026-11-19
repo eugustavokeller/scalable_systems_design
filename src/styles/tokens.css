@@ -147,3 +147,24 @@
     --dur-slow: 0ms;
   }
 }
+
+/* Impressão (certificado): sempre o tema claro, independente do tema escolhido na tela. */
+@media print {
+  :root,
+  :root[data-theme='dark'] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --surface-2: #f3f5f8;
+    --surface-3: #e9edf2;
+    --border: #e1e5eb;
+    --border-strong: #cbd2dc;
+    --text: #0e1320;
+    --text-2: #3a4356;
+    --muted: #677085;
+    --accent: #3d5afe;
+    --accent-soft: rgba(61, 90, 254, 0.1);
+    --good: #12a46a;
+    --good-soft: rgba(18, 164, 106, 0.1);
+  }
+}

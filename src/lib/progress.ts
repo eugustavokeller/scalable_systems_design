@@ -17,6 +17,8 @@ export interface Progress {
   last?: { slug: string; step: number };
   /** Nome escolhido pelo aluno para o certificado. */
   name?: string;
+  /** Quando o aluno viu o curso completo pela primeira vez (ISO). Data do certificado. */
+  certifiedAt?: string;
 }
 
 const KEY = 'dss:progress';
@@ -90,6 +92,11 @@ export const progress = {
     const clean = name.replace(/\s+/g, ' ').trim().slice(0, 80);
     save({ ...s, name: clean || undefined });
   },
+  /** Registra a data de conclusão uma única vez. */
+  certify() {
+    const s = progress.get();
+    if (!s.certifiedAt) save({ ...s, certifiedAt: new Date().toISOString() });
+  },
   /** Backup do progresso (JSON legível), para levar a outro navegador. */
   export(): string {
     return JSON.stringify({ ...progress.get(), exportedAt: new Date().toISOString() }, null, 2);
@@ -126,7 +133,8 @@ export function parseProgress(text: string): Progress {
   const last =
     isObj(raw.last) && typeof raw.last.slug === 'string' && num(raw.last.step) ? { slug: raw.last.slug, step: raw.last.step } : undefined;
   const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : undefined;
-  return { v: 1, seen: pick(raw.seen, num), challenges: pick(raw.challenges, yes), quiz: pick(raw.quiz, num), done: pick(raw.done, yes), last, name };
+  const certifiedAt = typeof raw.certifiedAt === 'string' && !Number.isNaN(Date.parse(raw.certifiedAt)) ? raw.certifiedAt : undefined;
+  return { v: 1, seen: pick(raw.seen, num), challenges: pick(raw.challenges, yes), quiz: pick(raw.quiz, num), done: pick(raw.done, yes), last, name, certifiedAt };
 }
 
 /** União dos dois progressos: o maior passo visto, a maior nota, tudo que foi concluído em qualquer um. */
@@ -144,6 +152,7 @@ export function mergeProgress(a: Progress, b: Progress): Progress {
     done: { ...a.done, ...b.done },
     last: a.last ?? b.last,
     name: a.name ?? b.name,
+    certifiedAt: [a.certifiedAt, b.certifiedAt].filter(Boolean).sort()[0],
   };
 }
 

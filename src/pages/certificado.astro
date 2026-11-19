@@ -1,0 +1,15 @@
+---
+import Base from '../layouts/Base.astro';
+import Certificate from '../components/Certificate.tsx';
+import { CHAPTERS, LESSONS } from '../course/curriculum';
+import { toLessonInfo } from '../lib/lessonInfo';
+import '../styles/platform.css';
+---
+
+<Base title="Certificado" description="Certificado de conclusão do curso Sistemas que Escalam, gerado a partir do seu progresso.">
+  <header class="page-head cert-head">
+    <p class="eyebrow">Conclusão</p>
+    <h1 class="h2">Certificado</h1>
+  </header>
+  <Certificate client:load lessons={LESSONS.map(toLessonInfo)} chapters={CHAPTERS.map(({ id, title }) => ({ id, title }))} />
+</Base>

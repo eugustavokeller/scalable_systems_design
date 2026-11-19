@@ -17,7 +17,7 @@ describe('backup de progresso', () => {
     const p = parseProgress(
       JSON.stringify({ v: 1, seen: { a: 2, b: 'x', c: -1 }, challenges: { 'a:1': true, 'a:2': 'sim' }, quiz: { a: 3 }, done: { a: true, b: 1 }, name: '  Ana  ' }),
     );
-    expect(p).toEqual(P({ seen: { a: 2 }, challenges: { 'a:1': true }, quiz: { a: 3 }, done: { a: true }, name: 'Ana' }));
+    expect(p).toEqual(P({ seen: { a: 2 }, challenges: { 'a:1': true }, quiz: { a: 3 }, done: { a: true }, name: 'Ana', last: undefined, certifiedAt: undefined }));
   });
 
   it('import soma ao progresso, nunca apaga', () => {
@@ -26,6 +26,14 @@ describe('backup de progresso', () => {
     expect(mergeProgress(here, file)).toEqual(
       P({ seen: { a: 4, b: 3 }, quiz: { a: 3 }, done: { a: true }, challenges: { 'a:1': true, 'b:2': true } }),
     );
+  });
+
+  it('a data do certificado é a mais antiga e precisa ser uma data', () => {
+    const a = P({ certifiedAt: '2026-11-20T00:00:00.000Z' });
+    const b = P({ certifiedAt: '2026-11-10T00:00:00.000Z' });
+    expect(mergeProgress(a, b).certifiedAt).toBe(b.certifiedAt);
+    expect(mergeProgress(P(), P()).certifiedAt).toBeUndefined();
+    expect(parseProgress('{"v":1,"certifiedAt":"ontem"}').certifiedAt).toBeUndefined();
   });
 
   it('exportar e importar é ida e volta', () => {
