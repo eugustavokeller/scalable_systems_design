@@ -8,7 +8,8 @@
     "build": "astro check && astro build",
     "preview": "astro preview",
     "test": "vitest run",
-    "typecheck": "astro check"
+    "typecheck": "astro check",
+    "test:e2e": "playwright test --trace off"
   },
   "dependencies": {
     "@astrojs/react": "4.4.2",
@@ -20,6 +21,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.4",
+    "@playwright/test": "^1.56.1",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "typescript": "5.9.3",

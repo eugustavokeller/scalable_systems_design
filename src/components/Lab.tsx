@@ -557,12 +557,14 @@ export default function Lab() {
     return { ...scenario, nodes: scenario.nodes.map((n) => ({ ...n, params: { ...(live?.node(n.id)?.p ?? n.params) }, down: live ? live.isDown(n.id) : n.down })) };
   };
   const copyLink = async () => {
-    const url = `${window.location.origin}${window.location.pathname}#${encodeScenario(current())}`;
+    const hash = encodeScenario(current());
+    const url = `${window.location.origin}${window.location.pathname}#${hash}`;
+    // o endereço da página também passa a carregar a topologia (dá para copiar da barra)
+    history.replaceState(null, '', `#${hash}`);
     try {
       await navigator.clipboard.writeText(url);
       setNotice('Link copiado: quem abrir vê esta topologia.');
     } catch {
-      window.location.hash = encodeScenario(current());
       setNotice('Copie o endereço da barra do navegador para compartilhar.');
     }
   };

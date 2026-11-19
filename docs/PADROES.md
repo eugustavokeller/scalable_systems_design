@@ -24,6 +24,12 @@ src/
 
 Regra de dependência: `lib/sim` não importa nada do projeto, `course` importa só `lib`, e `components` importa ambos.
 
+## Testes
+
+- `npm test` (Vitest): motor, lições (desafios pela regra do player), missões e editor do Laboratório.
+- `npm run test:e2e` (Playwright, sobre o site construído): toda lição abre, simula e não tem erro no console; um desafio e uma missão se resolvem pela solução mostrada; montar e compartilhar topologia por link; glossário. Se o Chromium baixado pelo Playwright não bater com a versão instalada, aponte `PW_CHROMIUM_PATH` para um Chromium existente.
+- **Simulação na thread principal, de propósito.** Medido em 2026-11-19: a topologia mais pesada (12 servidores a 1.000 pedidos/s) custa ~0,2 ms de simulação por quadro (pior caso ~4 ms). Mover o motor para um Web Worker exigiria serializar snapshots e controles a cada quadro para ganhar menos de 1 ms; não compensa. Se uma topologia futura passar de ~8 ms por quadro, a fronteira natural é `useSimulation`.
+
 ## Escrevendo uma lição
 
 1. Crie `src/course/lessons/<slug>.ts` exportando `lesson: Lesson`.

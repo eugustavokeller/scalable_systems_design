@@ -10,6 +10,7 @@ Reconstrução crítica de [designed-to-scale.vercel.app](https://designed-to-sc
 npm install
 npm run dev       # http://localhost:4321
 npm test          # motor + validação de todas as lições
+npm run test:e2e  # navegador: abre cada lição, resolve um desafio e uma missão
 npm run build     # astro check + build estático em dist/
 ```
 
