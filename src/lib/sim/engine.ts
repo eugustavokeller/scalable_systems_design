@@ -318,11 +318,70 @@ class Station extends SimNode {
 
     this.sim.after(dur, () => {
       if (!this.running.has(job)) return;
+      if (p.replicas?.length) return this.quorumCall(req, finish);
       if (p.shards?.length) return this.shardCall(req, finish);
       const next = this.route(req);
       if (!next) return finish(true);
       this.call(next, req, finish);
     });
+  }
+
+  /** Réplica de quórum: maior versão aplicada por chave. */
+  private qStore = new Map<number, number>();
+  /** Coordenador de quórum: contador de versões e última versão confirmada ao cliente por chave. */
+  private qSeq = 0;
+  private qAcked = new Map<number, number>();
+
+  /** Coordenador: manda a todas as N réplicas e responde com W (escrita) ou R (leitura) respostas. */
+  private quorumCall(req: Req, finish: (ok: boolean, code?: ReplyCode) => void) {
+    const p = this.p;
+    const reps = p.replicas!;
+    const n = reps.length;
+    const isWrite = req.kind === 'write';
+    const majority = Math.floor(n / 2) + 1;
+    const need = Math.max(1, Math.min(n, Math.round((isWrite ? p.writeQuorum : p.readQuorum) ?? majority)));
+    const v = isWrite ? ++this.qSeq : 0;
+    const floor = isWrite ? 0 : (this.qAcked.get(req.key) ?? 0);
+    const seen: { id: string; served: number }[] = [];
+    let ok = 0;
+    let fail = 0;
+    let done = false;
+    for (const id of reps) {
+      const copy: Req = { ...req, id: this.sim.nextId(), quorum: true, ...(isWrite ? { qv: v } : {}) };
+      this.sim.send(this.id, id, copy, (good) => {
+        if (good) {
+          ok++;
+          if (!isWrite) seen.push({ id, served: copy.qServed ?? 0 });
+        } else fail++;
+        // read repair: depois que todas responderam (inclusive as que chegaram depois do quórum),
+        // reescreve a versão mais nova nas que responderam com uma mais velha
+        if (!isWrite && p.readRepair && ok + fail === n && seen.length > 1) {
+          const best = Math.max(...seen.map((x) => x.served));
+          for (const x of seen) {
+            if (x.served >= best) continue;
+            const fix: Req = { ...req, id: this.sim.nextId(), kind: 'write', quorum: true, qv: best };
+            this.sim.send(this.id, x.id, fix, () => {});
+          }
+        }
+        if (done) return;
+        if (ok >= need) {
+          done = true;
+          if (isWrite) this.qAcked.set(req.key, Math.max(this.qAcked.get(req.key) ?? 0, v));
+          else this.sim.recordQuorumRead(Math.max(...seen.map((x) => x.served)) < floor);
+          finish(true);
+        } else if (fail > n - need) {
+          done = true;
+          finish(false, '503');
+        }
+      });
+    }
+  }
+
+  /** Réplica de quórum: aplica a escrita ou registra a versão servida na própria cópia do pedido. */
+  private quorumWork(req: Req) {
+    if (req.kind === 'write') {
+      if ((this.qStore.get(req.key) ?? 0) < (req.qv ?? 0)) this.qStore.set(req.key, req.qv!);
+    } else req.qServed = this.qStore.get(req.key) ?? 0;
   }
 
   /** Shards em uso (os primeiros `shardCount`). */
@@ -429,6 +488,7 @@ class Station extends SimNode {
 
   private afterWork(req: Req) {
     if (this.spec.kind !== 'db') return;
+    if (req.quorum) return this.quorumWork(req);
     if (req.kind === 'write') return this.commit(req);
     this.c.reads++;
     const now = this.sim.now;
@@ -956,6 +1016,12 @@ export class Sim {
     }
   }
 
+  private quorumLog: { t: number; stale: 0 | 1 }[] = [];
+  recordQuorumRead(stale: boolean) {
+    this.quorumLog.push({ t: this.now, stale: stale ? 1 : 0 });
+    if (this.quorumLog.length > 50_000) this.quorumLog = this.quorumLog.filter((e) => e.t > this.now - this.windowMs);
+  }
+
   recordAttempt() {
     this.attempts++;
   }
@@ -1004,6 +1070,7 @@ export class Sim {
     const from = now - this.windowMs;
     this.finals = this.finals.filter((f) => f.t > from);
     this.jobs = this.jobs.filter((j) => j.t > from);
+    this.quorumLog = this.quorumLog.filter((e) => e.t > from);
     this.readLog = this.readLog.filter((e) => e.t > from);
 
     // Leituras de sessão e no primário: somas na janela móvel, no total e por nó.
@@ -1152,6 +1219,11 @@ export class Sim {
       rywRate: tot.rywDen ? tot.rywNum / tot.rywDen : null,
       monotonicRate: tot.monoDen ? tot.monoNum / tot.monoDen : null,
       primaryReadRate: tot.reads ? tot.primary / tot.reads : null,
+      quorumStaleRate: [...this.nodes.values()].some((n) => n.p.replicas?.length)
+        ? this.quorumLog.length
+          ? this.quorumLog.reduce((a, e) => a + e.stale, 0) / this.quorumLog.length
+          : 0
+        : null,
       shardSkew,
       movedRate: routers.length ? (routers[0].checkReshard(), routers[0].movedFrac) : null,
       scatterP95: percentile(scatterLats, 95),
@@ -1190,6 +1262,7 @@ export function edgesOf(scn: Scenario): Edge[] {
     for (const t of p.targets ?? []) add(n.id, t);
     add(n.id, p.downstream);
     for (const t of p.shards ?? []) add(n.id, t);
+    for (const t of p.replicas ?? []) add(n.id, t);
     for (const t of p.readFrom ?? []) add(n.id, t);
     add(n.id, p.writeTo);
     add(n.id, p.worker, 'async');

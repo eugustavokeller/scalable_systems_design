@@ -17,6 +17,7 @@ export const ORDER = [
   'replicacao',
   'consistencia',
   'sharding',
+  'quorum',
   'filas',
   'rate-limiting',
   'timeouts-e-retries',

@@ -20,6 +20,9 @@ const SESSOES_Y = spread(3, 150);
 /** Posições verticais dos 6 shards da topologia `shards`. */
 const SHARDS_Y = spread(6, 82);
 const SHARD_IDS = ['s1', 's2', 's3', 's4', 's5', 's6'];
+/** Réplicas sem líder da topologia `quorum`. */
+const QUORUM_IDS = ['r1', 'r2', 'r3'];
+const QUORUM_Y = spread(3, 150);
 
 const PRESETS: Preset[] = [
   {
@@ -183,6 +186,23 @@ const PRESETS: Preset[] = [
       ],
     },
   },
+  {
+    id: 'quorum',
+    name: 'Quórum',
+    blurb: 'Réplicas sem líder. Ajuste W e R, derrube uma réplica e veja disponibilidade e leituras velhas mudarem.',
+    scenario: {
+      nodes: [
+        users('rd', { target: 'c', rps: 150, keys: 300, zipf: 1 }, { label: 'Leituras', group: 'leitura', y: 200 }),
+        users('wr', { target: 'c', rps: 40, writeRatio: 1, keys: 300, zipf: 1 }, { label: 'Escritas', group: 'escrita', y: 360 }),
+        server(
+          'c',
+          { concurrency: 256, serviceMs: 2, queueLimit: 200, replicas: QUORUM_IDS, writeQuorum: 2, readQuorum: 2, readRepair: false },
+          { label: 'Coordenador' },
+        ),
+        ...QUORUM_IDS.map((id, i) => db(id, { concurrency: 8, serviceMs: 12 }, { label: `Réplica ${i + 1}`, x: COL.data, y: QUORUM_Y[i] })),
+      ],
+    },
+  },
 ];
 
 const SHARD_STRATEGY = [
@@ -255,6 +275,13 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
             { type: 'slider', node: id, param: 'rywWindowMs', label: 'Janela no primário', min: 0, max: 3000, step: 100, unit: 'ms' },
           ] as Control[])
         : []),
+      ...(n.params.replicas?.length
+        ? ([
+            { type: 'slider', node: id, param: 'writeQuorum', label: 'W (confirmações por escrita)', min: 1, max: n.params.replicas.length, step: 1 },
+            { type: 'slider', node: id, param: 'readQuorum', label: 'R (respostas por leitura)', min: 1, max: n.params.replicas.length, step: 1 },
+            { type: 'toggle', node: id, param: 'readRepair', label: 'Read repair' },
+          ] as Control[])
+        : []),
       ...(n.params.shards?.length
         ? ([
             { type: 'slider', node: id, param: 'shardCount', label: 'Shards em uso', min: 1, max: n.params.shards.length, step: 1 },
@@ -305,6 +332,8 @@ function hasSessions(s: Scenario) {
 }
 
 function metricsFor(s: Scenario): WatchKey[] {
+  if (s.nodes.some((n) => n.params.replicas?.length))
+    return ['p95@escrita', 'p95@leitura', 'errorRate@escrita', 'errorRate@leitura', 'quorumStaleRate', 'dbRps'];
   if (s.nodes.some((n) => n.params.shards?.length)) return ['p95', 'errorRate', 'shardSkew', 'movedRate', 'scatterP95', 'cost'];
   if (s.nodes.some((n) => n.params.downstreamKinds))
     return ['errorRate@catalogo', 'errorRate@checkout', 'p95@checkout', 'degradedRate', 'p95', 'throughput'];

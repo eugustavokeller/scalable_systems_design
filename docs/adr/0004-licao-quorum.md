@@ -1,6 +1,6 @@
 # ADR 0004: Lição "Quórum" (replicação sem líder)
 
-- **Status:** proposto (implementação começou pelas recomendações; ver "Perguntas em aberto")
+- **Status:** implementado pelas recomendações; aguarda a confirmação do Gustavo nas "Perguntas em aberto"
 - **Data:** 2026-11-19
 - **Afeta:** `src/lib/sim` (motor), `src/lib/metrics.ts`, `src/course/lessons/quorum.ts`, `src/course/glossary/quorum.ts`, `src/course/curriculum.ts`, `src/components/Lab.tsx`
 
@@ -45,7 +45,7 @@ Mesma regra: **sem os parâmetros novos, nada muda**, e as fixtures de regressã
 | `replicas` | `string[]` | ausente | Réplicas sem líder (bancos). Com ele, o nó vira coordenador; `downstream`, `readFrom`, `writeTo` e `shards` são ignorados. N = tamanho da lista. |
 | `writeQuorum` | `number` | maioria | Confirmações exigidas numa escrita. |
 | `readQuorum` | `number` | maioria | Respostas exigidas numa leitura. |
-| `readRepair` | `boolean` | `false` | Ao concluir uma leitura, envia a versão mais nova vista às réplicas que responderam com uma mais velha (sem esperar). |
+| `readRepair` | `boolean` | `false` | Depois que **todas** as réplicas responderam a uma leitura (inclusive as que chegaram depois do quórum, como faz o Cassandra em segundo plano), envia a versão mais nova às que responderam com uma mais velha, sem esperar. |
 
 Escrita: o coordenador dá uma versão nova (`++seq`) e manda a todas as N. Responde ok quando W confirmam; falha quando mais de N − W falham. As outras seguem trabalhando e aplicam a escrita quando terminarem. Uma réplica fora não recebe a escrita e não a recupera sozinha (não há anti-entropia em segundo plano; só read repair).
 
@@ -85,6 +85,12 @@ Topologia 10 "Quórum": clientes `leitura` e `escrita` → `coord` (N = 3, W = 2
 2. **Read repair (passo 5) entra?** Recomendado: sim.
 3. **Topologia 10 no Laboratório nesta entrega?** Recomendado: sim.
 
+## Revisões depois da implementação (2026-11-19)
+
+- **R1. Read repair olha todas as respostas, não só as R.** Na primeira versão ele comparava só as respostas que formaram o quórum. Com R = 1 isso é uma resposta só, e o read repair não fazia nada. Agora o coordenador espera as N responderem (sem segurar o cliente, que já recebeu a resposta) e então conserta as atrasadas, como o Cassandra faz em segundo plano. Com a réplica 3 caindo 4 s a cada 12 s, o pico de leituras velhas cai de ~9,5% para ~4,3%.
+- **R2. Desafio do passo 6.** Com quedas de 3 s a cada 9 s, as janelas de 3 s ficavam limpas entre as quedas e o estado inicial passava. As quedas passaram a 2 s a cada 4 s, e as condições só valem depois da primeira volta da réplica 3 (antes dela, nenhuma réplica perdeu escrita). Só W = 2, R = 2 resolve: W = 3 falha escritas, R = 3 falha leituras e R + W ≤ 3 devolve leituras velhas.
+- **R3. Números medidos.** Passo 2: até ~12% de leituras velhas depois da volta. Passo 3: zero com R = 2, p95 de leitura de ~60 para ~72 ms. Passo 4 (réplica 3 a 30 ms): p95 de escrita ~260 ms com W = 3 e ~105 ms com W = 2.
+
 ## Não verificado
 
-- Nenhum número foi rodado no simulador ainda.
+- O Laboratório (topologia 10) foi conferido só pelo TypeScript e pelos testes; a lição foi aberta no navegador.

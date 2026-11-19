@@ -88,6 +88,14 @@ export interface NodeParams {
   rywMode?: RywMode;
   /** Só para `rywMode = primary-window`: por quanto tempo após escrever a sessão lê do primário. */
   rywWindowMs?: number;
+  /** Coordenador de quórum: réplicas sem líder (N = tamanho). Com ele, `downstream`, `readFrom`, `writeTo` e `shards` são ignorados. */
+  replicas?: string[];
+  /** Confirmações exigidas numa escrita (padrão: maioria). */
+  writeQuorum?: number;
+  /** Respostas exigidas numa leitura (padrão: maioria). */
+  readQuorum?: number;
+  /** Ao concluir uma leitura, reescreve a versão mais nova nas réplicas que responderam com uma mais velha. */
+  readRepair?: boolean;
   /** Roteador de shards: bancos donos das partições. Com ele, `downstream`/`readFrom`/`writeTo` são ignorados. */
   shards?: string[];
   /** Quantos dos `shards` estão em uso (os primeiros). Padrão: todos. */
@@ -167,6 +175,12 @@ export interface Req {
   attempt: number;
   /** Usuário simulado (0..sessions-1) quando o cliente tem `sessions`. Herdado pelos retries. */
   session?: number;
+  /** Cópia enviada por um coordenador de quórum a uma réplica. */
+  quorum?: boolean;
+  /** Escrita de quórum: versão que a réplica aplica. */
+  qv?: number;
+  /** Leitura de quórum: versão que a réplica tinha ao servir (preenchida por ela). */
+  qServed?: number;
   /** Busca sem chave: o roteador de shards pergunta a todos (scatter-gather). */
   scatter?: boolean;
   /** Leitura de acompanhamento (`followReadMs`): não gera outra leitura de acompanhamento. */
@@ -233,6 +247,8 @@ export interface Snapshot {
   monotonicRate: number | null;
   /** Fração (0..1) das leituras concluídas em banco que foram servidas por um primário. */
   primaryReadRate: number | null;
+  /** Fração (0..1) das leituras de quórum que devolveram versão mais velha que a última escrita já confirmada. `null` sem coordenador. */
+  quorumStaleRate: number | null;
   /** Carga do shard mais carregado ÷ média dos shards em uso (1 = equilibrado). `null` sem roteador de shards. */
   shardSkew: number | null;
   /** Fração (0..1) das chaves que mudaram de dono na última mudança de shards (o que teria de migrar). `null` sem roteador. */

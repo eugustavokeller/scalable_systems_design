@@ -74,6 +74,12 @@ export const METRICS: Record<MetricKey, MetricDef> = {
     fmt: (v) => pct(v == null ? null : v * 100),
     level: (v) => (v == null ? 'none' : v < 0.15 ? 'good' : v < 0.5 ? 'warn' : 'bad'),
   },
+  quorumStaleRate: {
+    label: 'Leituras velhas (quórum)',
+    hint: 'Leituras que devolveram uma versão mais velha que a última escrita já confirmada ao cliente.',
+    fmt: (v) => pct(v == null ? null : v * 100),
+    level: (v) => (v == null ? 'none' : v < 0.005 ? 'good' : v < 0.03 ? 'warn' : 'bad'),
+  },
   shardSkew: {
     label: 'Desequilíbrio',
     hint: 'Carga do shard mais carregado dividida pela média dos shards. 1× = equilibrado.',
@@ -114,7 +120,14 @@ export const METRICS: Record<MetricKey, MetricDef> = {
 };
 
 /** Nome de exibição dos grupos de clientes usados nas lições (o id do grupo, se não estiver aqui). */
-const GROUP_LABEL: Record<string, string> = { catalogo: 'catálogo', checkout: 'checkout', normal: 'normais', bot: 'script' };
+const GROUP_LABEL: Record<string, string> = {
+  catalogo: 'catálogo',
+  checkout: 'checkout',
+  normal: 'normais',
+  bot: 'script',
+  leitura: 'leituras',
+  escrita: 'escritas',
+};
 
 const isGroupKey = (k: WatchKey): k is GroupMetricKey => k.includes('@');
 
