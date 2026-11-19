@@ -71,12 +71,15 @@ Regra de dependência: `lib/sim` não importa nada do projeto, `course` importa 
 | Nó | Parâmetros principais | Padrões |
 |---|---|---|
 | `client` | `rps`, `writeRatio`, `heavyRatio`, `keys`, `zipf`, `timeoutMs`, `retry`, `maxAttempts`, `netMs`, `sessions`, `followReadMs` | 60 rps, timeout 2 s, sem retry; sem `sessions` e com `followReadMs` 0 |
-| `server` / `db` / `worker` | `concurrency`, `serviceMs`, `queueLimit`, `downstream`, `readFrom`, `writeTo`, `replicaOf`, `lagMs`, `readRouting`, `rywMode`, `rywWindowMs` | servidor: 4 × 40 ms ≈ 100 rps; `readRouting` `round-robin`, `rywMode` `off`, `rywWindowMs` 0 |
+| `server` / `db` / `worker` | `concurrency`, `serviceMs`, `queueLimit`, `downstream`, `downstreamKinds`, `callTimeoutMs`, `breaker*`, `fallback`, `readFrom`, `writeTo`, `replicaOf`, `lagMs`, `readRouting`, `rywMode`, `rywWindowMs` | servidor: 4 × 40 ms ≈ 100 rps; `readRouting` `round-robin`, `rywMode` `off`, `rywWindowMs` 0 |
 | `lb` | `targets`, `strategy`, `healthChecks` | round robin, sem health check |
 | `cache` | `capacity`, `ttlMs`, `downstream` | 200 itens, TTL 30 s, LRU |
 | `queue` | `worker`, `maxBacklog` | entrega at-least-once |
 | `limiter` | `enabled`, `perClientRps`, `burst`, `downstream` | token bucket por cliente |
 
+- **Dependências** (`server`, ADR 0002): `downstreamKinds` limita quais tipos de pedido descem ao `downstream` (ex.: `['heavy']`); os outros terminam no nó. `callTimeoutMs` libera a vaga e falha com `timeout` se o próximo salto não responder a tempo (a dependência não cancela o trabalho). `breaker` liga o circuit breaker por próximo salto: abre quando as falhas na janela `breakerWindowMs` (2 s) passam de `breakerThreshold`% (50) com pelo menos `breakerMinCalls` (20) chamadas, fica `breakerOpenMs` (3 s) recusando na hora com `open`, e no meio aberto deixa passar `breakerProbes` (3) sondas. `fallback` troca a falha do próximo salto por uma resposta `ok` degradada depois de `fallbackMs` (2 ms). Sem nenhum desses parâmetros, a chamada é o `send` de sempre.
+- Métricas: `degradedRate` (fração das respostas ok que foram degradadas, `null` sem `fallback` em nenhum nó); por nó, `breaker` (estado) e `breakerOpens` (aberturas na janela).
+- **Painel por grupo:** `watch` aceita `métrica@grupo` (`errorRate`, `p95` ou `throughput`) para mostrar um grupo de clientes (`group` do nó). Rótulos dos grupos em `GROUP_LABEL` (`src/lib/metrics.ts`).
 - **Sessões** (só com `client.sessions`): cada requisição lógica ganha um usuário `0..sessions-1`, sorteado num RNG separado da seed (não desloca o RNG principal). Sem `sessions`, `rywRate` e `monotonicRate` são `null` e os parâmetros do server abaixo não têm efeito.
 - `followReadMs` > 0: toda escrita **confirmada** agenda uma leitura da mesma chave e da mesma sessão. Ela é uma requisição normal e soma carga: carga real ≈ `rps × (1 + writeRatio × fração confirmada)`. O texto da lição diz isso ou o `rps` compensa.
 - `readRouting` (`server` com `readFrom`): `round-robin` ou `sticky` (réplica `readFrom[sessão % n]`; se estiver fora, a próxima viva em ordem circular; sem sessão, rodízio).

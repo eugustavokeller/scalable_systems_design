@@ -1,4 +1,4 @@
-import type { MetricKey, Snapshot } from './sim/types';
+import type { GroupMetricKey, MetricKey, Snapshot, WatchKey } from './sim/types';
 
 export type Level = 'good' | 'warn' | 'bad' | 'none';
 
@@ -74,6 +74,12 @@ export const METRICS: Record<MetricKey, MetricDef> = {
     fmt: (v) => pct(v == null ? null : v * 100),
     level: (v) => (v == null ? 'none' : v < 0.15 ? 'good' : v < 0.5 ? 'warn' : 'bad'),
   },
+  degradedRate: {
+    label: 'Respostas degradadas',
+    hint: 'Fração das respostas com sucesso que vieram do fallback (resposta pior, mas sem erro).',
+    fmt: (v) => pct(v == null ? null : v * 100),
+    level: (v) => (v == null ? 'none' : v < 0.05 ? 'good' : v < 0.3 ? 'warn' : 'bad'),
+  },
   backlog: {
     label: 'Fila acumulada',
     hint: 'Mensagens esperando um worker.',
@@ -89,7 +95,31 @@ export const METRICS: Record<MetricKey, MetricDef> = {
   dbRps: { label: 'Carga no banco', hint: 'Consultas por segundo que chegam aos bancos.', fmt: (v) => `${num(v)}/s` },
 };
 
-export const metricValue = (s: Snapshot, k: MetricKey) => s[k] as number | null;
+/** Nome de exibição dos grupos de clientes usados nas lições (o id do grupo, se não estiver aqui). */
+const GROUP_LABEL: Record<string, string> = { catalogo: 'catálogo', checkout: 'checkout', normal: 'normais', bot: 'script' };
+
+const isGroupKey = (k: WatchKey): k is GroupMetricKey => k.includes('@');
+
+const splitGroupKey = (k: GroupMetricKey) => {
+  const i = k.indexOf('@');
+  return { metric: k.slice(0, i) as 'errorRate' | 'throughput' | 'p95', group: k.slice(i + 1) };
+};
+
+/** Definição de uma métrica do painel, incluindo as de grupo (`errorRate@catalogo`). */
+export function metricDef(k: WatchKey): MetricDef {
+  if (!isGroupKey(k)) return METRICS[k];
+  const { metric, group } = splitGroupKey(k);
+  const base = METRICS[metric];
+  const g = GROUP_LABEL[group] ?? group;
+  return { ...base, label: `${base.label} · ${g}`, hint: `${base.hint} Só os pedidos de ${g}.` };
+}
+
+export function metricValue(s: Snapshot, k: WatchKey): number | null {
+  if (!isGroupKey(k)) return s[k] as number | null;
+  const { metric, group } = splitGroupKey(k);
+  const g = s.byGroup[group];
+  return g ? g[metric] : null;
+}
 
 export const fmtMs = ms;
 export const fmtNum = num;

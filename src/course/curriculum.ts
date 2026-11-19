@@ -19,6 +19,7 @@ export const ORDER = [
   'filas',
   'rate-limiting',
   'timeouts-e-retries',
+  'circuit-breaker',
 ] as const;
 
 const modules = import.meta.glob<{ lesson: Lesson }>('./lessons/*.ts', { eager: true });

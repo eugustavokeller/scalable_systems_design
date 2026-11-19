@@ -1,6 +1,7 @@
 import { EventHeap } from './heap';
 import { expo, mulberry32, percentile, serviceTime, zipfSampler } from './random';
 import type {
+  BreakerState,
   Hop,
   NodeKind,
   NodeMetrics,
@@ -87,6 +88,69 @@ interface Completion {
   ok: boolean;
   group: string;
   attempts: number;
+  /** Resposta ok degradada (fallback). */
+  degraded?: boolean;
+}
+
+/**
+ * Circuit breaker de um `server` para um próximo salto. Não usa o RNG.
+ * closed: avalia a taxa de falha na janela móvel; open: recusa tudo por `breakerOpenMs`;
+ * half-open: deixa passar `breakerProbes` sondas; todas ok fecha, uma falha reabre.
+ */
+class Breaker {
+  state: BreakerState = 'closed';
+  private calls: { t: number; ok: boolean }[] = [];
+  private openedAt = 0;
+  private probesSent = 0;
+  private probesOk = 0;
+  /** Instantes de abertura (para `breakerOpens` na janela). */
+  opens: number[] = [];
+
+  constructor(private readonly p: () => NodeParams) {}
+
+  /** `false` = recusar; `'probe'` = sonda do meio aberto; `'call'` = chamada normal. */
+  allow(now: number): false | 'probe' | 'call' {
+    const p = this.p();
+    if (this.state === 'open') {
+      if (now - this.openedAt < (p.breakerOpenMs ?? 3000)) return false;
+      this.state = 'half-open';
+      this.probesSent = 0;
+      this.probesOk = 0;
+    }
+    if (this.state === 'half-open') {
+      if (this.probesSent >= (p.breakerProbes ?? 3)) return false;
+      this.probesSent++;
+      return 'probe';
+    }
+    return 'call';
+  }
+
+  record(kind: 'probe' | 'call', ok: boolean, now: number) {
+    const p = this.p();
+    if (kind === 'probe') {
+      if (this.state !== 'half-open') return;
+      if (!ok) return this.open(now);
+      if (++this.probesOk >= (p.breakerProbes ?? 3)) {
+        this.state = 'closed';
+        this.calls = [];
+      }
+      return;
+    }
+    if (this.state !== 'closed') return; // resposta atrasada de antes de abrir
+    const from = now - (p.breakerWindowMs ?? 2000);
+    this.calls.push({ t: now, ok });
+    while (this.calls.length && this.calls[0].t <= from) this.calls.shift();
+    if (this.calls.length < (p.breakerMinCalls ?? 20)) return;
+    const fails = this.calls.reduce((a, c) => a + (c.ok ? 0 : 1), 0);
+    if ((fails / this.calls.length) * 100 > (p.breakerThreshold ?? 50)) this.open(now);
+  }
+
+  private open(now: number) {
+    this.state = 'open';
+    this.openedAt = now;
+    this.calls = [];
+    this.opens.push(now);
+  }
 }
 
 /** Contadores cumulativos por nó; métricas por nó são deltas entre snapshots. */
@@ -203,8 +267,43 @@ class Station extends SimNode {
       if (!this.running.has(job)) return;
       const next = this.route(req);
       if (!next) return finish(true);
-      this.sim.send(this.id, next, req, finish);
+      this.call(next, req, finish);
     });
+  }
+
+  /** Breakers por próximo salto (só com `breaker`). */
+  breakers = new Map<string, Breaker>();
+
+  /**
+   * Chamada ao próximo salto. Sem `callTimeoutMs`, `breaker` e `fallback` é exatamente o
+   * `send` de sempre (nenhum evento a mais no heap).
+   */
+  private call(next: string, req: Req, finish: (ok: boolean, code?: ReplyCode) => void) {
+    const p = this.p;
+    if (p.callTimeoutMs == null && !p.breaker && !p.fallback) return this.sim.send(this.id, next, req, finish);
+    const fail = (code: ReplyCode) => {
+      if (!p.fallback) return finish(false, code);
+      this.sim.after(p.fallbackMs ?? 2, () => finish(true, 'degraded'));
+    };
+    let br: Breaker | undefined;
+    let kind: 'probe' | 'call' = 'call';
+    if (p.breaker) {
+      br = this.breakers.get(next);
+      if (!br) this.breakers.set(next, (br = new Breaker(() => this.p)));
+      const a = br.allow(this.sim.now);
+      if (!a) return fail('open');
+      kind = a;
+    }
+    let done = false;
+    const cb = (ok: boolean, code?: ReplyCode) => {
+      if (done) return;
+      done = true;
+      br?.record(kind, ok, this.sim.now);
+      if (ok) finish(true, code);
+      else fail(code ?? '503');
+    };
+    if (p.callTimeoutMs != null) this.sim.after(p.callTimeoutMs, () => cb(false, 'timeout'));
+    this.sim.send(this.id, next, req, cb);
   }
 
   /** Última versão da chave (0 = nunca escrita). */
@@ -251,6 +350,7 @@ class Station extends SimNode {
     const p = this.p;
     if (req.kind === 'write' && p.writeTo) return p.writeTo;
     if (req.kind !== 'write' && p.readFrom?.length) return this.routeRead(req, p.readFrom);
+    if (p.downstreamKinds && !p.downstreamKinds.includes(req.kind)) return undefined;
     return p.downstream;
   }
 
@@ -569,7 +669,7 @@ class Client extends SimNode {
 
   private attempt(req: Req) {
     let settled = false;
-    const settle = (ok: boolean) => {
+    const settle = (ok: boolean, degraded = false) => {
       if (settled) return;
       settled = true;
       const p = this.p;
@@ -587,13 +687,14 @@ class Client extends SimNode {
         ok,
         group: this.spec.group ?? 'default',
         attempts: req.attempt,
+        ...(degraded && ok ? { degraded: true } : {}),
       });
     };
     this.sim.recordAttempt();
     const target = this.p.target;
     if (!target) return settle(false);
     this.sim.after(this.p.timeoutMs ?? 2000, () => settle(false));
-    this.sim.send(this.id, target, req, (ok) => settle(ok));
+    this.sim.send(this.id, target, req, (ok, code) => settle(ok, code === 'degraded'));
   }
 }
 
@@ -848,6 +949,7 @@ export class Sim {
     let reads = 0;
     let backlog: number | null = null;
     let dbRps = 0;
+    let hasFallback = false;
 
     for (const n of this.nodes.values()) {
       const prev = this.prev.get(n.id) ?? { t: 0, c: { ...EMPTY }, util: 0, rps: 0 };
@@ -890,6 +992,19 @@ export class Sim {
         backlog = (backlog ?? 0) + n.queueLen();
       }
       if (n instanceof Limiter) m.limited = (d('limited') / dt) * 1000;
+      if (n instanceof Station && n.p.breaker) {
+        let state: BreakerState = 'closed';
+        let opens = 0;
+        for (const b of n.breakers.values()) {
+          b.opens = b.opens.filter((t) => t > from);
+          opens += b.opens.length;
+          // o pior estado entre os próximos saltos (normalmente há um só)
+          if (b.state === 'open' || (b.state === 'half-open' && state === 'closed')) state = b.state;
+        }
+        m.breaker = state;
+        m.breakerOpens = opens;
+      }
+      if (n.p.fallback) hasFallback = true;
       // custo do que está ligado: desligar um reserva economiza; ligar custa.
       cost += n.spec.kind === 'client' || n.down ? 0 : (n.p.costPerMonth ?? 0);
       nodes[n.id] = m;
@@ -918,6 +1033,7 @@ export class Sim {
       rywRate: tot.rywDen ? tot.rywNum / tot.rywDen : null,
       monotonicRate: tot.monoDen ? tot.monoNum / tot.monoDen : null,
       primaryReadRate: tot.reads ? tot.primary / tot.reads : null,
+      degradedRate: hasFallback ? (okCount ? all.filter((f) => f.degraded).length / okCount : 0) : null,
       backlog,
       jobLatency: percentile(jobLats, 95),
       dbRps,

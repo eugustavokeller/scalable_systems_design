@@ -1,6 +1,6 @@
 # ADR 0002: Lição "Circuit breaker" (falhas em cascata)
 
-- **Status:** proposto (aguarda as decisões do Gustavo, ver "Perguntas em aberto")
+- **Status:** aceito e implementado (decisões do Gustavo em 2026-11-19, ver "Decisões")
 - **Data:** 2026-11-18
 - **Afeta:** `src/lib/sim` (motor), `src/lib/metrics.ts`, `src/course/lessons/circuit-breaker.ts`, `src/course/glossary/circuit-breaker.ts`, `src/course/curriculum.ts`, `src/components/Lab.tsx`
 
@@ -129,12 +129,28 @@ Topologia 8 "Dependência instável": `catálogo` (client, grupo `catalogo`) e `
 3. Topologia do Laboratório.
 4. README e `PADROES.md` (tabela do simulador).
 
-## Perguntas em aberto (decisões do Gustavo)
+## Perguntas que estavam em aberto
 
 1. **Lugar no curso.** Depois de `timeouts-e-retries` (proposta), ou entre `rate-limiting` e `timeouts-e-retries`? A proposta depende do timeout e do retry já ensinados.
 2. **Fallback nesta lição ou só citado?** A proposta inclui (passos 6 e 7). Sem ele a lição fica com 5 passos e o motor perde o `'degraded'`.
 3. **Bulkhead.** Só callout (proposta) ou passo próprio com `downstreamConcurrency`?
 4. **Topologia 8 do Laboratório nesta entrega?** Proposta: sim, como no ADR 0001.
+
+## Decisões
+
+Tomadas pelo Gustavo em 2026-11-19, aceitando as quatro recomendações:
+
+1. A lição entra depois de `timeouts-e-retries`, no fim do curso.
+2. O fallback tem passo próprio (passos 6 e 7).
+3. Bulkhead fica só citado, sem parâmetro novo no motor.
+4. A topologia 8 "Dependência instável" entra no Laboratório nesta entrega.
+
+## Revisões depois da implementação (2026-11-19)
+
+- **R1. Métricas por grupo no painel.** A cascata só aparece separando catálogo e checkout, e o painel só aceitava métricas globais. `watch` passou a aceitar `métrica@grupo` (`errorRate`, `p95` ou `throughput` de um grupo de `byGroup`), com rótulo "Erros · catálogo". Tipo `WatchKey` em `src/lib/sim/types.ts`, leitura em `metricValue`/`metricDef` de `src/lib/metrics.ts`.
+- **R2. Passo 4 confirmado.** Com checkout a 70/s, retry imediato de 4 tentativas e fila de 400 no frete, 3 s de lentidão deixam o checkout em 100% de erros sem breaker, e ele volta a 0% uns 4 s depois da causa com breaker. Teste em `breaker.test.ts`.
+- **R3. Sondas pesam no p95.** No meio aberto, cada sonda espera o timeout inteiro. Com 15 checkouts/s, 3 sondas por ciclo passam de 5% dos pedidos e seguram o p95 do checkout perto do timeout. Os passos 3 e 7 usam 30 checkouts/s; o texto do passo 3 cita esse efeito.
+- **R4. Desafio do passo 5.** As piscadas sozinhas davam até 14% de erro, acima de qualquer meta limpa. O checkout ganhou retry com backoff, que esconde as piscadas; a meta é < 2% de erro. As respostas erradas "limiar 5%" e "tempo aberto 1 s" chegam a cumprir a meta em algumas jogadas do player e saíram de `wrong`.
 
 ## Não verificado
 

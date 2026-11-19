@@ -24,6 +24,8 @@ export type RetryPolicy = 'none' | 'immediate' | 'backoff';
 export type ReadRouting = 'round-robin' | 'sticky';
 /** Garantia read-your-writes: `primary-window` lê do primário por um tempo; `caught-up` lê de réplica já em dia. */
 export type RywMode = 'off' | 'primary-window' | 'caught-up';
+/** Estado do circuit breaker de um `server` na chamada ao próximo salto. */
+export type BreakerState = 'closed' | 'open' | 'half-open';
 
 /** Todos os parâmetros possíveis. Cada tipo de nó usa um subconjunto. */
 export interface NodeParams {
@@ -82,6 +84,26 @@ export interface NodeParams {
   rywMode?: RywMode;
   /** Só para `rywMode = primary-window`: por quanto tempo após escrever a sessão lê do primário. */
   rywWindowMs?: number;
+  /** Só pedidos destes tipos seguem para `downstream` (ausente = todos). Os outros terminam no nó. */
+  downstreamKinds?: ReqKind[];
+  /** Timeout da chamada ao próximo salto (ausente = espera para sempre). A dependência não cancela o trabalho. */
+  callTimeoutMs?: number;
+  /** Circuit breaker na chamada ao próximo salto. */
+  breaker?: boolean;
+  /** % de falhas na janela que abre o circuito. */
+  breakerThreshold?: number;
+  /** Mínimo de chamadas na janela para avaliar. */
+  breakerMinCalls?: number;
+  /** Janela móvel das chamadas avaliadas (ms). */
+  breakerWindowMs?: number;
+  /** Tempo aberto antes de ir a meio aberto (ms). */
+  breakerOpenMs?: number;
+  /** Sondas no meio aberto: todas ok fecha, uma falha reabre. */
+  breakerProbes?: number;
+  /** Falha do próximo salto (ou circuito aberto) vira resposta degradada `ok` em vez de erro. */
+  fallback?: boolean;
+  /** Custo local da resposta degradada (ms). */
+  fallbackMs?: number;
   costPerMonth?: number;
   /** db réplica: id do primário e atraso de replicação. */
   replicaOf?: string;
@@ -142,7 +164,7 @@ export interface Req {
   own?: number;
 }
 
-export type ReplyCode = 'ok' | 'down' | '503' | '429' | 'timeout' | 'full' | 'lb-down';
+export type ReplyCode = 'ok' | 'down' | '503' | '429' | 'timeout' | 'full' | 'lb-down' | 'open' | 'degraded';
 export type Reply = (ok: boolean, code?: ReplyCode) => void;
 
 /** Um salto visual entre dois nós — consumido pelo renderizador. */
@@ -170,6 +192,10 @@ export interface NodeMetrics {
   monotonic?: number | null;
   backlog?: number;
   limited?: number;
+  /** server com `breaker`: estado atual do circuito. */
+  breaker?: BreakerState;
+  /** server com `breaker`: quantas vezes o circuito abriu na janela. */
+  breakerOpens?: number;
   active?: number;
 }
 
@@ -191,6 +217,8 @@ export interface Snapshot {
   monotonicRate: number | null;
   /** Fração (0..1) das leituras concluídas em banco que foram servidas por um primário. */
   primaryReadRate: number | null;
+  /** Fração (0..1) das respostas ok que foram degradadas (fallback). `null` sem `fallback` em nenhum nó. */
+  degradedRate: number | null;
   backlog: number | null;
   jobLatency: number | null;
   dbRps: number;
@@ -199,3 +227,9 @@ export interface Snapshot {
 }
 
 export type MetricKey = Exclude<keyof Snapshot, 't' | 'byGroup' | 'nodes'>;
+
+/** Métrica de um grupo de clientes (`byGroup`), escrita `métrica@grupo`. Ex.: `errorRate@catalogo`. */
+export type GroupMetricKey = `${'errorRate' | 'throughput' | 'p95'}@${string}`;
+
+/** O que um painel de métricas pode mostrar: métrica global ou de um grupo. */
+export type WatchKey = MetricKey | GroupMetricKey;

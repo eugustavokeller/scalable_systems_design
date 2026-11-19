@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Sim } from '@/lib/sim/engine';
+import { metricValue } from '@/lib/metrics';
 import type { Snapshot } from '@/lib/sim/types';
 import { GLOSSARY } from './glossary';
 import { LESSONS, ORDER } from './curriculum';
@@ -166,7 +167,7 @@ for (const lesson of LESSONS) {
         for (const h of step.highlight ?? []) expect(ids.has(h)).toBe(true);
         const s = play(step, 8000).snapshot();
         for (const k of step.watch) {
-          const v = s[k];
+          const v = metricValue(s, k);
           expect(v === null || Number.isFinite(v), `${k} = ${v}`).toBe(true);
         }
       });

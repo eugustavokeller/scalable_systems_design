@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { COL, cache, db, lb, limiter, pool, queue, server, spread, users, worker } from '@/course/builders';
 import type { Control } from '@/course/types';
-import type { MetricKey, NodeKind, NodeSpec, Scenario } from '@/lib/sim/types';
+import type { NodeKind, NodeSpec, Scenario, WatchKey } from '@/lib/sim/types';
 import { ControlList } from './Controls';
 import { Icon } from './Icon';
 import { MetricStrip } from './Metrics';
@@ -135,6 +135,35 @@ const PRESETS: Preset[] = [
       ],
     },
   },
+  {
+    id: 'dependencia',
+    name: 'Dependência instável',
+    blurb: 'Só o checkout chama o frete. Derrube o frete e veja o catálogo cair junto, até ligar timeout, breaker e fallback.',
+    scenario: {
+      nodes: [
+        users('cat', { target: 'app', rps: 50 }, { label: 'Catálogo', group: 'catalogo', y: 200 }),
+        users('chk', { target: 'app', rps: 20, heavyRatio: 1 }, { label: 'Checkout', group: 'checkout', y: 360 }),
+        server(
+          'app',
+          {
+            concurrency: 16,
+            serviceMs: 20,
+            heavyFactor: 1,
+            queueLimit: 64,
+            downstream: 'frete',
+            downstreamKinds: ['heavy'],
+            callTimeoutMs: 5000,
+            breaker: false,
+            breakerThreshold: 50,
+            breakerOpenMs: 3000,
+            fallback: false,
+          },
+          { label: 'Loja' },
+        ),
+        server('frete', { concurrency: 8, serviceMs: 60, heavyFactor: 1, queueLimit: 200 }, { label: 'Serviço de frete', x: COL.data }),
+      ],
+    },
+  },
 ];
 
 const READ_ROUTING = [
@@ -195,6 +224,15 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
             { type: 'slider', node: id, param: 'rywWindowMs', label: 'Janela no primário', min: 0, max: 3000, step: 100, unit: 'ms' },
           ] as Control[])
         : []),
+      ...(n.params.callTimeoutMs != null || n.params.breaker != null
+        ? ([
+            { type: 'slider', node: id, param: 'callTimeoutMs', label: 'Timeout da chamada', min: 100, max: 5000, step: 100, unit: 'ms' },
+            { type: 'toggle', node: id, param: 'breaker', label: 'Circuit breaker' },
+            { type: 'slider', node: id, param: 'breakerThreshold', label: 'Limiar do breaker', min: 1, max: 90, step: 1, unit: '%' },
+            { type: 'slider', node: id, param: 'breakerOpenMs', label: 'Tempo aberto', min: 500, max: 10_000, step: 500, unit: 'ms' },
+            { type: 'toggle', node: id, param: 'fallback', label: 'Fallback' },
+          ] as Control[])
+        : []),
       down,
     ],
     worker: [
@@ -229,10 +267,12 @@ function hasSessions(s: Scenario) {
   return s.nodes.some((n) => n.kind === 'client' && !!n.params.sessions);
 }
 
-function metricsFor(s: Scenario): MetricKey[] {
+function metricsFor(s: Scenario): WatchKey[] {
+  if (s.nodes.some((n) => n.params.downstreamKinds))
+    return ['errorRate@catalogo', 'errorRate@checkout', 'p95@checkout', 'degradedRate', 'p95', 'throughput'];
   if (hasSessions(s)) return ['p95', 'errorRate', 'rywRate', 'monotonicRate', 'primaryReadRate', 'staleRate', 'throughput'];
   const kinds = new Set(s.nodes.map((n) => n.kind));
-  const keys: MetricKey[] = ['p95', 'errorRate', 'throughput'];
+  const keys: WatchKey[] = ['p95', 'errorRate', 'throughput'];
   if (kinds.has('cache')) keys.push('hitRate', 'dbRps');
   if (s.nodes.some((n) => n.params.replicaOf)) keys.push('staleRate');
   if (kinds.has('queue')) keys.push('backlog', 'jobLatency');
@@ -333,6 +373,8 @@ export default function Lab() {
   );
 }
 
+const BREAKER_LABEL = { closed: 'fechado', open: 'aberto', 'half-open': 'meio aberto' } as const;
+
 function InspectorStats({ id, snap }: { id: string; snap: ReturnType<typeof useSimulation>['snap'] }) {
   const m = snap?.nodes[id];
   if (!m) return null;
@@ -346,6 +388,8 @@ function InspectorStats({ id, snap }: { id: string; snap: ReturnType<typeof useS
   if (m.limited != null) rows.push(['Limitados/s', Math.round(m.limited).toString()]);
   if (m.ryw != null) rows.push(['Escrita própria sumida', `${Math.round(m.ryw * 100)}%`]);
   if (m.monotonic != null) rows.push(['Voltas no tempo', `${Math.round(m.monotonic * 100)}%`]);
+  if (m.breaker) rows.push(['Circuito', BREAKER_LABEL[m.breaker]]);
+  if (m.breakerOpens != null) rows.push(['Aberturas (janela)', String(m.breakerOpens)]);
   return (
     <dl className="stats">
       {rows.map(([k, v]) => (

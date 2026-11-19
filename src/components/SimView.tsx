@@ -115,7 +115,9 @@ function subtitle(n: NodeSpec, snap: Snapshot | null, sim: Sim | null): string {
     case 'db':
       return `${fmtNum(m.rps)}/s${m.stale ? ` · ${Math.round(m.stale * 100)}% velho` : ''}${m.queue ? ` · fila ${m.queue}` : ''}`;
     default:
-      return `${Math.round(m.util * 100)}% ocupado${m.queue ? ` · fila ${m.queue}` : ''}`;
+      return `${Math.round(m.util * 100)}% ocupado${m.queue ? ` · fila ${m.queue}` : ''}${
+        m.breaker && m.breaker !== 'closed' ? ` · circuito ${m.breaker === 'open' ? 'aberto' : 'meio aberto'}` : ''
+      }`;
   }
 }
 

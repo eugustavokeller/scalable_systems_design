@@ -1,5 +1,5 @@
 import type { Sim } from '@/lib/sim/engine';
-import type { MetricKey, NodeParams, Scenario, Snapshot } from '@/lib/sim/types';
+import type { NodeParams, Scenario, Snapshot, WatchKey } from '@/lib/sim/types';
 
 /**
  * Modelo de conteúdo de uma lição.
@@ -84,8 +84,8 @@ export interface Step {
   body: string[];
   callout?: Callout;
   scenario: Scenario;
-  /** Métricas em destaque neste passo (ordem importa). */
-  watch: MetricKey[];
+  /** Métricas em destaque neste passo (ordem importa); `métrica@grupo` mostra só um grupo de clientes (ex.: `errorRate@catalogo`). */
+  watch: WatchKey[];
   controls?: Control[];
   challenge?: Challenge;
   script?: ScriptEvent[];

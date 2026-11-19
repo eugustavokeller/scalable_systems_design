@@ -1,5 +1,5 @@
-import { METRICS, metricValue, type Level } from '@/lib/metrics';
-import type { MetricKey, Snapshot } from '@/lib/sim/types';
+import { metricDef, metricValue, type Level } from '@/lib/metrics';
+import type { Snapshot, WatchKey } from '@/lib/sim/types';
 
 function Sparkline({ values, tone }: { values: (number | null)[]; tone: Level }) {
   const pts = values.map((v, i) => [i, v] as const).filter((p): p is readonly [number, number] => p[1] != null);
@@ -19,8 +19,8 @@ function Sparkline({ values, tone }: { values: (number | null)[]; tone: Level })
   );
 }
 
-export function MetricCard({ k, snap, history }: { k: MetricKey; snap: Snapshot | null; history: Snapshot[] }) {
-  const def = METRICS[k];
+export function MetricCard({ k, snap, history }: { k: WatchKey; snap: Snapshot | null; history: Snapshot[] }) {
+  const def = metricDef(k);
   const v = snap ? metricValue(snap, k) : null;
   const level: Level = def.level?.(v) ?? 'none';
   return (
@@ -37,7 +37,7 @@ export function MetricCard({ k, snap, history }: { k: MetricKey; snap: Snapshot 
   );
 }
 
-export function MetricStrip({ keys, snap, history }: { keys: MetricKey[]; snap: Snapshot | null; history: Snapshot[] }) {
+export function MetricStrip({ keys, snap, history }: { keys: WatchKey[]; snap: Snapshot | null; history: Snapshot[] }) {
   return (
     <div className="metrics" role="group" aria-label="Métricas ao vivo">
       {keys.map((k) => (
