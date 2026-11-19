@@ -1,5 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 
+// o site de verdade tem a API em /api; no preview estático ela não existe e o 404 sujaria o console
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/me', (r) => r.fulfill({ json: { email: null, access: false, payments: false } }));
+});
+
 /** Junta os erros de console e de página para cada teste. */
 function trackErrors(page: Page) {
   const errors: string[] = [];

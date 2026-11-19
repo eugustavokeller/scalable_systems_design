@@ -7,7 +7,7 @@ import { CHAPTERS, LESSONS, lessonsOf } from '../course/curriculum';
 const titles = Object.fromEntries(LESSONS.map((l) => [l.slug, l.title]));
 const totalMin = LESSONS.reduce((s, l) => s + l.minutes, 0);
 const totalSteps = LESSONS.reduce((s, l) => s + l.steps.length, 0);
-const challenges = LESSONS.reduce((s, l) => s + l.steps.filter((x) => x.challenge).length, 0);
+const challenges = LESSONS.reduce((s, l) => s + l.steps.filter((x) => x.challenge || x.lockedChallenge).length, 0);
 const first = LESSONS[0];
 ---
 

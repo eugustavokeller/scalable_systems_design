@@ -1,3 +1,5 @@
+// lições completas ou, no site com acesso pago, as versões com prévia (alias em astro.config.mjs)
+import { modules } from '@lesson-modules';
 import type { Chapter, Lesson } from './types';
 
 export const CHAPTERS: Chapter[] = [
@@ -43,7 +45,6 @@ export const ORDER = [
   'assistente',
 ] as const;
 
-const modules = import.meta.glob<{ lesson: Lesson }>('./lessons/*.ts', { eager: true });
 
 const bySlug = new Map<string, Lesson>();
 for (const m of Object.values(modules)) bySlug.set(m.lesson.slug, m.lesson);

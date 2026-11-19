@@ -95,6 +95,13 @@ export interface Step {
   warmupMs?: number;
   /** Nós a destacar no diagrama. */
   highlight?: string[];
+  /**
+   * Passo pago fora do bundle público (gerado por scripts/split-lessons.mjs): só tipo e título.
+   * O conteúdo vem de /conteudo/<slug>.js para quem tem acesso.
+   */
+  locked?: boolean;
+  /** Passo pago que tem desafio (para contagens sem o desafio em si). */
+  lockedChallenge?: boolean;
   /** Nós cujo uso de CPU, RAM, rede e disco aparece na narrativa (ADR 0009). */
   resources?: string[];
 }

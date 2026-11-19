@@ -1,5 +1,6 @@
 import { defineConfig } from 'astro/config';
 import react from '@astrojs/react';
+import { fileURLToPath } from 'node:url';
 
 /**
  * Endereço público do site. Usado no link canônico, nas tags Open Graph, no sitemap e no robots.txt.
@@ -12,5 +13,15 @@ export default defineConfig({
   integrations: [react()],
   trailingSlash: 'ignore',
   // em desenvolvimento, `npm run api` sobe a API em :8787 e o Astro repassa /api para ela
-  vite: { server: { proxy: { '/api': 'http://localhost:8787' } } },
+  vite: {
+    server: { proxy: { '/api': 'http://localhost:8787' } },
+    // acesso pago: o site público só leva a prévia das lições pagas (scripts/split-lessons.mjs)
+    resolve: {
+      alias: {
+        '@lesson-modules': fileURLToPath(
+          new URL(process.env.PUBLIC_PAYWALL === '1' ? './src/course/lesson-modules.public.ts' : './src/course/lesson-modules.full.ts', import.meta.url),
+        ),
+      },
+    },
+  },
 });

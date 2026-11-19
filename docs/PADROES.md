@@ -30,6 +30,13 @@ Regra de dependência: `lib/sim` não importa nada do projeto, `course` importa 
 - `npm run test:e2e` (Playwright, sobre o site construído): toda lição abre, simula e não tem erro no console; um desafio e uma missão se resolvem pela solução mostrada; montar e compartilhar topologia por link; glossário. Se o Chromium baixado pelo Playwright não bater com a versão instalada, aponte `PW_CHROMIUM_PATH` para um Chromium existente.
 - **Simulação na thread principal, de propósito.** Medido em 2026-11-19: a topologia mais pesada (12 servidores a 1.000 pedidos/s) custa ~0,2 ms de simulação por quadro (pior caso ~4 ms). Mover o motor para um Web Worker exigiria serializar snapshots e controles a cada quadro para ganhar menos de 1 ms; não compensa. Se uma topologia futura passar de ~8 ms por quadro, a fronteira natural é `useSimulation`.
 
+## Acesso pago e conteúdo protegido
+
+- Com `PUBLIC_PAYWALL=1`, `npm run build` roda `scripts/split-lessons.mjs` antes do `astro build`: ele gera `src/course/generated/<slug>.ts` (fora do git). Lições grátis reexportam a lição inteira; nas pagas, os passos depois de `PREVIEW_STEPS` viram stubs (`locked: true`, só tipo e título) e o quiz sai. O alias `@lesson-modules` (em `astro.config.mjs`) faz o site usar essas versões; dev e testes usam as completas.
+- Depois do build, `--bundle` empacota cada lição paga completa em `dist/conteudo/<slug>.js`. O servidor só entrega esses arquivos com sessão que tem acesso (Caddy `forward_auth` → `GET /api/acesso`), e o player os carrega com `import()` quando o aluno tem acesso.
+- Regras novas de lição: todo passo é um objeto literal dentro de `steps` em `export const lesson = { ... }` (o script lê o AST). Texto pago fica dentro do passo; constantes fora dele vão para o bundle público.
+- `src/course/split.test.ts` confere que nenhuma prévia leva parágrafo, meta de desafio ou explicação do quiz dos passos pagos; `e2e/paywall.spec.ts` (com `PUBLIC_PAYWALL=1`) confere o bundle servido e o carregamento para quem tem acesso.
+
 ## Escrevendo uma lição
 
 1. Crie `src/course/lessons/<slug>.ts` exportando `lesson: Lesson`.

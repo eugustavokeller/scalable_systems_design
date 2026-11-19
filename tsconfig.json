@@ -6,6 +6,6 @@
     "jsx": "react-jsx",
     "jsxImportSource": "react",
     "baseUrl": ".",
-    "paths": { "@/*": ["src/*"] }
+    "paths": { "@/*": ["src/*"], "@lesson-modules": ["src/course/lesson-modules.full.ts"] }
   }
 }

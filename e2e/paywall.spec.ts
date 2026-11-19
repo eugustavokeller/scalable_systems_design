@@ -1,0 +1,45 @@
+import { expect, test } from '@playwright/test';
+
+/**
+ * Acesso pago: só faz sentido no site construído com PUBLIC_PAYWALL=1
+ * (`PUBLIC_PAYWALL=1 npm run build`, depois `npm run test:e2e`). A API é simulada aqui.
+ */
+const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+test.skip(env.PUBLIC_PAYWALL !== '1', 'só no build com acesso pago');
+
+const me = (access: boolean) => ({ email: access ? 'aluno@example.com' : null, access, payments: true });
+
+test('sem acesso: o passo pago mostra o pedido de compra e o conteúdo não é baixado', async ({ page }) => {
+  const paid: string[] = [];
+  page.on('request', (r) => r.url().includes('/conteudo/') && paid.push(r.url()));
+  await page.route('**/api/me', (r) => r.fulfill({ json: me(false) }));
+  await page.goto('/licoes/cache#passo-3');
+  await expect(page.getByText('Liberar o curso completo')).toBeVisible();
+  expect(paid).toEqual([]);
+});
+
+test('com acesso: o passo pago é carregado sob demanda e roda', async ({ page }) => {
+  await page.route('**/api/me', (r) => r.fulfill({ json: me(true) }));
+  await page.goto('/licoes/cache#passo-4');
+  await expect(page.getByRole('heading', { name: 'Alivie o banco' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Mostrar uma solução')).toBeVisible();
+  await expect(page.getByText('Liberar o curso completo')).toHaveCount(0);
+});
+
+test('o bundle público não leva o texto dos passos pagos', async ({ page }) => {
+  await page.route('**/api/me', (r) => r.fulfill({ json: me(false) }));
+  await page.goto('/licoes/cache');
+  await page.waitForLoadState('networkidle');
+  // todo JavaScript baixado pela página (inclui os pedaços importados pelos módulos)
+  const scripts = await page.evaluate(() =>
+    performance
+      .getEntriesByType('resource')
+      .map((e) => e.name)
+      .filter((n) => n.endsWith('.js') && !n.includes('/conteudo/')),
+  );
+  expect(scripts.length).toBeGreaterThan(1);
+  for (const src of scripts) {
+    const body = await (await page.request.get(src)).text();
+    expect(body, src).not.toContain('O cache estava absorvendo');
+  }
+});

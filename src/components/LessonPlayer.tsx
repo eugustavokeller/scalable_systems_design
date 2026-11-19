@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CHAPTERS, LESSONS, getLesson, neighbors } from '@/course/curriculum';
-import { playerHoldMs, type Challenge, type StepKind } from '@/course/types';
+import { playerHoldMs, type Challenge, type Lesson, type StepKind } from '@/course/types';
 import { progress, useProgress } from '@/lib/progress';
 import { useAccount } from '@/lib/account';
 import { PAYWALL, PREVIEW_STEPS, stepLocked } from '@/lib/paywall';
@@ -60,8 +60,31 @@ function useChallenge(ch: Challenge | undefined, snap: Snapshot | null, resetKey
   return { pass, solved, held };
 }
 
+/**
+ * Acesso pago: no site público, os passos pagos chegam como stubs (só título). Para quem tem acesso,
+ * a lição completa é carregada de /conteudo/<slug>.js, que o servidor só entrega com sessão válida.
+ */
+function useFullLesson(base: Lesson, access: boolean): { lesson: Lesson | null; failed: boolean } {
+  const needsFull = base.steps.some((s) => s.locked);
+  const [state, setState] = useState<{ lesson: Lesson | null; failed: boolean }>({ lesson: null, failed: false });
+  useEffect(() => {
+    if (!needsFull || !access || state.lesson) return;
+    let alive = true;
+    import(/* @vite-ignore */ `/conteudo/${base.slug}.js`)
+      .then((m: { lesson?: Lesson }) => alive && m.lesson && setState({ lesson: m.lesson, failed: false }))
+      .catch(() => alive && setState({ lesson: null, failed: true }));
+    return () => {
+      alive = false;
+    };
+  }, [needsFull, access, base.slug, state.lesson]);
+  return state;
+}
+
 export default function LessonPlayer({ slug }: { slug: string }) {
-  const lesson = getLesson(slug)!;
+  const base = getLesson(slug)!;
+  const account = useAccount();
+  const full = useFullLesson(base, account.access);
+  const lesson = full.lesson ?? base;
   const chapter = CHAPTERS.find((c) => c.id === lesson.chapter)!;
   const { next } = neighbors(slug);
   const total = lesson.steps.length;
@@ -72,8 +95,11 @@ export default function LessonPlayer({ slug }: { slug: string }) {
   const [finished, setFinished] = useState<number | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const prog = useProgress();
-  const account = useAccount();
-  const isLocked = (i: number) => stepLocked({ paywall: PAYWALL, access: account.access, chapter: lesson.chapter, index: i });
+  // bloqueado pela regra (sem acesso) ou porque o conteúdo pago ainda não chegou (stub)
+  const isLocked = (i: number) =>
+    stepLocked({ paywall: PAYWALL, access: account.access, chapter: lesson.chapter, index: i }) ||
+    (i >= total ? base.steps.some((s) => s.locked) && !full.lesson : !!lesson.steps[i]?.locked);
+  const loadingFull = account.access && base.steps.some((st) => st.locked) && !full.lesson && !full.failed;
   const locked = isLocked(index);
 
   const onQuiz = index >= total;
@@ -193,7 +219,7 @@ export default function LessonPlayer({ slug }: { slug: string }) {
       </nav>
 
       {locked ? (
-        <Paywall remaining={total - PREVIEW_STEPS} email={account.email} loading={account.status === 'loading'} />
+        <Paywall remaining={total - PREVIEW_STEPS} email={account.email} loading={account.status === 'loading' || loadingFull} />
       ) : onQuiz ? (
         <section className="card quizcard">
           <p className="eyebrow">Revisão · {lesson.quiz.length} perguntas</p>
