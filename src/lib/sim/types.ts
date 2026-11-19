@@ -158,6 +158,12 @@ export interface NodeParams {
   fanoutCount?: number;
   /** Pedido de reserva: sem resposta de uma chamada do fan-out em `hedgeMs`, manda uma segunda cópia e usa a primeira. */
   hedgeMs?: number;
+  /** db: linhas na tabela consultada. Com ele, o custo da consulta cresce com o tamanho (roteiro 3, item 1). */
+  rows?: number;
+  /** db com `rows`: há índice na coluna consultada (O(log n)); sem índice, varredura (O(n)). */
+  indexed?: boolean;
+  /** server: chamadas sequenciais ao próximo salto por pedido (o padrão N+1). Padrão 1. */
+  callsPerRequest?: number;
   /** Pool de conexões ao próximo salto: conexões abertas e reaproveitadas. 0/ausente = sem pool. */
   poolSize?: number;
   /** Quanto um pedido espera por uma conexão livre antes de falhar (ms). Padrão 1000. */

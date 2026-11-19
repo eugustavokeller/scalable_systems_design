@@ -29,6 +29,7 @@ const FORMULAS = [
   { name: 'Cauda em fan-out', expr: 'P(pelo menos um lento) = 1 − (1 − p)ᴺ', what: '1% de lentos em cada um de 10 serviços: ~10% das páginas lentas.', slug: 'cauda-em-escala' },
   { name: 'Workers necessários', expr: 'workers ≈ jobs/s × tempo por job', what: '8 jobs/s × 0,7 s ≈ 6 workers, mais folga.', slug: 'filas' },
   { name: 'Servidores para o autoscaling', expr: 'servidores = carga ÷ (capacidade × uso alvo)', what: '500/s ÷ (100/s × 0,6) ≈ 9 servidores.', slug: 'autoscaling' },
+  { name: 'Índice contra varredura', expr: 'O(log n) contra O(n)', what: 'Com 1 milhão de linhas: ~20 níveis de árvore contra 1 milhão de linhas lidas.', slug: 'complexidade' },
   { name: 'Quórum', expr: 'R + W > N', what: 'Leitura e escrita sempre se cruzam: nenhuma leitura volta mais velha que a última escrita confirmada.', slug: 'quorum' },
   { name: 'Hash consistente', expr: 'chaves movidas ≈ 1 ÷ N', what: 'Com hash % N, mudar N move quase todas as chaves.', slug: 'sharding' },
   { name: 'Itens no cache', expr: 'itens ≈ memória livre ÷ tamanho do item', what: '3,5 GB livres ÷ 20 MB ≈ 175 itens.', slug: 'cache' },

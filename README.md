@@ -16,7 +16,7 @@ npm run build     # astro check + build estático em dist/
 
 ## O que tem
 
-- **22 lições** em 6 capítulos (latência, cauda em escala, gargalo, escala, autoscaling, balanceamento, cache, CDN, replicação, consistência, sharding, quórum, pool de conexões, filas, idempotência, SLOs, rate limiting, timeouts e retries, circuit breaker, bulkhead, publicar e assinar, e o projeto de um encurtador de URL), com 130 passos simulados, 28 desafios e um quiz por lição.
+- **23 lições** em 6 capítulos (latência, cauda em escala, gargalo, como o custo cresce, escala, autoscaling, balanceamento, cache, CDN, replicação, consistência, sharding, quórum, pool de conexões, filas, idempotência, SLOs, rate limiting, timeouts e retries, circuit breaker, bulkhead, publicar e assinar, e o projeto de um encurtador de URL), com 134 passos simulados, 29 desafios e um quiz por lição.
 - **Laboratório**: 14 topologias prontas, 4 missões e um modo de montar a sua (adicionar, ligar e remover componentes), inspetor com máquina e uso de CPU, RAM, rede e disco, e injeção de falhas.
 - Busca `⌘K` ou `/` por lições, passos e termos do glossário.
 - Progresso local, deep link por passo (`/licoes/cache#passo-3`), temas claro e escuro, mobile e teclado (`←` `→` `espaço` `R` `F`).

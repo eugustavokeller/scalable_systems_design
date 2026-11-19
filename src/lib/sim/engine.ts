@@ -40,6 +40,10 @@ export const DEFAULTS: Record<NodeKind, NodeParams> = {
 };
 
 const INTERNAL_HOP_MS = 1;
+/** Varredura: ~2 µs por linha lida (1 milhão de linhas ≈ 2 s). */
+const SCAN_US_PER_ROW = 2;
+/** Índice (árvore B): ~0,1 ms por nível; log2(1 milhão) ≈ 20 níveis ≈ 2 ms. */
+const INDEX_MS_PER_LEVEL = 0.1;
 
 // ---- limites do rastreamento de sessão e do histórico de versões ------------------
 /** Histórico por chave no primário: sobra além do maior `lagMs` das réplicas (ms). */
@@ -345,7 +349,17 @@ class Station extends SimNode {
     this.running.add(job);
     const p = this.p;
     const factor = req.kind === 'heavy' ? (p.heavyFactor ?? 1) : req.kind === 'write' ? (p.writeFactor ?? 1) : 1;
-    let dur = serviceTime(this.sim.rng, (p.serviceMs ?? 10) * factor);
+    // custo da consulta pelo tamanho da tabela: varredura O(n) ou índice O(log n); escritas com índice também o atualizam
+    const rows = p.rows;
+    const dataMs =
+      rows != null && this.spec.kind === 'db'
+        ? p.indexed
+          ? INDEX_MS_PER_LEVEL * Math.log2(Math.max(2, rows)) * (req.kind === 'write' ? 2 : 1)
+          : req.kind === 'write'
+            ? 0
+            : (SCAN_US_PER_ROW * rows) / 1000
+        : 0;
+    let dur = serviceTime(this.sim.rng, (p.serviceMs ?? 10) * factor + dataMs);
     // recursos (ADR 0009): CPU gasta; contenção de CPU, swap e disco só com o recurso declarado
     const share = p.cpuShare ?? 1;
     this.c.cpuMs += dur * share;
@@ -379,7 +393,15 @@ class Station extends SimNode {
       if (p.shards?.length) return this.shardCall(req, finish);
       const next = this.route(req);
       if (!next) return finish(true);
-      this.call(next, req, finish);
+      // N+1: várias chamadas em sequência ao próximo salto, uma depois da outra
+      const n = Math.max(1, Math.round(p.callsPerRequest ?? 1));
+      if (n === 1) return this.call(next, req, finish);
+      let left = n;
+      const one = (ok: boolean, code?: ReplyCode) => {
+        if (!ok || --left === 0) return finish(ok, code);
+        this.call(next, req, one);
+      };
+      this.call(next, req, one);
     });
   }
 

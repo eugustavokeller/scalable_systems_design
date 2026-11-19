@@ -14,6 +14,7 @@ export const ORDER = [
   'latencia-e-vazao',
   'cauda-em-escala',
   'gargalo',
+  'complexidade',
   'escala-vertical-horizontal',
   'balanceamento-de-carga',
   'autoscaling',
