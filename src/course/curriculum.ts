@@ -15,6 +15,7 @@ export const ORDER = [
   'balanceamento-de-carga',
   'cache',
   'replicacao',
+  'consistencia',
   'filas',
   'rate-limiting',
   'timeouts-e-retries',

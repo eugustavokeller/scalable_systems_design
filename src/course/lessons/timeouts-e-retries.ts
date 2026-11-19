@@ -19,6 +19,13 @@ const hiccup: ScriptEvent[] = [
   { at: 5000, label: 'Causa resolvida', run: (sim) => sim.setParam('a', 'serviceMs', 40) },
 ];
 
+/**
+ * Instante absoluto de simulação em que `hiccup` resolve a causa: aquecimento padrão do player + 5 s do script.
+ * O 3000 é o `warmupMs = 3000` de `src/components/useSimulation.ts` (o player não o exporta); se ele mudar,
+ * este valor e o `?? 3000` de `playerSolves` em `lessons.test.ts` mudam junto (os testes de desafio quebram se divergirem).
+ */
+const HICCUP_END_MS = 3000 + 5000;
+
 const stormClient = (retry: 'none' | 'immediate' | 'backoff') =>
   users('users', { target: 'a', rps: 75, retry, maxAttempts: 4, timeoutMs: 500 });
 
@@ -171,6 +178,8 @@ export const lesson: Lesson = {
       challenge: {
         goal: 'Depois do soluço, a taxa de erros tem que voltar para menos de 2% e as tentativas por requisição para menos de 1,2×.',
         conditions: [
+          // Antes do soluço o sistema saudável já cumpre as metas; só vale a recuperação depois dele.
+          { label: 'depois da causa resolvida', test: (s) => s.t >= HICCUP_END_MS },
           { label: 'erros < 2%', test: (s) => s.errorRate < 2 },
           { label: 'tentativas < 1,2×', test: (s) => s.amplification < 1.2 },
           { label: 'vazão útil > 60/s', test: (s) => s.throughput > 60 },

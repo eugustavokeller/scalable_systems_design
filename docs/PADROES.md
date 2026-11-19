@@ -55,6 +55,7 @@ Regra de dependência: `lib/sim` não importa nada do projeto, `course` importa 
 - 4 passos ou mais e 3 perguntas de quiz ou mais, cada uma com exatamente uma resposta certa e um `why`.
 - Todo controle e todo `highlight` aponta para um nó que existe.
 - Todo desafio **não começa resolvido** e **é resolvido pela `solution`**, mantendo as condições por `holdMs`.
+- O player limita o hold a `PLAYER_HOLD_MS` (2,5 s, `src/course/types.ts`; `playerHoldMs(ch)` dá o valor de um desafio). O teste julga também por essa regra, rodando o `script` do passo e entregando snapshots como o player: o estado inicial e cada resposta em `wrong` (respostas plausíveis, incluindo `[]`) **não podem** resolver o desafio, e a `solution` tem que resolver. Se o sistema saudável antes de uma falha do `script` já cumpre as metas, acrescente uma condição que só vale depois dela (ex.: `s.t >= instante`).
 - Todo `[[termo]]` existe no glossário, e nenhum termo é definido em dois arquivos.
 
 ### Regras editoriais
@@ -69,13 +70,21 @@ Regra de dependência: `lib/sim` não importa nada do projeto, `course` importa 
 
 | Nó | Parâmetros principais | Padrões |
 |---|---|---|
-| `client` | `rps`, `writeRatio`, `heavyRatio`, `keys`, `zipf`, `timeoutMs`, `retry`, `maxAttempts`, `netMs` | 60 rps, timeout 2 s, sem retry |
-| `server` / `db` / `worker` | `concurrency`, `serviceMs`, `queueLimit`, `downstream`, `readFrom`, `writeTo`, `replicaOf`, `lagMs` | servidor: 4 × 40 ms ≈ 100 rps |
+| `client` | `rps`, `writeRatio`, `heavyRatio`, `keys`, `zipf`, `timeoutMs`, `retry`, `maxAttempts`, `netMs`, `sessions`, `followReadMs` | 60 rps, timeout 2 s, sem retry; sem `sessions` e com `followReadMs` 0 |
+| `server` / `db` / `worker` | `concurrency`, `serviceMs`, `queueLimit`, `downstream`, `readFrom`, `writeTo`, `replicaOf`, `lagMs`, `readRouting`, `rywMode`, `rywWindowMs` | servidor: 4 × 40 ms ≈ 100 rps; `readRouting` `round-robin`, `rywMode` `off`, `rywWindowMs` 0 |
 | `lb` | `targets`, `strategy`, `healthChecks` | round robin, sem health check |
 | `cache` | `capacity`, `ttlMs`, `downstream` | 200 itens, TTL 30 s, LRU |
 | `queue` | `worker`, `maxBacklog` | entrega at-least-once |
 | `limiter` | `enabled`, `perClientRps`, `burst`, `downstream` | token bucket por cliente |
 
+- **Sessões** (só com `client.sessions`): cada requisição lógica ganha um usuário `0..sessions-1`, sorteado num RNG separado da seed (não desloca o RNG principal). Sem `sessions`, `rywRate` e `monotonicRate` são `null` e os parâmetros do server abaixo não têm efeito.
+- `followReadMs` > 0: toda escrita **confirmada** agenda uma leitura da mesma chave e da mesma sessão. Ela é uma requisição normal e soma carga: carga real ≈ `rps × (1 + writeRatio × fração confirmada)`. O texto da lição diz isso ou o `rps` compensa.
+- `readRouting` (`server` com `readFrom`): `round-robin` ou `sticky` (réplica `readFrom[sessão % n]`; se estiver fora, a próxima viva em ordem circular; sem sessão, rodízio).
+- `rywMode` (`server` com `readFrom`): `off`; `primary-window` (lê do `writeTo` por `rywWindowMs` depois da última escrita commitada da sessão, **mesmo com o primário fora**, e então falha com `down`); `caught-up` (primeira réplica viva, na ordem do roteamento, com posição `now − lagMs` ≥ a última escrita da sessão; sem nenhuma, o primário). `caught-up` sozinho não dá leituras monotônicas.
+- A réplica enxerga as escritas com `now − ts ≥ lagMs`. O primário guarda um histórico curto de versões por chave (poda por idade > maior `lagMs` + 1 s e teto de 64 entradas); aumentar `lagMs` ao vivo faz a réplica "voltar no tempo".
+- Métricas (frações 0..1 na janela móvel `windowMs`, `null` sem denominador): `rywRate` = leituras de chave que a sessão já escrevera (no instante em que emitiu a leitura) e que serviram versão mais velha; `monotonicRate` = releituras da mesma chave pela sessão que serviram versão mais velha que a já vista; `primaryReadRate` = leituras concluídas em db sem `replicaOf` ÷ leituras em qualquer db (vale sem sessão). Réplicas expõem `ryw` e `monotonic` por nó.
+- Limites do estado de sessão: 20 000 sessões (as menos usadas caem), 120 s sem uso, 256 chaves por sessão em `ownWrites` e em `seen`. `sessions` não é controle ao vivo.
+- Fora do motor: quórum, replicação síncrona, escrita nas réplicas, token causal completo, cache como fonte de leitura velha.
 - O tempo de serviço é metade fixo e metade exponencial, o que dá uma cauda realista.
 - O RNG é determinístico (`seed`), então o mesmo passo reproduz o mesmo resultado.
 - As arestas do diagrama são **derivadas** dos parâmetros (`target`, `targets`, `downstream`…) e não precisam ser declaradas.

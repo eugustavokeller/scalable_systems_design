@@ -3,7 +3,7 @@ import { Sim } from '@/lib/sim/engine';
 import type { Snapshot } from '@/lib/sim/types';
 import { GLOSSARY } from './glossary';
 import { LESSONS, ORDER } from './curriculum';
-import type { Challenge, Step } from './types';
+import { playerHoldMs, type Answer, type Challenge, type Step } from './types';
 
 /** Roda um passo do jeito que o player roda: aquecimento + script + tempo extra. */
 function play(step: Step, extraMs: number, solution?: Challenge['solution']) {
@@ -33,6 +33,95 @@ function holds(sim: Sim, ch: Challenge) {
   }
   return snaps.every((s) => ch.conditions.every((c) => c.test(s)));
 }
+
+
+/** Tempo máximo (simulado) para a solução resolver, e para o estado inicial e as respostas erradas não resolverem (falsos positivos tardios já apareceram aos ~98 s). */
+const SOLVE_MAX_MS = 60_000;
+const NEVER_MAX_MS = 120_000;
+
+/** Uma jogada do aluno: cadência dos snapshots, quando a resposta entra e se ele aperta "Pular 10 s" logo no início. */
+interface PlayerRun {
+  /** Tempo simulado entre snapshots: 250 ms reais × velocidade (0,4× = 100 ms; 1,5× = 375 ms). */
+  stepMs: number;
+  /** Quando a resposta entra, em ms simulados depois do aquecimento. */
+  offsetMs: number;
+  /** Se > 0, o aluno aperta "Pular 10 s" (`fastForward`) logo depois de aplicar a resposta do início. */
+  skipMs?: number;
+}
+
+/**
+ * Julga um desafio como o player (`useSimulation` + `useChallenge`): aquecimento; o `script` do passo roda
+ * nos instantes `at` depois do aquecimento, tanto nos frames quanto no "Pular 10 s" (`runTo` espelha o
+ * `advanceScripted` do hook); o aluno aplica `answer` depois de `offsetMs`; um snapshot chega a cada
+ * `stepMs` (o primeiro logo após o aquecimento) e o desafio vale quando as condições se mantêm por
+ * `playerHoldMs`. Devolve true se resolveu em até `maxMs`.
+ */
+function playerSolves(step: Step, answer: Answer, run: PlayerRun, maxMs = SOLVE_MAX_MS) {
+  const { stepMs, offsetMs, skipMs = 0 } = run;
+  const ch = step.challenge!;
+  const hold = playerHoldMs(ch);
+  const sim = new Sim(step.scenario);
+  // 3000 = aquecimento padrão do player (`useSimulation.ts`, `warmupMs = 3000`); mantenha os dois iguais.
+  sim.advance(step.warmupMs ?? 3000);
+  sim.drainHops();
+  const t0 = sim.now;
+  const pending = [...(step.script ?? [])].sort((a, b) => a.at - b.at);
+  const runTo = (target: number) => {
+    while (pending.length && t0 + pending[0].at <= target) {
+      const ev = pending.shift()!;
+      sim.advanceTo(t0 + ev.at);
+      ev.run(sim);
+    }
+    sim.advanceTo(target);
+  };
+  const apply = () => {
+    for (const a of answer) {
+      if (a.param === 'down') sim.setDown(a.node, a.value as boolean);
+      else sim.setParam(a.node, a.param, a.value as never);
+    }
+  };
+  let applied = false;
+  let since: number | null = null;
+  const judge = () => {
+    const s = sim.snapshot();
+    if (ch.conditions.every((c) => c.test(s))) {
+      since ??= s.t;
+      return s.t - since >= hold;
+    }
+    since = null;
+    return false;
+  };
+  if (judge()) return true;
+  if (skipMs > 0) {
+    if (offsetMs === 0) {
+      apply();
+      applied = true;
+    }
+    runTo(sim.now + skipMs);
+    sim.drainHops();
+    if (judge()) return true;
+  }
+  while (sim.now < t0 + offsetMs + maxMs) {
+    if (!applied && sim.now >= t0 + offsetMs) {
+      apply();
+      applied = true;
+    }
+    runTo(sim.now + stepMs);
+    if (judge()) return true;
+  }
+  return false;
+}
+
+/**
+ * 0,4× e 1,5× com um snapshot a cada 250 ms reais; a resposta entra no início e, a 1,5×, depois de 4 s;
+ * e a variante em que o aluno aplica a resposta e aperta "Pular 10 s" logo ao abrir o passo.
+ */
+const PLAYER_RUNS: PlayerRun[] = [
+  { stepMs: 100, offsetMs: 0 },
+  { stepMs: 375, offsetMs: 0 },
+  { stepMs: 375, offsetMs: 4000 },
+  { stepMs: 375, offsetMs: 0, skipMs: 10_000 },
+];
 
 describe('currículo', () => {
   it('nenhum termo do glossário é definido em dois arquivos', () => {
@@ -87,8 +176,25 @@ for (const lesson of LESSONS) {
         it(`passo ${i + 1}: desafio não começa resolvido`, () => {
           expect(holds(play(step, 15_000), ch)).toBe(false);
         });
+        it(`passo ${i + 1}: o estado inicial não resolve pela regra do player (hold ${playerHoldMs(ch)} ms)`, () => {
+          for (const r of PLAYER_RUNS) {
+            expect(playerSolves(step, [], r, NEVER_MAX_MS), `passo ${i + 1}, ${JSON.stringify(r)}`).toBe(false);
+          }
+        });
         it(`passo ${i + 1}: desafio é resolvível com a solução`, () => {
           expect(holds(play(step, 15_000, ch.solution), ch)).toBe(true);
+        });
+        it(`passo ${i + 1}: a solução resolve pela regra do player (hold ${playerHoldMs(ch)} ms)`, () => {
+          for (const r of PLAYER_RUNS) {
+            expect(playerSolves(step, ch.solution, r), `passo ${i + 1}, ${JSON.stringify(r)}`).toBe(true);
+          }
+        });
+        (ch.wrong ?? []).forEach((w, k) => {
+          it(`passo ${i + 1}: resposta errada ${k + 1} (${w.length ? w.map((a) => `${a.param}=${a.value}`).join(', ') : 'estado inicial'}) não resolve pela regra do player`, () => {
+            for (const r of PLAYER_RUNS) {
+              expect(playerSolves(step, w, r, NEVER_MAX_MS), `${JSON.stringify(r)}`).toBe(false);
+            }
+          });
         });
       }
     });

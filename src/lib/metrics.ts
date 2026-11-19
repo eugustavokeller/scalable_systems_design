@@ -11,9 +11,11 @@ interface MetricDef {
   higherIsBetter?: boolean;
 }
 
-const ms = (v: number | null) => (v == null ? '—' : v >= 1000 ? `${(v / 1000).toFixed(v >= 10_000 ? 0 : 1)} s` : `${Math.round(v)} ms`);
-const pct = (v: number | null) => (v == null ? '—' : `${v < 10 && v > 0 ? v.toFixed(1) : Math.round(v)}%`);
-const num = (v: number | null) => (v == null ? '—' : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)}`);
+/** Decimal com vírgula (pt-BR). */
+const dec = (v: number, digits: number) => v.toFixed(digits).replace('.', ',');
+const ms = (v: number | null) => (v == null ? '—' : v >= 1000 ? `${dec(v / 1000, v >= 10_000 ? 0 : 1)} s` : `${Math.round(v)} ms`);
+const pct = (v: number | null) => (v == null ? '—' : `${v < 10 && v > 0 ? dec(v, 1) : Math.round(v)}%`);
+const num = (v: number | null) => (v == null ? '—' : v >= 1000 ? `${dec(v / 1000, 1)}k` : `${Math.round(v)}`);
 const latLevel = (good: number, warn: number) => (v: number | null): Level =>
   v == null ? 'none' : v <= good ? 'good' : v <= warn ? 'warn' : 'bad';
 
@@ -37,7 +39,7 @@ export const METRICS: Record<MetricKey, MetricDef> = {
   amplification: {
     label: 'Tentativas / req.',
     hint: 'Quantas chamadas cada requisição lógica gerou. Acima de 1 = retries.',
-    fmt: (v) => (v == null ? '—' : `${v.toFixed(2)}×`),
+    fmt: (v) => (v == null ? '—' : `${dec(v, 2)}×`),
     level: (v) => (v == null ? 'none' : v < 1.1 ? 'good' : v < 1.6 ? 'warn' : 'bad'),
   },
   cost: { label: 'Custo / mês', hint: 'Soma do custo mensal dos componentes ligados.', fmt: (v) => (v == null ? '—' : `US$ ${num(v)}`) },
@@ -53,6 +55,24 @@ export const METRICS: Record<MetricKey, MetricDef> = {
     hint: 'Leituras em réplicas que ainda não receberam a última escrita.',
     fmt: (v) => pct(v == null ? null : v * 100),
     level: (v) => (v == null ? 'none' : v < 0.01 ? 'good' : v < 0.05 ? 'warn' : 'bad'),
+  },
+  rywRate: {
+    label: 'Escrita própria sumida',
+    hint: 'Leituras em que o usuário não viu a própria escrita (read-your-writes violado), entre as leituras de chaves que ele já escreveu.',
+    fmt: (v) => pct(v == null ? null : v * 100),
+    level: (v) => (v == null ? 'none' : v < 0.01 ? 'good' : v < 0.05 ? 'warn' : 'bad'),
+  },
+  monotonicRate: {
+    label: 'Voltas no tempo',
+    hint: 'Releituras em que o usuário viu um dado mais velho do que já tinha visto (leituras monotônicas violadas).',
+    fmt: (v) => pct(v == null ? null : v * 100),
+    level: (v) => (v == null ? 'none' : v < 0.01 ? 'good' : v < 0.05 ? 'warn' : 'bad'),
+  },
+  primaryReadRate: {
+    label: 'Leituras no primário',
+    hint: 'Fração das leituras servidas pelo primário. Quanto maior, menos o banco de leitura alivia o primário.',
+    fmt: (v) => pct(v == null ? null : v * 100),
+    level: (v) => (v == null ? 'none' : v < 0.15 ? 'good' : v < 0.5 ? 'warn' : 'bad'),
   },
   backlog: {
     label: 'Fila acumulada',

@@ -144,10 +144,11 @@ export const lesson: Lesson = {
         { type: 'slider', node: 'q', param: 'maxBacklog', label: 'Tamanho máximo da fila', min: 10, max: 5000, step: 10 },
       ],
       challenge: {
-        goal: 'Sem mexer nos workers, garanta que nenhum job aceito espere mais de 5 s (p95) e que o backlog fique abaixo de 60.',
+        goal: 'Sem mexer nos workers, garanta que nenhum job aceito espere mais de 5 s (p95), que o backlog fique abaixo de 60 e que a fila recuse o excesso (503) em vez de escondê-lo.',
         conditions: [
           { label: 'tempo do job < 5 s', test: (s) => s.jobLatency != null && s.jobLatency < 5000 },
           { label: 'backlog < 60', test: (s) => s.backlog != null && s.backlog < 60 },
+          { label: 'recusa o excesso (503 > 5%)', test: (s) => s.errorRate > 5 },
         ],
         holdMs: 4000,
         solution: [{ node: 'q', param: 'maxBacklog', value: 20 }],

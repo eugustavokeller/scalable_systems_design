@@ -37,6 +37,50 @@ export const DEFAULTS: Record<NodeKind, NodeParams> = {
 
 const INTERNAL_HOP_MS = 1;
 
+// ---- limites do rastreamento de sessão e do histórico de versões ------------------
+/** Histórico por chave no primário: sobra além do maior `lagMs` das réplicas (ms). */
+const HISTORY_MARGIN_MS = 1000;
+/** Teto de entradas do histórico por chave (a mais antiga cai primeiro). */
+const HISTORY_MAX_PER_KEY = 64;
+/** Sessões rastreadas ao mesmo tempo (as menos usadas caem primeiro). */
+const MAX_TRACKED_SESSIONS = 20_000;
+/** Sessão sem uso por este tempo de simulação é esquecida. */
+const SESSION_IDLE_MS = 120_000;
+/** Chaves lembradas por sessão em `ownWrites` e em `seen` (a mais antiga cai primeiro). */
+const MAX_KEYS_PER_SESSION = 256;
+/** Constante que separa o RNG das sessões do RNG principal (`seed ^ SESSION_STREAM`). */
+const SESSION_STREAM = 0x5e5510;
+
+/** Estado de uma sessão (origin + id), vive no `Sim`. Só existe quando o cliente tem `sessions`. */
+interface SessionState {
+  /** Último uso (tempo de simulação), para a poda por idade. */
+  touched: number;
+  /** Instante da última escrita commitada da sessão, em qualquer chave (-Infinity se ainda não escreveu). */
+  lastTs: number;
+  /** Última versão que a sessão escreveu em cada chave. */
+  ownWrites: Map<number, number>;
+  /** Maior versão que a sessão já leu em cada chave. */
+  seen: Map<number, number>;
+}
+
+/** Uma leitura concluída num db (janela móvel). Contadores 0/1 para somar rápido. */
+interface ReadEvent {
+  t: number;
+  node: string;
+  primary: 0 | 1;
+  sess: 0 | 1;
+  rywDen: 0 | 1;
+  rywNum: 0 | 1;
+  monoDen: 0 | 1;
+  monoNum: 0 | 1;
+}
+
+const setCapped = (m: Map<number, number>, k: number, v: number) => {
+  m.delete(k); // reinsere no fim: a ordem do Map vira "mais antigo primeiro"
+  m.set(k, v);
+  if (m.size > MAX_KEYS_PER_SESSION) m.delete(m.keys().next().value!);
+};
+
 interface Completion {
   t: number;
   lat: number;
@@ -94,8 +138,22 @@ class Station extends SimNode {
   private waiting: { req: Req; reply: Reply }[] = [];
   private lastTouch = 0;
   private rr = 0;
-  /** db primário: último instante em que cada chave foi escrita. */
-  lastWrite = new Map<number, number>();
+  /**
+   * db primário: histórico curto de escritas por chave, pares (ts, version) em ordem
+   * crescente. A última entrada é sempre a versão atual da chave. Entradas antigas caem
+   * quando a seguinte já é visível a todas as réplicas (idade > maior lagMs + margem)
+   * ou quando passam de HISTORY_MAX_PER_KEY. Dois limites conhecidos:
+   * - se o lagMs subir ao vivo muito acima do que o histórico guarda, a poda por idade já
+   *   descartou versões que a réplica ainda não deveria ver, e ela "enxerga" uma versão um
+   *   pouco mais nova;
+   * - se uma chave receber mais de HISTORY_MAX_PER_KEY escritas dentro do atraso, o teto
+   *   descarta versões que a réplica ainda enxerga como atuais: `versionAt` devolve 0 (ou uma
+   *   versão antiga) e a réplica parece mais VELHA, o que pode gerar voltas no tempo falsas.
+   *   Não ocorre nos cenários atuais (o teste de limites confere que o histórico fica < 64).
+   */
+  private history = new Map<number, { ts: number; v: number }[]>();
+  /** db primário: contador de versões (version = ++seq a cada escrita concluída). */
+  private seq = 0;
 
   busy() {
     return this.running.size;
@@ -149,26 +207,98 @@ class Station extends SimNode {
     });
   }
 
+  /** Última versão da chave (0 = nunca escrita). */
+  latestVersion(key: number) {
+    const h = this.history.get(key);
+    return h ? h[h.length - 1].v : 0;
+  }
+
+  /** Versão que uma réplica com atraso `lag` serve para `key` em `now`: escritas com now − ts ≥ lag. */
+  versionAt(key: number, now: number, lag: number) {
+    const h = this.history.get(key);
+    if (!h) return 0;
+    for (let i = h.length - 1; i >= 0; i--) if (now - h[i].ts >= lag) return h[i].v;
+    return 0;
+  }
+
+  private commit(req: Req) {
+    const now = this.sim.now;
+    const v = ++this.seq;
+    let h = this.history.get(req.key);
+    if (!h) this.history.set(req.key, (h = []));
+    h.push({ ts: now, v });
+    const horizon = this.sim.maxLagOf(this.id) + HISTORY_MARGIN_MS;
+    while (h.length > 1 && (now - h[1].ts >= horizon || h.length > HISTORY_MAX_PER_KEY)) h.shift();
+    if (req.session !== undefined) this.sim.sessionCommit(req.origin, req.session, req.key, now, v);
+  }
+
   private afterWork(req: Req) {
     if (this.spec.kind !== 'db') return;
-    if (req.kind === 'write') this.lastWrite.set(req.key, this.sim.now);
-    else if (this.p.replicaOf) {
-      this.c.reads++;
-      const primary = this.sim.node(this.p.replicaOf) as Station | undefined;
-      const w = primary?.lastWrite.get(req.key);
-      if (w !== undefined && this.sim.now - w < (this.p.lagMs ?? 0)) this.c.stale++;
-    } else this.c.reads++;
+    if (req.kind === 'write') return this.commit(req);
+    this.c.reads++;
+    const now = this.sim.now;
+    const primary = this.p.replicaOf ? (this.sim.node(this.p.replicaOf) as Station | undefined) : undefined;
+    let served: number;
+    if (this.p.replicaOf) {
+      // leitura velha = versão servida < última versão do primário (mesma regra de antes: escrita há < lagMs)
+      served = primary?.versionAt(req.key, now, this.p.lagMs ?? 0) ?? 0;
+      if (served < (primary?.latestVersion(req.key) ?? 0)) this.c.stale++;
+    } else served = this.latestVersion(req.key);
+    this.sim.recordRead(this.id, req, served, !this.p.replicaOf);
   }
 
   private route(req: Req): string | undefined {
     const p = this.p;
     if (req.kind === 'write' && p.writeTo) return p.writeTo;
-    if (req.kind !== 'write' && p.readFrom?.length) {
-      const alive = p.readFrom.filter((id) => !this.sim.node(id)?.down);
-      const pool = alive.length ? alive : p.readFrom;
-      return pool[this.rr++ % pool.length];
-    }
+    if (req.kind !== 'write' && p.readFrom?.length) return this.routeRead(req, p.readFrom);
     return p.downstream;
+  }
+
+  /**
+   * Leitura com `readFrom`. Sem sessão (ou sem os parâmetros novos) é exatamente o
+   * rodízio de sempre, com o mesmo `rr`.
+   */
+  private routeRead(req: Req, readFrom: string[]): string {
+    const p = this.p;
+    const alive = readFrom.filter((id) => !this.sim.node(id)?.down);
+    const pool = alive.length ? alive : readFrom;
+    const sess = req.session;
+    const sticky = sess !== undefined && p.readRouting === 'sticky';
+    // ordem de preferência entre as réplicas vivas (a preferida primeiro)
+    const ordered = (): string[] => {
+      if (sticky) {
+        const start = sess % readFrom.length;
+        return readFrom.map((_, i) => readFrom[(start + i) % readFrom.length]).filter((id) => !this.sim.node(id)?.down);
+      }
+      if (!alive.length) return [];
+      const start = this.rr++ % alive.length;
+      return alive.map((_, i) => alive[(start + i) % alive.length]);
+    };
+    const plain = () => {
+      if (!sticky) return pool[this.rr++ % pool.length];
+      // sticky: a preferida; se estiver fora, a próxima viva em ordem circular; sem nenhuma viva, a preferida (falha com down)
+      return ordered()[0] ?? readFrom[sess! % readFrom.length];
+    };
+
+    const mode = p.rywMode ?? 'off';
+    if (sess === undefined || mode === 'off') return plain();
+    const st = this.sim.session(req.origin, sess);
+    if (!st) return plain();
+    const since = this.sim.now - st.lastTs;
+
+    if (mode === 'primary-window') {
+      // dentro da janela vai ao primário, mesmo fora do ar: o custo de disponibilidade é medível
+      if (p.writeTo && since < (p.rywWindowMs ?? 0)) return p.writeTo;
+      return plain();
+    }
+    // caught-up: primeira réplica viva (na ordem do roteamento) cuja posição já alcançou a última escrita da sessão
+    const first = ordered();
+    for (const id of first) {
+      const n = this.sim.node(id);
+      const lag = n?.p.replicaOf ? (n.p.lagMs ?? 0) : 0;
+      if (since >= lag) return id; // posição = now − lag ≥ lastTs
+    }
+    return p.writeTo ?? (first[0] ?? readFrom[0]);
   }
 
   private pump() {
@@ -377,6 +507,8 @@ class Limiter extends SimNode {
 class Client extends SimNode {
   private nextKey!: () => number;
   private logical = 0;
+  /** Sorteio de sessão: fluxo próprio, derivado da seed, para não deslocar o RNG principal. */
+  private sessRng?: () => number;
 
   start() {
     this.nextKey = zipfSampler(this.p.keys ?? 1000, this.p.zipf ?? 1, this.sim.rng);
@@ -400,7 +532,39 @@ class Client extends SimNode {
     const born = this.sim.now;
     const logicalId = ++this.logical;
     const key = this.nextKey();
-    this.attempt({ id: this.sim.nextId(), logicalId, origin: this.id, kind, key, born, attempt: 1 });
+    const req: Req = { id: this.sim.nextId(), logicalId, origin: this.id, kind, key, born, attempt: 1 };
+    const n = this.p.sessions ?? 0;
+    if (n > 0) {
+      this.sessRng ??= mulberry32(((this.sim.seed ^ SESSION_STREAM) + hashId(this.id)) >>> 0);
+      req.session = Math.floor(this.sessRng() * n);
+      if (kind !== 'write') this.stampOwn(req);
+    }
+    this.attempt(req);
+  }
+
+  /** Leitura com sessão: guarda o piso de versão (o que a sessão já tinha escrito ao emitir). */
+  private stampOwn(req: Req) {
+    const own = this.sim.ownVersion(req.origin, req.session!, req.key);
+    if (own !== undefined) req.own = own;
+  }
+
+  /** "Recarregar a página": lê a mesma chave, pela mesma sessão, depois de uma escrita confirmada. */
+  private followRead(w: Req) {
+    this.sim.after(this.p.followReadMs ?? 0, () => {
+      const req: Req = {
+        id: this.sim.nextId(),
+        logicalId: ++this.logical,
+        origin: this.id,
+        kind: 'read',
+        key: w.key,
+        born: this.sim.now,
+        attempt: 1,
+        session: w.session,
+        followUp: true,
+      };
+      this.stampOwn(req);
+      this.attempt(req);
+    });
   }
 
   private attempt(req: Req) {
@@ -413,6 +577,9 @@ class Client extends SimNode {
         const delay = p.retry === 'immediate' ? 0 : 100 * 2 ** (req.attempt - 1) * (0.5 + this.sim.rng());
         this.sim.after(delay, () => this.attempt({ ...req, id: this.sim.nextId(), attempt: req.attempt + 1 }));
         return;
+      }
+      if (ok && req.kind === 'write' && req.session !== undefined && !req.followUp && (p.followReadMs ?? 0) > 0) {
+        this.followRead(req);
       }
       this.sim.recordFinal({
         t: this.sim.now,
@@ -430,6 +597,13 @@ class Client extends SimNode {
   }
 }
 
+/** Hash simples do id do cliente, para clientes diferentes terem fluxos de sessão diferentes. */
+const hashId = (id: string) => {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (Math.imul(h, 31) + id.charCodeAt(i)) | 0;
+  return h;
+};
+
 const KINDS: Record<NodeKind, new (sim: Sim, spec: NodeSpec) => SimNode> = {
   client: Client,
   lb: LoadBalancer,
@@ -444,6 +618,7 @@ const KINDS: Record<NodeKind, new (sim: Sim, spec: NodeSpec) => SimNode> = {
 export class Sim {
   now = 0;
   rng: () => number;
+  readonly seed: number;
   attempts = 0;
   readonly windowMs: number;
   private heap = new EventHeap();
@@ -453,9 +628,14 @@ export class Sim {
   private ids = 0;
   private hopSink: Hop[] = [];
   private prev = new Map<string, { t: number; c: Counters; util: number; rps: number }>();
+  /** Estado das sessões, na ordem do último uso (o mais antigo primeiro). Chave: `origin|session`. */
+  private sessions = new Map<string, SessionState>();
+  private readLog: ReadEvent[] = [];
+  private readLogCap = 20_000;
 
   constructor(scenario: Scenario) {
-    this.rng = mulberry32(scenario.seed ?? 7);
+    this.seed = scenario.seed ?? 7;
+    this.rng = mulberry32(this.seed);
     this.windowMs = scenario.windowMs ?? 3000;
     for (const raw of scenario.nodes) {
       const spec: NodeSpec = { ...raw, params: { ...DEFAULTS[raw.kind], ...raw.params } };
@@ -506,6 +686,72 @@ export class Sim {
     });
   }
 
+  // ---- sessões e leituras ----------------------------------------------------
+
+  /** Maior `lagMs` entre as réplicas de `primaryId` (0 se não houver). */
+  maxLagOf(primaryId: string) {
+    let m = 0;
+    for (const n of this.nodes.values()) if (n.p.replicaOf === primaryId) m = Math.max(m, n.p.lagMs ?? 0);
+    return m;
+  }
+
+  /** Estado da sessão, ou `undefined` se ela ainda não foi vista. Marca como usada. */
+  session(origin: string, session: number, create = false): SessionState | undefined {
+    const k = `${origin}|${session}`;
+    let st = this.sessions.get(k);
+    if (st) {
+      this.sessions.delete(k);
+      this.sessions.set(k, st);
+    } else if (create) {
+      st = { touched: this.now, lastTs: -Infinity, ownWrites: new Map(), seen: new Map() };
+      this.sessions.set(k, st);
+      if (this.sessions.size > MAX_TRACKED_SESSIONS) this.sessions.delete(this.sessions.keys().next().value!);
+    }
+    if (st) st.touched = this.now;
+    // poda por idade: só olha o mais antigo (a ordem do Map é a do último uso)
+    for (const [ok, o] of this.sessions) {
+      if (this.now - o.touched < SESSION_IDLE_MS) break;
+      this.sessions.delete(ok);
+    }
+    return st;
+  }
+
+  ownVersion(origin: string, session: number, key: number) {
+    return this.sessions.get(`${origin}|${session}`)?.ownWrites.get(key);
+  }
+
+  /** Chamado no commit do primário: a escrita aconteceu, mesmo que o cliente já tenha estourado o timeout. */
+  sessionCommit(origin: string, session: number, key: number, ts: number, version: number) {
+    const st = this.session(origin, session, true)!;
+    st.lastTs = ts;
+    setCapped(st.ownWrites, key, version);
+  }
+
+  /** Chamado em `afterWork` do db que serviu a leitura: classifica e registra na janela móvel. */
+  recordRead(node: string, req: Req, served: number, primary: boolean) {
+    const ev: ReadEvent = { t: this.now, node, primary: primary ? 1 : 0, sess: 0, rywDen: 0, rywNum: 0, monoDen: 0, monoNum: 0 };
+    if (req.session !== undefined) {
+      ev.sess = 1;
+      if (req.own !== undefined) {
+        ev.rywDen = 1;
+        if (served < req.own) ev.rywNum = 1;
+      }
+      const st = this.session(req.origin, req.session, true)!;
+      const seen = st.seen.get(req.key);
+      if (seen !== undefined) {
+        ev.monoDen = 1;
+        if (served < seen) ev.monoNum = 1;
+      }
+      if (seen === undefined || served > seen) setCapped(st.seen, req.key, served);
+    }
+    this.readLog.push(ev);
+    if (this.readLog.length > this.readLogCap) {
+      const from = this.now - this.windowMs;
+      this.readLog = this.readLog.filter((e) => e.t > from);
+      this.readLogCap = Math.max(20_000, this.readLog.length * 2);
+    }
+  }
+
   recordAttempt() {
     this.attempts++;
   }
@@ -554,6 +800,28 @@ export class Sim {
     const from = now - this.windowMs;
     this.finals = this.finals.filter((f) => f.t > from);
     this.jobs = this.jobs.filter((j) => j.t > from);
+    this.readLog = this.readLog.filter((e) => e.t > from);
+
+    // Leituras de sessão e no primário: somas na janela móvel, no total e por nó.
+    const tot = { reads: 0, primary: 0, rywDen: 0, rywNum: 0, monoDen: 0, monoNum: 0 };
+    const perNode = new Map<string, { sess: number; rywDen: number; rywNum: number; monoDen: number; monoNum: number }>();
+    for (const e of this.readLog) {
+      tot.reads++;
+      tot.primary += e.primary;
+      tot.rywDen += e.rywDen;
+      tot.rywNum += e.rywNum;
+      tot.monoDen += e.monoDen;
+      tot.monoNum += e.monoNum;
+      if (e.sess) {
+        const a = perNode.get(e.node) ?? { sess: 0, rywDen: 0, rywNum: 0, monoDen: 0, monoNum: 0 };
+        a.sess++;
+        a.rywDen += e.rywDen;
+        a.rywNum += e.rywNum;
+        a.monoDen += e.monoDen;
+        a.monoNum += e.monoNum;
+        perNode.set(e.node, a);
+      }
+    }
 
     const span = Math.min(this.windowMs, Math.max(now, 1)) / 1000;
     const all = this.finals;
@@ -611,6 +879,11 @@ export class Sim {
           stale += d('stale');
         }
         reads += d('reads');
+        const sn = perNode.get(n.id);
+        if (sn) {
+          m.ryw = sn.rywDen ? sn.rywNum / sn.rywDen : null;
+          m.monotonic = sn.monoDen ? sn.monoNum / sn.monoDen : null;
+        }
       }
       if (n instanceof Queue) {
         m.backlog = n.queueLen();
@@ -642,6 +915,9 @@ export class Sim {
       cost,
       hitRate: hits + misses ? hits / (hits + misses) : null,
       staleRate: reads ? stale / reads : null,
+      rywRate: tot.rywDen ? tot.rywNum / tot.rywDen : null,
+      monotonicRate: tot.monoDen ? tot.monoNum / tot.monoDen : null,
+      primaryReadRate: tot.reads ? tot.primary / tot.reads : null,
       backlog,
       jobLatency: percentile(jobLats, 95),
       dbRps,

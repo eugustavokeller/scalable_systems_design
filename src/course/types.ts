@@ -39,14 +39,31 @@ export interface Condition {
   test: (s: Snapshot) => boolean;
 }
 
+/** Um conjunto de valores de controle aplicados juntos (uma "resposta" do aluno). */
+export type Answer = { node: string; param: keyof NodeParams | 'down'; value: unknown }[];
+
+/**
+ * Por quanto tempo (ms de simulação) o player exige que as condições valham: ele limita o
+ * `holdMs` a este teto para o aluno não esperar. Os testes julgam com o mesmo valor.
+ */
+export const PLAYER_HOLD_MS = 2500;
+
 export interface Challenge {
   goal: string;
   conditions: Condition[];
   /** Por quanto tempo (ms de simulação) todas as condições devem valer. */
   holdMs?: number;
   /** Valores de controle que resolvem o desafio — usado nos testes e no botão "ver resposta". */
-  solution: { node: string; param: keyof NodeParams | 'down'; value: unknown }[];
+  solution: Answer;
+  /**
+   * Respostas plausíveis que NÃO podem resolver o desafio (incluindo o estado inicial, `[]`).
+   * Os testes conferem que nenhuma passa pela regra do player.
+   */
+  wrong?: Answer[];
 }
+
+/** O hold que o player realmente aplica a um desafio. */
+export const playerHoldMs = (ch: Pick<Challenge, 'holdMs'>) => Math.min(ch.holdMs ?? 3000, PLAYER_HOLD_MS);
 
 export interface ScriptEvent {
   /** ms de simulação após o início do passo (depois do aquecimento). */

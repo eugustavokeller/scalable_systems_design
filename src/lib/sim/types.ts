@@ -20,6 +20,10 @@ export type ReqKind = 'read' | 'write' | 'heavy';
 
 export type LbStrategy = 'round-robin' | 'least-conn' | 'random' | 'p2c';
 export type RetryPolicy = 'none' | 'immediate' | 'backoff';
+/** Como o app escolhe a réplica de leitura. `sticky` = réplica fixa por sessão. */
+export type ReadRouting = 'round-robin' | 'sticky';
+/** Garantia read-your-writes: `primary-window` lê do primário por um tempo; `caught-up` lê de réplica já em dia. */
+export type RywMode = 'off' | 'primary-window' | 'caught-up';
 
 /** Todos os parâmetros possíveis. Cada tipo de nó usa um subconjunto. */
 export interface NodeParams {
@@ -39,6 +43,17 @@ export interface NodeParams {
   maxAttempts?: number;
   /** Latência de rede (ida) entre o cliente e o primeiro salto. */
   netMs?: number;
+  /**
+   * Usuários simulados por trás do cliente (ids 0..sessions-1). Ausente = sem sessão:
+   * nada é rastreado e `rywRate`/`monotonicRate` ficam `null`. Não é controle ao vivo
+   * (mudar reaproveita ids e mistura o estado das sessões).
+   */
+  sessions?: number;
+  /**
+   * > 0: toda escrita confirmada ao cliente agenda uma leitura da mesma chave, pela mesma
+   * sessão, `followReadMs` depois ("recarregar a página"). Soma carga: ver docs/PADROES.md.
+   */
+  followReadMs?: number;
   /** Para onde o nó envia: client → target. */
   target?: string;
 
@@ -61,6 +76,12 @@ export interface NodeParams {
   readFrom?: string[];
   /** Escritas vão para este nó (primário). */
   writeTo?: string;
+  /** server com `readFrom`: rodízio (padrão) ou réplica fixa por sessão. Sem sessão = rodízio. */
+  readRouting?: ReadRouting;
+  /** server com `readFrom`: garantia read-your-writes (padrão `off`). Sem sessão = `off`. */
+  rywMode?: RywMode;
+  /** Só para `rywMode = primary-window`: por quanto tempo após escrever a sessão lê do primário. */
+  rywWindowMs?: number;
   costPerMonth?: number;
   /** db réplica: id do primário e atraso de replicação. */
   replicaOf?: string;
@@ -110,6 +131,15 @@ export interface Req {
   key: number;
   born: number;
   attempt: number;
+  /** Usuário simulado (0..sessions-1) quando o cliente tem `sessions`. Herdado pelos retries. */
+  session?: number;
+  /** Leitura de acompanhamento (`followReadMs`): não gera outra leitura de acompanhamento. */
+  followUp?: boolean;
+  /**
+   * Leituras com sessão: versão que a sessão já tinha escrito naquela chave quando a leitura
+   * foi emitida (ausente = nunca escreveu). É o piso exigido pelo `rywRate`.
+   */
+  own?: number;
 }
 
 export type ReplyCode = 'ok' | 'down' | '503' | '429' | 'timeout' | 'full' | 'lb-down';
@@ -134,6 +164,10 @@ export interface NodeMetrics {
   healthy?: boolean;
   hitRate?: number;
   stale?: number;
+  /** Réplica/db: fração das leituras com sessão que perderam a própria escrita (na janela). */
+  ryw?: number | null;
+  /** Réplica/db: fração das leituras com sessão que voltaram no tempo (na janela). */
+  monotonic?: number | null;
   backlog?: number;
   limited?: number;
   active?: number;
@@ -151,6 +185,12 @@ export interface Snapshot {
   cost: number;
   hitRate: number | null;
   staleRate: number | null;
+  /** Fração (0..1) das leituras de chave já escrita pela sessão que não viram a própria escrita. */
+  rywRate: number | null;
+  /** Fração (0..1) das releituras de chave pela sessão que devolveram versão mais velha que a já vista. */
+  monotonicRate: number | null;
+  /** Fração (0..1) das leituras concluídas em banco que foram servidas por um primário. */
+  primaryReadRate: number | null;
   backlog: number | null;
   jobLatency: number | null;
   dbRps: number;

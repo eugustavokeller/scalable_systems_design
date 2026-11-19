@@ -43,6 +43,8 @@ export function useSimulation({ scenario, speed, playing, warmupMs = 3000, scrip
   const [rev, setRev] = useState(0);
   const live = useRef({ speed, playing });
   live.current = { speed, playing };
+  /** Avança a simulação até `target` disparando, em ordem e no instante certo, os eventos do roteiro. */
+  const runTo = useRef<((target: number) => void) | null>(null);
 
   useEffect(() => {
     const sim = new Sim(structuredClone(scenario));
@@ -58,6 +60,18 @@ export function useSimulation({ scenario, speed, playing, warmupMs = 3000, scrip
     setSnap(first);
     setHistory([first]);
 
+    const advanceScripted = (target: number) => {
+      while (pending.length && t0 + pending[0].at <= target) {
+        const ev = pending.shift()!;
+        sim.advanceTo(t0 + ev.at);
+        ev.run(sim);
+        setEvents((es) => [...es, { label: ev.label, at: ev.at }]);
+        setRev((r) => r + 1);
+      }
+      sim.advanceTo(target);
+    };
+    runTo.current = advanceScripted;
+
     let raf = 0;
     let last = performance.now();
     let sinceSnap = 0;
@@ -66,15 +80,7 @@ export function useSimulation({ scenario, speed, playing, warmupMs = 3000, scrip
       last = now;
       const { speed: sp, playing: pl } = live.current;
       if (pl) {
-        const target = sim.now + dt * sp;
-        while (pending.length && t0 + pending[0].at <= target) {
-          const ev = pending.shift()!;
-          sim.advanceTo(t0 + ev.at);
-          ev.run(sim);
-          setEvents((es) => [...es, { label: ev.label, at: ev.at }]);
-          setRev((r) => r + 1);
-        }
-        sim.advanceTo(target);
+        advanceScripted(sim.now + dt * sp);
         sinceSnap += dt;
         if (sinceSnap >= SNAPSHOT_EVERY_MS) {
           sinceSnap = 0;
@@ -86,7 +92,10 @@ export function useSimulation({ scenario, speed, playing, warmupMs = 3000, scrip
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      runTo.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey]);
 
@@ -100,11 +109,15 @@ export function useSimulation({ scenario, speed, playing, warmupMs = 3000, scrip
     setRev((r) => r + 1);
   }, []);
 
-  /** Avança rápido (sem animação) para ver o regime estável. */
+  /**
+   * Avança rápido (sem animação) para ver o regime estável. Os eventos do roteiro que caem no
+   * intervalo disparam cada um no seu instante, como se o relógio tivesse corrido.
+   */
   const fastForward = useCallback((ms: number) => {
     const sim = simRef.current;
     if (!sim) return;
-    sim.advance(ms);
+    if (runTo.current) runTo.current(sim.now + ms);
+    else sim.advance(ms);
     sim.drainHops();
     const s = sim.snapshot();
     setSnap(s);

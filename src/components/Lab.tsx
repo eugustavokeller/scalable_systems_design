@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { cache, db, lb, limiter, pool, queue, server, users, worker } from '@/course/builders';
+import { COL, cache, db, lb, limiter, pool, queue, server, spread, users, worker } from '@/course/builders';
 import type { Control } from '@/course/types';
 import type { MetricKey, NodeKind, NodeSpec, Scenario } from '@/lib/sim/types';
 import { ControlList } from './Controls';
@@ -14,6 +14,9 @@ interface Preset {
   blurb: string;
   scenario: Scenario;
 }
+
+/** Posições verticais das 3 réplicas da topologia `sessoes`, calculadas uma vez. */
+const SESSOES_Y = spread(3, 150);
 
 const PRESETS: Preset[] = [
   {
@@ -97,6 +100,52 @@ const PRESETS: Preset[] = [
       ],
     },
   },
+  {
+    id: 'sessoes',
+    name: 'Réplicas e sessões',
+    blurb: 'Cada usuário vê a própria escrita? Janela no primário, réplica em dia e sessão fixa.',
+    scenario: {
+      nodes: [
+        users('users', {
+          target: 'app',
+          rps: 150,
+          writeRatio: 0.1,
+          keys: 200,
+          zipf: 1.2,
+          sessions: 12,
+          followReadMs: 50,
+        }),
+        server(
+          'app',
+          {
+            readFrom: ['r1', 'r2', 'r3'],
+            writeTo: 'p',
+            readRouting: 'round-robin',
+            rywMode: 'off',
+            rywWindowMs: 0,
+            concurrency: 32,
+            serviceMs: 5,
+          },
+          { label: 'App' },
+        ),
+        db('p', { serviceMs: 24, concurrency: 4 }, { label: 'Primário', x: COL.cache }),
+        ...[100, 600, 1500].map((lagMs, i) =>
+          db(`r${i + 1}`, { replicaOf: 'p', lagMs, serviceMs: 24, concurrency: 4 }, { label: `Réplica ${i + 1}`, y: SESSOES_Y[i] }),
+        ),
+      ],
+    },
+  },
+];
+
+const READ_ROUTING = [
+  { value: 'round-robin', label: 'Rodízio' },
+  { value: 'sticky', label: 'Sessão fixa' },
+];
+
+const RYW_MODE = [
+  { value: 'off', label: 'Sem garantia' },
+  { value: 'primary-window', label: 'Janela no primário' },
+  { value: 'caught-up', label: 'Réplica em dia' },
 ];
 
 const RETRY = [
@@ -106,7 +155,7 @@ const RETRY = [
 ];
 
 /** Esquema de controles gerado por tipo de nó: qualquer topologia ganha um inspetor. */
-function controlsFor(n: NodeSpec): Control[] {
+function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
   const id = n.id;
   const down: Control = { type: 'down', node: id, label: n.label };
   const map: Record<NodeKind, Control[]> = {
@@ -116,6 +165,9 @@ function controlsFor(n: NodeSpec): Control[] {
       { type: 'slider', node: id, param: 'heavyRatio', label: 'Fração de pedidos pesados', min: 0, max: 0.3, step: 0.02 },
       { type: 'slider', node: id, param: 'timeoutMs', label: 'Timeout', min: 100, max: 5000, step: 100, unit: 'ms' },
       { type: 'select', node: id, param: 'retry', label: 'Retry', options: RETRY },
+      ...(n.params.sessions
+        ? [{ type: 'slider', node: id, param: 'followReadMs', label: 'Recarregar depois de salvar', min: 0, max: 1000, step: 50, unit: 'ms' } as Control]
+        : []),
     ],
     lb: [
       {
@@ -136,6 +188,13 @@ function controlsFor(n: NodeSpec): Control[] {
       { type: 'slider', node: id, param: 'concurrency', label: 'Concorrência (núcleos)', min: 1, max: 32, step: 1 },
       { type: 'slider', node: id, param: 'serviceMs', label: 'Tempo por pedido', min: 5, max: 400, step: 5, unit: 'ms' },
       { type: 'slider', node: id, param: 'queueLimit', label: 'Limite da fila', min: 0, max: 200, step: 4 },
+      ...(hasSessions && n.params.readFrom?.length
+        ? ([
+            { type: 'select', node: id, param: 'readRouting', label: 'Roteamento das leituras', options: READ_ROUTING },
+            { type: 'select', node: id, param: 'rywMode', label: 'Garantia de leitura da própria escrita', options: RYW_MODE },
+            { type: 'slider', node: id, param: 'rywWindowMs', label: 'Janela no primário', min: 0, max: 3000, step: 100, unit: 'ms' },
+          ] as Control[])
+        : []),
       down,
     ],
     worker: [
@@ -166,7 +225,12 @@ function controlsFor(n: NodeSpec): Control[] {
   return map[n.kind];
 }
 
+function hasSessions(s: Scenario) {
+  return s.nodes.some((n) => n.kind === 'client' && !!n.params.sessions);
+}
+
 function metricsFor(s: Scenario): MetricKey[] {
+  if (hasSessions(s)) return ['p95', 'errorRate', 'rywRate', 'monotonicRate', 'primaryReadRate', 'staleRate', 'throughput'];
   const kinds = new Set(s.nodes.map((n) => n.kind));
   const keys: MetricKey[] = ['p95', 'errorRate', 'throughput'];
   if (kinds.has('cache')) keys.push('hitRate', 'dbRps');
@@ -254,7 +318,7 @@ export default function Lab() {
               <p className="eyebrow">Inspetor</p>
               <h2 className="narrative__title">{node.label}</h2>
               <InspectorStats id={node.id} snap={sim.snap} />
-              <ControlList key={node.id} controls={controlsFor(node)} api={api} />
+              <ControlList key={node.id} controls={controlsFor(node, hasSessions(preset.scenario))} api={api} />
             </>
           ) : (
             <p className="muted">Selecione um componente no diagrama.</p>
@@ -280,6 +344,8 @@ function InspectorStats({ id, snap }: { id: string; snap: ReturnType<typeof useS
   if (m.queue) rows.push(['Na fila', String(m.queue)]);
   if (m.hitRate != null) rows.push(['Acerto', `${Math.round(m.hitRate * 100)}%`]);
   if (m.limited != null) rows.push(['Limitados/s', Math.round(m.limited).toString()]);
+  if (m.ryw != null) rows.push(['Escrita própria sumida', `${Math.round(m.ryw * 100)}%`]);
+  if (m.monotonic != null) rows.push(['Voltas no tempo', `${Math.round(m.monotonic * 100)}%`]);
   return (
     <dl className="stats">
       {rows.map(([k, v]) => (

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CHAPTERS, getLesson, neighbors } from '@/course/curriculum';
-import type { Challenge, StepKind } from '@/course/types';
+import { playerHoldMs, type Challenge, type StepKind } from '@/course/types';
 import { progress, useProgress } from '@/lib/progress';
 import type { Snapshot } from '@/lib/sim/types';
 import { ControlList } from './Controls';
@@ -25,9 +25,6 @@ const CALLOUT = {
   ideia: { label: 'Ideia-chave', icon: 'sparkles' },
 };
 
-
-const UI_HOLD_MS = 2500;
-
 function useChallenge(ch: Challenge | undefined, snap: Snapshot | null, resetKey: unknown, onSolve: () => void) {
   const since = useRef<number | null>(null);
   const [solved, setSolved] = useState(false);
@@ -42,9 +39,9 @@ function useChallenge(ch: Challenge | undefined, snap: Snapshot | null, resetKey
     if (!ch || !snap || solved) return;
     if (pass.every(Boolean)) {
       since.current ??= snap.t;
-      // Na UI o hold é limitado a 2,5 s de simulação: os testes exigem o holdMs completo,
-      // mas o aluno não deve esperar ~15 s reais para ver o resultado.
-      const h = Math.min(1, (snap.t - since.current) / Math.min(ch.holdMs ?? 3000, UI_HOLD_MS));
+      // O hold do player vem de `playerHoldMs` (src/course/types.ts): o holdMs do desafio
+      // limitado a PLAYER_HOLD_MS, a mesma regra que os testes usam para julgar os desafios.
+      const h = Math.min(1, (snap.t - since.current) / playerHoldMs(ch));
       setHeld(h);
       if (h >= 1) {
         setSolved(true);
@@ -234,7 +231,7 @@ export default function LessonPlayer({ slug }: { slug: string }) {
               <div className="stage__status">
                 <span className={`live${playing ? ' is-on' : ''}`} />
                 {playing ? 'Simulando' : 'Pausado'}
-                {sim.snap && <span className="stage__clock">t = {(sim.snap.t / 1000).toFixed(1)} s</span>}
+                {sim.snap && <span className="stage__clock">t = {(sim.snap.t / 1000).toFixed(1).replace('.', ',')} s</span>}
               </div>
               <div className="stage__tools">
                 <button type="button" className="iconbtn" onClick={() => setPlaying((p) => !p)} title={playing ? 'Pausar (espaço)' : 'Continuar (espaço)'}>
@@ -273,7 +270,7 @@ export default function LessonPlayer({ slug }: { slug: string }) {
               <ol className="ticker" aria-live="polite">
                 {sim.events.slice(-3).map((e, i) => (
                   <li key={`${e.at}-${i}`}>
-                    <span>t+{(e.at / 1000).toFixed(1)} s</span> {e.label}
+                    <span>t+{(e.at / 1000).toFixed(1).replace('.', ',')} s</span> {e.label}
                   </li>
                 ))}
               </ol>
