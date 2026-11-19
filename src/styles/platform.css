@@ -315,3 +315,16 @@ li[data-state='done'] .dash__dot {
     print-color-adjust: exact;
   }
 }
+
+/* ---- contribuição (rodapé da lição) ---- */
+.contrib {
+  margin: var(--s-6) 0 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.contrib a {
+  color: var(--text-2);
+}
+.contrib a:hover {
+  color: var(--accent-strong);
+}

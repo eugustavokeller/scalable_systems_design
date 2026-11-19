@@ -1,0 +1,16 @@
+name: Problema no site
+description: Algo quebrado na interface, no Laboratório, no progresso ou no certificado.
+labels: [bug]
+body:
+  - type: textarea
+    id: passos
+    attributes:
+      label: Como reproduzir
+      placeholder: "1. Abri /lab\n2. ..."
+    validations:
+      required: true
+  - type: input
+    id: navegador
+    attributes:
+      label: Navegador e aparelho
+      placeholder: ex. Safari 19, iPhone

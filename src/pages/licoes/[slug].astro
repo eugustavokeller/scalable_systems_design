@@ -4,6 +4,8 @@ import LessonPlayer from '../../components/LessonPlayer.tsx';
 import { CHAPTERS, LESSONS, neighbors } from '../../course/curriculum';
 import { plain } from '../../components/RichText';
 import type { Lesson } from '../../course/types';
+import { REPO_URL, editUrl, fixUrl } from '../../lib/site';
+import '../../styles/platform.css';
 
 export function getStaticPaths() {
   return LESSONS.map((lesson) => ({ params: { slug: lesson.slug }, props: { lesson } }));
@@ -62,6 +64,21 @@ const num = LESSONS.indexOf(lesson) + 1;
       </div>
     </details>
   </section>
+
+  {
+    REPO_URL && (
+      <p class="contrib">
+        Achou um erro ou algo confuso?{' '}
+        <a href={fixUrl(REPO_URL, lesson.slug, lesson.title)} target="_blank" rel="noopener">
+          Sugerir correção
+        </a>
+        <span aria-hidden="true"> · </span>
+        <a href={editUrl(REPO_URL, lesson.slug)} target="_blank" rel="noopener">
+          Editar esta lição
+        </a>
+      </p>
+    )
+  }
 
   <nav class="pager" aria-label="Outras lições">
     {

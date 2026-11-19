@@ -1,0 +1,18 @@
+name: Ideia de lição
+description: Um conceito de system design que o curso ainda não cobre.
+labels: [ideia]
+body:
+  - type: input
+    id: conceito
+    attributes:
+      label: Conceito
+      placeholder: ex. consenso com Raft
+    validations:
+      required: true
+  - type: textarea
+    id: experimento
+    attributes:
+      label: O que o aluno deveria experimentar
+      description: Qual parâmetro ele mexe e o que deveria ver acontecer nas métricas? Uma lição aqui só existe se der para simular.
+    validations:
+      required: true

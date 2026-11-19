@@ -1,0 +1,30 @@
+name: Correção de conteúdo
+description: Erro de texto, número estranho na simulação, desafio impossível ou explicação confusa.
+labels: [conteúdo]
+body:
+  - type: input
+    id: licao
+    attributes:
+      label: Lição
+      description: Nome ou endereço da lição (ex. /licoes/cache#passo-3).
+    validations:
+      required: true
+  - type: dropdown
+    id: tipo
+    attributes:
+      label: Tipo
+      options:
+        - Texto errado ou confuso
+        - Número da simulação parece errado
+        - Desafio impossível ou fácil demais
+        - Pergunta do quiz ambígua
+        - Outro
+    validations:
+      required: true
+  - type: textarea
+    id: descricao
+    attributes:
+      label: O que está errado e o que você esperava
+      description: Se for a simulação, diga os valores dos controles que você usou.
+    validations:
+      required: true
