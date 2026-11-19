@@ -2041,3 +2041,59 @@ input[type='range']:active::-webkit-slider-thumb {
   justify-self: start;
   color: var(--bad);
 }
+
+/* ==========================================================================
+   Mapa do curso (home)
+   ========================================================================== */
+.coursemap {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--s-2);
+  margin: 0 0 var(--s-10);
+}
+.coursemap__item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: 'num title count' 'bar bar bar';
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+  padding: var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+.coursemap__item:hover,
+.coursemap__item:focus-visible {
+  border-color: var(--chapter);
+}
+.coursemap__num {
+  grid-area: num;
+  font: 600 var(--text-xs) / 1 var(--font-mono);
+  color: var(--chapter);
+}
+.coursemap__title {
+  grid-area: title;
+  font-weight: 600;
+  font-size: var(--text-sm);
+}
+.coursemap__count {
+  grid-area: count;
+  font: var(--text-xs) / 1 var(--font-mono);
+  color: var(--muted);
+}
+.coursemap__bar {
+  grid-area: bar;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.coursemap__bar i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--chapter);
+  transition: width var(--dur-fast) var(--ease-out);
+}

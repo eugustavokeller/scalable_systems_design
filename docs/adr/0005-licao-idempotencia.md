@@ -1,6 +1,6 @@
 # ADR 0005: Lição "Idempotência" (efeitos duplicados)
 
-- **Status:** implementado pelas recomendações; aguarda a confirmação do Gustavo nas "Perguntas em aberto"
+- **Status:** aceito (recomendações confirmadas pelo Gustavo ao aprovar o roteiro em 2026-11-19)
 - **Data:** 2026-11-19
 - **Afeta:** `src/lib/sim` (motor), `src/lib/metrics.ts`, `src/course/lessons/idempotencia.ts`, `src/course/glossary/idempotencia.ts`, `src/course/curriculum.ts`, `src/components/Lab.tsx`
 
@@ -71,7 +71,7 @@ Mensagens enfileiradas carregam o `logicalId` do pedido que as criou, então um 
 
 Topologia 11 "Pagamentos": `users` com retry → `api` → `q` (com `visibilityMs`) → `w` (worker). Inspetor: `idempotent` e `dedupTtlMs` no worker, `visibilityMs` na fila. Painel: `duplicateRate`, `amplification`, `errorRate`, `backlog`, `jobLatency`, `p95`.
 
-## Perguntas em aberto (decisões do Gustavo)
+## Perguntas que estavam em aberto (aceitas como recomendado)
 
 1. **Posição:** logo depois de `filas`, no capítulo Comunicação (recomendado)?
 2. **Topologia 11 no Laboratório nesta entrega?** Recomendado: sim.

@@ -1,6 +1,6 @@
 # ADR 0003: Lição "Sharding" (particionar os dados)
 
-- **Status:** implementado pelas recomendações; aguarda a confirmação do Gustavo nas "Perguntas em aberto"
+- **Status:** aceito (recomendações confirmadas pelo Gustavo ao aprovar o roteiro em 2026-11-19)
 - **Data:** 2026-11-19
 - **Afeta:** `src/lib/sim` (motor), `src/lib/metrics.ts`, `src/course/lessons/sharding.ts`, `src/course/glossary/sharding.ts`, `src/course/curriculum.ts`, `src/components/Lab.tsx`, `src/components/SimView.tsx`
 
@@ -93,7 +93,7 @@ Topologia 9 "Shards": `users` (escrita alta) → `router` (server com `shards: s
 | Por hash | Perde a ordem: buscar uma faixa vira scatter-gather. |
 | Hash consistente | Mais complexo, e com poucos nós virtuais a divisão fica desigual. |
 
-## Perguntas em aberto (decisões do Gustavo)
+## Perguntas que estavam em aberto (aceitas como recomendado)
 
 1. **Sharding é a próxima lição?** Alternativa: a lição de quórum adiada no ADR 0001. Recomendação: sharding, que fecha a promessa feita em `replicacao` e exige menos do motor.
 2. **Posição:** no capítulo Dados, depois de `consistencia` (recomendado), ou no fim do curso?

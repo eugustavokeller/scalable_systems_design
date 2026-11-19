@@ -1,6 +1,6 @@
 # ADR 0004: Lição "Quórum" (replicação sem líder)
 
-- **Status:** implementado pelas recomendações; aguarda a confirmação do Gustavo nas "Perguntas em aberto"
+- **Status:** aceito (recomendações confirmadas pelo Gustavo ao aprovar o roteiro em 2026-11-19)
 - **Data:** 2026-11-19
 - **Afeta:** `src/lib/sim` (motor), `src/lib/metrics.ts`, `src/course/lessons/quorum.ts`, `src/course/glossary/quorum.ts`, `src/course/curriculum.ts`, `src/components/Lab.tsx`
 
@@ -79,7 +79,7 @@ Leituras e escritas usam clientes em grupos separados (`leitura`, `escrita`) par
 
 Topologia 10 "Quórum": clientes `leitura` e `escrita` → `coord` (N = 3, W = 2, R = 2) → 3 réplicas. Inspetor do coordenador: W, R, read repair. Painel: `p95@escrita`, `p95@leitura`, `errorRate@escrita`, `errorRate@leitura`, `quorumStaleRate`, `dbRps`.
 
-## Perguntas em aberto (decisões do Gustavo)
+## Perguntas que estavam em aberto (aceitas como recomendado)
 
 1. **Posição:** depois de `sharding`, fechando o capítulo Dados (recomendado)?
 2. **Read repair (passo 5) entra?** Recomendado: sim.

@@ -1,6 +1,6 @@
 # ADR 0006: Lição "Bulkhead" (isolar recursos por dependência)
 
-- **Status:** implementado pelas recomendações; aguarda a confirmação do Gustavo nas "Perguntas em aberto"
+- **Status:** aceito (recomendações confirmadas pelo Gustavo ao aprovar o roteiro em 2026-11-19)
 - **Data:** 2026-11-19
 - **Afeta:** `src/lib/sim` (motor), `src/lib/metrics.ts`, `src/course/lessons/bulkhead.ts`, `src/course/glossary/bulkhead.ts`, `src/course/curriculum.ts`, `src/components/Lab.tsx`
 
@@ -52,7 +52,7 @@ Sem topologia nova: a 8 ("Dependência instável") ganha o controle `callConcurr
 - **R2. Fallback não zera os erros no passo 4.** Os checkouts que conseguem vaga esperam os 2 s do timeout da loja, e o app do cliente também desiste em 2 s: a resposta degradada chega tarde. Os erros caem de >90% para ~7%; o texto diz isso.
 - **R3. O bulkhead é checado depois do breaker.** Se o breaker libera uma sonda e o bulkhead a recusa, a sonda é gasta. Não acontece nos cenários (as lições não combinam os dois com o bulkhead cheio).
 
-## Perguntas em aberto (decisões do Gustavo)
+## Perguntas que estavam em aberto (aceitas como recomendado)
 
 1. **Posição:** depois de `circuit-breaker`, no fim do curso (recomendado)?
 2. **Laboratório:** reaproveitar a topologia 8 em vez de criar uma nova (recomendado)?

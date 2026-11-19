@@ -69,12 +69,34 @@ const first = LESSONS[0];
       <CourseProgress client:idle total={LESSONS.length} titles={titles} />
     </div>
 
+    <nav class="coursemap" aria-label="Mapa do curso">
+      {
+        CHAPTERS.map((ch) => {
+          const ls = lessonsOf(ch.id);
+          if (!ls.length) return null;
+          const slugs = ls.map((l) => l.slug).join(',');
+          return (
+            <a class="coursemap__item" href={`#cap-${ch.id}`} style={`--chapter:${ch.hue}`}>
+              <span class="coursemap__num">{ch.num}</span>
+              <span class="coursemap__title">{ch.title}</span>
+              <span class="coursemap__count" data-chapter-progress={slugs}>
+                0/{ls.length}
+              </span>
+              <span class="coursemap__bar" aria-hidden="true">
+                <i data-chapter-bar={slugs} />
+              </span>
+            </a>
+          );
+        })
+      }
+    </nav>
+
     {
       CHAPTERS.map((ch) => {
         const ls = lessonsOf(ch.id);
         if (!ls.length) return null;
         return (
-          <div class="chapter" style={`--chapter:${ch.hue}`}>
+          <div class="chapter" id={`cap-${ch.id}`} style={`--chapter:${ch.hue}`}>
             <div class="chapter__meta">
               <span class="chapter__num">{ch.num}</span>
               <h3>{ch.title}</h3>

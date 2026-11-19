@@ -14,6 +14,19 @@ export default function CourseProgress({ total, titles }: { total: number; title
       const slug = el.dataset.lesson!;
       el.dataset.state = p.done[slug] ? 'done' : p.seen[slug] !== undefined ? 'started' : 'new';
     });
+    // mapa do curso: lições concluídas por capítulo
+    const count = (slugs: string) => {
+      const list = slugs.split(',');
+      return { d: list.filter((s) => p.done[s]).length, n: list.length };
+    };
+    document.querySelectorAll<HTMLElement>('[data-chapter-progress]').forEach((el) => {
+      const { d, n } = count(el.dataset.chapterProgress!);
+      el.textContent = `${d}/${n}`;
+    });
+    document.querySelectorAll<HTMLElement>('[data-chapter-bar]').forEach((el) => {
+      const { d, n } = count(el.dataset.chapterBar!);
+      el.style.width = `${(d / n) * 100}%`;
+    });
   }, [p]);
 
   const last = p.last && titles[p.last.slug] ? p.last : null;

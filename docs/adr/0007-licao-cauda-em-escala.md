@@ -1,6 +1,6 @@
 # ADR 0007: Lição "A cauda em escala" (fan-out e pedidos de reserva)
 
-- **Status:** implementado pelas recomendações; aguarda a confirmação do Gustavo nas "Perguntas em aberto"
+- **Status:** aceito (recomendações confirmadas pelo Gustavo ao aprovar o roteiro em 2026-11-19)
 - **Data:** 2026-11-19
 - **Afeta:** `src/lib/sim` (motor), `src/lib/metrics.ts`, `src/course/lessons/cauda-em-escala.ts`, `src/course/glossary/cauda-em-escala.ts`, `src/course/curriculum.ts`, `src/components/Lab.tsx`
 
@@ -46,7 +46,7 @@ Topologia 12 "Fan-out": `users` → `page` (fan-out para até 10 backends com `s
 - **R2. O ponto certo da reserva sobe com a carga.** A 160 páginas/s, reserva em 10 ms satura os serviços (mediana de 87 para ~270 ms); 40 ms ainda dá 16% de cópias; o ponto bom é ~80 ms (p95 ~150 ms, ~1% de cópias). O passo 4 começa em 80 ms e o texto explica por quê.
 - **R3. A cópia vai ao mesmo serviço.** A pausa é sorteada por pedido, então a cópia escapa dela sem precisar de outra réplica. Na vida real a cópia costuma ir a outra réplica; o efeito na cauda é o mesmo.
 
-## Perguntas em aberto (decisões do Gustavo)
+## Perguntas que estavam em aberto (aceitas como recomendado)
 
 1. **Posição:** depois de `latencia-e-vazao`, no capítulo Fundamentos (recomendado)?
 2. **Topologia 12 no Laboratório nesta entrega?** Recomendado: sim.

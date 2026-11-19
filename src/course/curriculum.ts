@@ -1,10 +1,10 @@
 import type { Chapter, Lesson } from './types';
 
 export const CHAPTERS: Chapter[] = [
-  { id: 'fundamentos', num: '01', title: 'Fundamentos', blurb: 'Latência, vazão e por que filas mandam em tudo.', hue: 'var(--hue-sand)' },
-  { id: 'escala', num: '02', title: 'Escala', blurb: 'Mais máquinas, balanceamento e cache.', hue: 'var(--hue-teal)' },
-  { id: 'dados', num: '03', title: 'Dados', blurb: 'Réplicas, consistência e o custo de copiar.', hue: 'var(--hue-violet)' },
-  { id: 'comunicacao', num: '04', title: 'Comunicação', blurb: 'Trabalho assíncrono e desacoplamento.', hue: 'var(--hue-amber)' },
+  { id: 'fundamentos', num: '01', title: 'Fundamentos', blurb: 'Latência, vazão, a cauda e qual recurso acaba primeiro.', hue: 'var(--hue-sand)' },
+  { id: 'escala', num: '02', title: 'Escala', blurb: 'Mais máquinas, balanceamento, cache e CDN.', hue: 'var(--hue-teal)' },
+  { id: 'dados', num: '03', title: 'Dados', blurb: 'Réplicas, consistência, partições e quórum.', hue: 'var(--hue-violet)' },
+  { id: 'comunicacao', num: '04', title: 'Comunicação', blurb: 'Filas, idempotência e eventos.', hue: 'var(--hue-amber)' },
   { id: 'confiabilidade', num: '05', title: 'Confiabilidade', blurb: 'Limites, timeouts e falhas em cascata.', hue: 'var(--hue-rose)' },
 ];
 
