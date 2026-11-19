@@ -169,6 +169,8 @@ export interface NodeParams {
   msPerToken?: number;
   /** server com batching: processar o prompt antes do primeiro token (ms). */
   prefillMs?: number;
+  /** server com batching: corta cada resposta neste número de tokens. */
+  maxTokens?: number;
   /** server: chama estes nós em sequência (um pipeline: embedding → busca → geração). */
   pipeline?: string[];
   /** limiter: limite por cliente em tokens por segundo (em vez de pedidos). */

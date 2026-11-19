@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// as simulações de desafio somam dezenas de segundos de tempo simulado: com a máquina ocupada, 5 s não bastam
+vi.setConfig({ testTimeout: 30_000 });
 import { Sim } from '@/lib/sim/engine';
 import { metricValue } from '@/lib/metrics';
 import type { Snapshot } from '@/lib/sim/types';

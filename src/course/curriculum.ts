@@ -35,6 +35,8 @@ export const ORDER = [
   'circuit-breaker',
   'bulkhead',
   'servindo-modelos',
+  'rag',
+  'tokens',
   'encurtador',
 ] as const;
 

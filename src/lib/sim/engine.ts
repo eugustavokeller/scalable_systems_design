@@ -322,7 +322,7 @@ class Station extends SimNode {
     return this.p.concurrency ?? 1;
   }
   queueLen() {
-    return this.waiting.length;
+    return this.waiting.length + this.batchQueue.length;
   }
   hasFree() {
     return !this.down && this.running.size < this.capacity();
@@ -807,6 +807,9 @@ class Station extends SimNode {
         return;
       }
       const batch = this.batchQueue.splice(0, max);
+      // teto de tokens por resposta, lido na hora de rodar (vale também para quem já estava na fila)
+      const cap = p.maxTokens;
+      if (cap != null) for (const b of batch) if (b.req.tokens != null && b.req.tokens > cap) b.req.tokens = cap;
       const longest = Math.max(...batch.map((b) => b.req.tokens ?? 1));
       const dur = (p.prefillMs ?? 50) + longest * (p.msPerToken ?? 20) * (1 + 0.04 * (batch.length - 1));
       this.touch();
