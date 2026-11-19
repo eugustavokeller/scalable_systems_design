@@ -215,11 +215,12 @@ interface Counters {
   stale: number;
   reads: number;
   limited: number;
+  rejected: number;
 }
 
 abstract class SimNode {
   down: boolean;
-  c: Counters = { handled: 0, busyIntegral: 0, hits: 0, misses: 0, stale: 0, reads: 0, limited: 0 };
+  c: Counters = { handled: 0, busyIntegral: 0, hits: 0, misses: 0, stale: 0, reads: 0, limited: 0, rejected: 0 };
   constructor(
     readonly sim: Sim,
     readonly spec: NodeSpec,
@@ -426,6 +427,9 @@ class Station extends SimNode {
     this.sim.send(this.id, shardOf(req.key, active, this.p.shardStrategy, this.p.keySpace), req, finish);
   }
 
+  /** Chamadas ao próximo salto esperando resposta (para o bulkhead). */
+  private callsInFlight = 0;
+
   /** Breakers por próximo salto (só com `breaker`). */
   breakers = new Map<string, Breaker>();
 
@@ -435,7 +439,7 @@ class Station extends SimNode {
    */
   private call(next: string, req: Req, finish: (ok: boolean, code?: ReplyCode) => void) {
     const p = this.p;
-    if (p.callTimeoutMs == null && !p.breaker && !p.fallback) return this.sim.send(this.id, next, req, finish);
+    if (p.callTimeoutMs == null && !p.breaker && !p.fallback && p.callConcurrency == null) return this.sim.send(this.id, next, req, finish);
     const fail = (code: ReplyCode) => {
       if (!p.fallback) return finish(false, code);
       this.sim.after(p.fallbackMs ?? 2, () => finish(true, 'degraded'));
@@ -449,10 +453,20 @@ class Station extends SimNode {
       if (!a) return fail('open');
       kind = a;
     }
+    // bulkhead: no máximo `callConcurrency` chamadas esperando o próximo salto ao mesmo tempo
+    if (p.callConcurrency != null) {
+      if (this.callsInFlight >= p.callConcurrency) {
+        this.c.rejected++;
+        return fail('full');
+      }
+      this.callsInFlight++;
+    }
+    const counted = p.callConcurrency != null;
     let done = false;
     const cb = (ok: boolean, code?: ReplyCode) => {
       if (done) return;
       done = true;
+      if (counted) this.callsInFlight--;
       br?.record(kind, ok, this.sim.now);
       if (ok) finish(true, code);
       else fail(code ?? '503');
@@ -1212,6 +1226,7 @@ export class Sim {
         backlog = (backlog ?? 0) + n.queueLen();
       }
       if (n instanceof Limiter) m.limited = (d('limited') / dt) * 1000;
+      if (n.p.callConcurrency != null) m.rejected = (d('rejected') / dt) * 1000;
       if (n instanceof Station && n.p.breaker) {
         let state: BreakerState = 'closed';
         let opens = 0;
@@ -1281,7 +1296,7 @@ export class Sim {
   }
 }
 
-const EMPTY: Counters = { handled: 0, busyIntegral: 0, hits: 0, misses: 0, stale: 0, reads: 0, limited: 0 };
+const EMPTY: Counters = { handled: 0, busyIntegral: 0, hits: 0, misses: 0, stale: 0, reads: 0, limited: 0, rejected: 0 };
 
 /** Arestas derivadas dos parâmetros — o autor não precisa declarar links à mão. */
 export interface Edge {

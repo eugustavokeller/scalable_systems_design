@@ -23,6 +23,7 @@ export const ORDER = [
   'rate-limiting',
   'timeouts-e-retries',
   'circuit-breaker',
+  'bulkhead',
 ] as const;
 
 const modules = import.meta.glob<{ lesson: Lesson }>('./lessons/*.ts', { eager: true });

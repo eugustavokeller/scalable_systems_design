@@ -163,3 +163,24 @@ describe('falha metaestável e breaker', () => {
     expect(storm(true).byGroup.checkout.errorRate).toBeLessThan(2);
   });
 });
+
+describe('bulkhead (callConcurrency)', () => {
+  it('timeout longo não impede a cascata; o bulkhead impede', () => {
+    const slow = { serviceMs: 3000 };
+    expect(runFor(shop({ callTimeoutMs: 2000 }, slow), 15_000).byGroup.catalogo.errorRate).toBeGreaterThan(20);
+    const s = runFor(shop({ callTimeoutMs: 2000, callConcurrency: 4 }, slow), 15_000);
+    expect(s.byGroup.catalogo.errorRate).toBeLessThan(1);
+    expect(s.nodes.app.rejected!).toBeGreaterThan(5);
+  });
+
+  it('bulkhead pequeno demais recusa tráfego normal', () => {
+    const s = runFor(shop({ callConcurrency: 1 }, { serviceMs: 400, concurrency: 32 }), 10_000);
+    expect(s.byGroup.checkout.errorRate).toBeGreaterThan(30);
+    expect(s.byGroup.catalogo.errorRate).toBe(0);
+  });
+
+  it('com fallback, a recusa vira resposta degradada', () => {
+    const s = runFor(shop({ callTimeoutMs: 2000, callConcurrency: 4, fallback: true }, { serviceMs: 3000 }), 12_000);
+    expect(s.degradedRate!).toBeGreaterThan(0.1);
+  });
+});

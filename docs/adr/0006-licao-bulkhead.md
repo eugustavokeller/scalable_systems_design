@@ -1,6 +1,6 @@
 # ADR 0006: Lição "Bulkhead" (isolar recursos por dependência)
 
-- **Status:** proposto (implementação começou pelas recomendações; ver "Perguntas em aberto")
+- **Status:** implementado pelas recomendações; aguarda a confirmação do Gustavo nas "Perguntas em aberto"
 - **Data:** 2026-11-19
 - **Afeta:** `src/lib/sim` (motor), `src/lib/metrics.ts`, `src/course/lessons/bulkhead.ts`, `src/course/glossary/bulkhead.ts`, `src/course/curriculum.ts`, `src/components/Lab.tsx`
 
@@ -45,6 +45,12 @@ Testes: cascata com timeout longo; com `callConcurrency`, catálogo sem erros; K
 ## 3. Laboratório
 
 Sem topologia nova: a 8 ("Dependência instável") ganha o controle `callConcurrency` no inspetor do app (pergunta 2).
+
+## Revisões depois da implementação (2026-11-19)
+
+- **R1. Desafio.** Com 20 checkouts/s, sem bulkhead o catálogo só falhava em ondas (0 a 38% de erro), e o estado inicial chegava a passar. Com 24/s, os checkouts querem ~20 das 16 vagas. A meta ganhou "p95 do catálogo < 150 ms", que separa a loja saturada (fila) da isolada. Resolve com 12 a 14 vagas; 4 ou 8 não dão a vazão do checkout.
+- **R2. Fallback não zera os erros no passo 4.** Os checkouts que conseguem vaga esperam os 2 s do timeout da loja, e o app do cliente também desiste em 2 s: a resposta degradada chega tarde. Os erros caem de >90% para ~7%; o texto diz isso.
+- **R3. O bulkhead é checado depois do breaker.** Se o breaker libera uma sonda e o bulkhead a recusa, a sonda é gasta. Não acontece nos cenários (as lições não combinam os dois com o bulkhead cheio).
 
 ## Perguntas em aberto (decisões do Gustavo)
 

@@ -159,6 +159,7 @@ const PRESETS: Preset[] = [
             downstream: 'frete',
             downstreamKinds: ['heavy'],
             callTimeoutMs: 5000,
+            callConcurrency: 16,
             breaker: false,
             breakerThreshold: 50,
             breakerOpenMs: 3000,
@@ -304,6 +305,7 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
       ...(n.params.callTimeoutMs != null || n.params.breaker != null
         ? ([
             { type: 'slider', node: id, param: 'callTimeoutMs', label: 'Timeout da chamada', min: 100, max: 5000, step: 100, unit: 'ms' },
+            { type: 'slider', node: id, param: 'callConcurrency', label: 'Vagas para a dependência (bulkhead)', min: 1, max: 32, step: 1 },
             { type: 'toggle', node: id, param: 'breaker', label: 'Circuit breaker' },
             { type: 'slider', node: id, param: 'breakerThreshold', label: 'Limiar do breaker', min: 1, max: 90, step: 1, unit: '%' },
             { type: 'slider', node: id, param: 'breakerOpenMs', label: 'Tempo aberto', min: 500, max: 10_000, step: 500, unit: 'ms' },
@@ -480,6 +482,7 @@ function InspectorStats({ id, snap }: { id: string; snap: ReturnType<typeof useS
   if (m.limited != null) rows.push(['Limitados/s', Math.round(m.limited).toString()]);
   if (m.ryw != null) rows.push(['Escrita própria sumida', `${Math.round(m.ryw * 100)}%`]);
   if (m.monotonic != null) rows.push(['Voltas no tempo', `${Math.round(m.monotonic * 100)}%`]);
+  if (m.rejected != null) rows.push(['Recusas/s (bulkhead)', Math.round(m.rejected).toString()]);
   if (m.breaker) rows.push(['Circuito', BREAKER_LABEL[m.breaker]]);
   if (m.breakerOpens != null) rows.push(['Aberturas (janela)', String(m.breakerOpens)]);
   return (

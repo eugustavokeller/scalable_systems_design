@@ -112,6 +112,8 @@ export interface NodeParams {
   downstreamKinds?: ReqKind[];
   /** Timeout da chamada ao próximo salto (ausente = espera para sempre). A dependência não cancela o trabalho. */
   callTimeoutMs?: number;
+  /** Bulkhead: máximo de chamadas simultâneas ao próximo salto; acima disso, falha na hora com `full`. */
+  callConcurrency?: number;
   /** Circuit breaker na chamada ao próximo salto. */
   breaker?: boolean;
   /** % de falhas na janela que abre o circuito. */
@@ -226,6 +228,8 @@ export interface NodeMetrics {
   monotonic?: number | null;
   backlog?: number;
   limited?: number;
+  /** server com `callConcurrency`: recusas por segundo pelo bulkhead. */
+  rejected?: number;
   /** Shard fora de uso (além do `shardCount` do roteador). */
   inactive?: boolean;
   /** server com `breaker`: estado atual do circuito. */
