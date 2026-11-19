@@ -6,6 +6,7 @@ export const CHAPTERS: Chapter[] = [
   { id: 'dados', num: '03', title: 'Dados', blurb: 'Réplicas, consistência, partições e quórum.', hue: 'var(--hue-violet)' },
   { id: 'comunicacao', num: '04', title: 'Comunicação', blurb: 'Filas, idempotência e eventos.', hue: 'var(--hue-amber)' },
   { id: 'confiabilidade', num: '05', title: 'Confiabilidade', blurb: 'Limites, timeouts e falhas em cascata.', hue: 'var(--hue-rose)' },
+  { id: 'casos', num: '06', title: 'Estudos de caso', blurb: 'Projetos de ponta a ponta que juntam tudo.', hue: 'var(--hue-green)' },
 ];
 
 /** Ordem do curso. Adicionar uma lição = criar o arquivo + colocar o slug aqui. */
@@ -31,6 +32,7 @@ export const ORDER = [
   'timeouts-e-retries',
   'circuit-breaker',
   'bulkhead',
+  'encurtador',
 ] as const;
 
 const modules = import.meta.glob<{ lesson: Lesson }>('./lessons/*.ts', { eager: true });

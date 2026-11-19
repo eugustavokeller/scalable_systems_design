@@ -118,7 +118,7 @@ export interface Lesson {
   quiz: QuizQuestion[];
 }
 
-export type ChapterId = 'fundamentos' | 'escala' | 'dados' | 'comunicacao' | 'confiabilidade';
+export type ChapterId = 'fundamentos' | 'escala' | 'dados' | 'comunicacao' | 'confiabilidade' | 'casos';
 
 export interface Chapter {
   id: ChapterId;
