@@ -58,6 +58,7 @@ export const lesson: Lesson = {
       watch: ['p95', 'errorRate', 'dbRps', 'throughput'],
       controls: [{ type: 'slider', node: 'users', param: 'rps', label: 'Pedidos por segundo', min: 40, max: 300, step: 10, unit: '/s' }],
       highlight: ['db'],
+      resources: ['db'],
     },
     {
       kind: 'solucao',
@@ -148,6 +149,7 @@ export const lesson: Lesson = {
       watch: ['errorRate', 'p95', 'dbRps', 'hitRate'],
       controls: [{ type: 'down', node: 'cache', label: 'Cache' }],
       highlight: ['cache', 'db'],
+      resources: ['db'],
     },
   ],
   quiz: [

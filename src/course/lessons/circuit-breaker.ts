@@ -51,7 +51,7 @@ export const lesson: Lesson = {
       body: [
         'A loja atende dois tipos de pedido. O **catálogo** só usa a própria loja. O **checkout** chama o serviço de frete para calcular a entrega. O frete é problema do checkout, certo?',
         'Aos 2 s o frete trava: cada cálculo passa a levar 3 segundos. Veja os erros do catálogo, que nunca chama o frete, subirem junto com os do checkout. A loja tem 16 vagas de execução, e cada checkout fica segurando a sua enquanto espera o frete. Em poucos segundos todas as vagas estão presas esperando, e o catálogo não tem onde rodar.',
-        'Isso é uma [[falha em cascata]]: o defeito de uma dependência se espalha para quem a chama e, dali, para tudo que divide recursos com ela. Use o controle para devolver o frete aos 60 ms normais e veja tudo voltar.',
+        'Olhe os recursos da loja: a CPU quase não trabalha. Não falta processador, faltam vagas, todas presas esperando. Isso é uma [[falha em cascata]]: o defeito de uma dependência se espalha para quem a chama e, dali, para tudo que divide recursos com ela. Use o controle para devolver o frete aos 60 ms normais e veja tudo voltar.',
       ],
       callout: {
         kind: 'alerta',
@@ -62,6 +62,7 @@ export const lesson: Lesson = {
       watch: ['errorRate@catalogo', 'errorRate@checkout', 'p95', 'throughput'],
       controls: [{ type: 'slider', node: 'frete', param: 'serviceMs', label: 'Tempo do frete', min: 60, max: 3000, step: 60, unit: 'ms' }],
       highlight: ['frete', 'app'],
+      resources: ['app'],
     },
     {
       kind: 'solucao',

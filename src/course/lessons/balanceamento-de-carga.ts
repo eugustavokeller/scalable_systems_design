@@ -79,6 +79,7 @@ export const lesson: Lesson = {
       },
       watch: ['p95', 'p99', 'errorRate', 'throughput'],
       highlight: ['c'],
+      resources: ['c'],
     },
     {
       kind: 'desafio',

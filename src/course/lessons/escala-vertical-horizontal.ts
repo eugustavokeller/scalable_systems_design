@@ -2,7 +2,7 @@ import { lb, pool, server, users } from '../builders';
 import type { Lesson } from '../types';
 
 /** Máquina grande: 4× os núcleos e CPU mais nova (≈25% mais rápida), por quase 8× o preço. */
-const big = { concurrency: 16, serviceMs: 30, costPerMonth: 1100 };
+const big = { concurrency: 16, vcpu: 16, serviceMs: 30, costPerMonth: 1100 };
 
 export const lesson: Lesson = {
   slug: 'escala-vertical-horizontal',
@@ -24,10 +24,11 @@ export const lesson: Lesson = {
       title: 'Um servidor no limite',
       body: [
         'O produto cresceu. O servidor único (4 núcleos, ~40 ms por pedido) aguenta uns 100 pedidos/s, e o tráfego de pico já chegou a 90.',
-        'Arraste a carga para 150 ou 200, o que o marketing promete para o mês que vem. Não há configuração que salve: falta capacidade. As duas saídas são uma máquina **maior** ou **mais** máquinas.',
+        'Arraste a carga para 150 ou 200, o que o marketing promete para o mês que vem. Os recursos do servidor mostram a CPU cravada em 100%: não há configuração que salve, falta capacidade. As duas saídas são uma máquina **maior** ou **mais** máquinas.',
       ],
-      scenario: { nodes: [users('users', { target: 'app', rps: 90 }), server('app')] },
+      scenario: { nodes: [users('users', { target: 'app', rps: 90 }), server('app', { vcpu: 4 })] },
       watch: ['p95', 'errorRate', 'throughput', 'cost'],
+      resources: ['app'],
       controls: [{ type: 'slider', node: 'users', param: 'rps', label: 'Pedidos por segundo', min: 20, max: 250, step: 10, unit: '/s' }],
       highlight: ['app'],
     },
@@ -44,6 +45,7 @@ export const lesson: Lesson = {
       watch: ['p95', 'throughput', 'errorRate', 'cost'],
       controls: [{ type: 'slider', node: 'users', param: 'rps', label: 'Pedidos por segundo', min: 50, max: 700, step: 25, unit: '/s' }],
       highlight: ['big'],
+      resources: ['big'],
     },
     {
       kind: 'problema',

@@ -47,6 +47,7 @@ export const lesson: Lesson = {
         { type: 'slider', node: 'app', param: 'serviceMs', label: 'Trabalho por pedido', min: 100, max: 1500, step: 50, unit: 'ms' },
       ],
       highlight: ['app'],
+      resources: ['app'],
     },
     {
       kind: 'solucao',
@@ -85,6 +86,7 @@ export const lesson: Lesson = {
         solution: [{ node: 'w', param: 'concurrency', value: 10 }],
       },
       highlight: ['w'],
+      resources: ['w'],
     },
     {
       kind: 'experimento',

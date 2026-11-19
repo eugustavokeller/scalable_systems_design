@@ -82,6 +82,7 @@ export const lesson: Lesson = {
       watch: ['p95', 'errorRate', 'dbRps', 'throughput'],
       controls: [rpsSlider(300)],
       highlight: ['primary'],
+      resources: ['primary'],
     },
     {
       kind: 'solucao',
@@ -178,6 +179,7 @@ export const lesson: Lesson = {
       watch: ['p95', 'errorRate', 'throughput', 'dbRps'],
       controls: [writeSlider(0.6)],
       highlight: ['primary'],
+      resources: ['primary'],
     },
   ],
   quiz: [

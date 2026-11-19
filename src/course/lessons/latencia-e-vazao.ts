@@ -31,6 +31,7 @@ export const lesson: Lesson = {
         { type: 'slider', node: 'users', param: 'rps', label: 'Pedidos por segundo', min: 10, max: 90, step: 5, unit: '/s' },
       ],
       highlight: ['app'],
+      resources: ['app'],
     },
     {
       kind: 'problema',
@@ -63,6 +64,7 @@ export const lesson: Lesson = {
       watch: ['p95', 'p50', 'throughput', 'errorRate'],
       controls: [{ type: 'slider', node: 'users', param: 'rps', label: 'Pedidos por segundo', min: 10, max: 130, step: 5, unit: '/s' }],
       highlight: ['app'],
+      resources: ['app'],
     },
     {
       kind: 'tecnica',
@@ -116,6 +118,7 @@ export const lesson: Lesson = {
       watch: ['throughput', 'p95', 'errorRate'],
       controls: [{ type: 'slider', node: 'users', param: 'rps', label: 'Pedidos por segundo', min: 20, max: 200, step: 10, unit: '/s' }],
       highlight: ['app'],
+      resources: ['app'],
     },
     {
       kind: 'desafio',
