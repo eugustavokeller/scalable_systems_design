@@ -14,6 +14,7 @@ import type {
   ReqKind,
   Scenario,
   ShardStrategy,
+  Slo,
   Snapshot,
 } from './types';
 
@@ -1169,6 +1170,7 @@ export class Sim {
     this.seed = scenario.seed ?? 7;
     this.rng = mulberry32(this.seed);
     this.windowMs = scenario.windowMs ?? 3000;
+    this.slo = scenario.slo;
     for (const raw of scenario.nodes) {
       // máquina do catálogo entre os padrões e os valores explícitos do nó (que vencem)
       const spec: NodeSpec = { ...raw, params: { ...DEFAULTS[raw.kind], ...machineParams(raw.params.machine), ...raw.params } };
@@ -1327,9 +1329,35 @@ export class Sim {
   }
   recordFinal(c: Completion) {
     this.finals.push(c);
+    if (this.slo) {
+      this.sloLog.push({ t: c.t, good: c.ok && c.lat <= this.slo.latencyMs ? 1 : 0 });
+      if (this.sloLog.length > 200_000) this.sloLog = this.sloLog.filter((e) => e.t > this.now - this.slo!.budgetWindowMs);
+    }
   }
+  /** SLO do cenário e o histórico de pedidos bons/ruins na janela do orçamento. */
+  private slo?: Slo;
+  private sloLog: { t: number; good: 0 | 1 }[] = [];
   recordJob(lat: number, q?: string) {
     this.jobs.push({ t: this.now, lat, q });
+  }
+
+  /** SLI na janela das métricas, burn rate e orçamento restante na janela do orçamento. */
+  private sloMetrics(): Pick<Snapshot, 'sloGood' | 'burnRate' | 'budgetLeft'> {
+    const slo = this.slo;
+    if (!slo) return { sloGood: null, burnRate: null, budgetLeft: null };
+    const now = this.now;
+    this.sloLog = this.sloLog.filter((e) => e.t > now - slo.budgetWindowMs);
+    const recent = this.sloLog.filter((e) => e.t > now - this.windowMs);
+    const good = recent.length ? recent.reduce((a, e) => a + e.good, 0) / recent.length : null;
+    const allowed = 1 - slo.target;
+    const total = this.sloLog.length;
+    const bad = total - this.sloLog.reduce((a, e) => a + e.good, 0);
+    return {
+      sloGood: good,
+      burnRate: good == null ? null : (1 - good) / allowed,
+      // orçamento: erros permitidos na janela = (1 − alvo) × pedidos da janela
+      budgetLeft: total ? 1 - bad / Math.max(1e-9, allowed * total) : 1,
+    };
   }
 
   /** Avança a simulação até `t` (ms), processando todos os eventos no caminho. */
@@ -1587,6 +1615,7 @@ export class Sim {
           ? this.fanoutLog.reduce((a, e) => a + e.hedged, 0) / this.fanoutLog.length
           : 0
         : null,
+      ...this.sloMetrics(),
       duplicateRate: this.effectLog.length ? Math.min(1, dups / Math.max(1, firsts)) : null,
       quorumStaleRate: [...this.nodes.values()].some((n) => n.p.replicas?.length)
         ? this.quorumLog.length

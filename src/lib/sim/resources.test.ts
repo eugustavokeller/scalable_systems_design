@@ -162,3 +162,24 @@ describe('pool de conexões', () => {
     expect(none.errorRate).toBeGreaterThan(30);
   });
 });
+
+describe('SLO', () => {
+  const slo = { latencyMs: 200, target: 0.99, budgetWindowMs: 60_000 };
+  it('sem SLO, as métricas ficam null', () => {
+    const s = run(app({ rps: 50 }, {}));
+    expect(s.sloGood).toBeNull();
+    expect(s.burnRate).toBeNull();
+  });
+  it('fila conta como pedido ruim mesmo sem erro, e o orçamento fica negativo', () => {
+    const sim = new Sim({ nodes: app({ rps: 135 }, { concurrency: 8, serviceMs: 60 }), slo });
+    for (let t = 1000; t <= 20_000; t += 1000) {
+      sim.advanceTo(t);
+      sim.snapshot();
+    }
+    const s = sim.snapshot();
+    expect(s.errorRate).toBe(0);
+    expect(s.sloGood!).toBeLessThan(0.5);
+    expect(s.burnRate!).toBeGreaterThan(10);
+    expect(s.budgetLeft!).toBeLessThan(0);
+  });
+});

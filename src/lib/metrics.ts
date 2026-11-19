@@ -74,6 +74,25 @@ export const METRICS: Record<MetricKey, MetricDef> = {
     fmt: (v) => pct(v == null ? null : v * 100),
     level: (v) => (v == null ? 'none' : v < 0.15 ? 'good' : v < 0.5 ? 'warn' : 'bad'),
   },
+  sloGood: {
+    label: 'Pedidos bons (SLI)',
+    hint: 'Fração dos pedidos que deram certo e responderam abaixo do limite de latência do SLO.',
+    fmt: (v) => (v == null ? '—' : `${dec(v * 100, v > 0.99 ? 2 : 1)}%`),
+    higherIsBetter: true,
+  },
+  burnRate: {
+    label: 'Burn rate',
+    hint: 'Velocidade de consumo do orçamento de erros: 1× gasta o orçamento exatamente no prazo; 10× acaba com ele em um décimo do tempo.',
+    fmt: (v) => (v == null ? '—' : `${dec(v, v < 10 ? 1 : 0)}×`),
+    level: (v) => (v == null ? 'none' : v <= 1 ? 'good' : v <= 5 ? 'warn' : 'bad'),
+  },
+  budgetLeft: {
+    label: 'Orçamento restante',
+    hint: 'Quanto do orçamento de erros da janela ainda sobra. Abaixo de zero, o SLO foi quebrado.',
+    fmt: (v) => (v == null ? '—' : `${Math.round(v * 100)}%`),
+    level: (v) => (v == null ? 'none' : v > 0.5 ? 'good' : v > 0 ? 'warn' : 'bad'),
+    higherIsBetter: true,
+  },
   hedgeRate: {
     label: 'Pedidos de reserva',
     hint: 'Fração das chamadas a backends que demoraram mais que o limite e ganharam uma segunda cópia: carga extra nos backends.',

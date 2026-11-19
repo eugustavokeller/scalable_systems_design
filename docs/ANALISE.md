@@ -56,6 +56,6 @@ Achados que surgiram do modelo e viraram conteúdo:
 
 ## Escopo
 
-- O original tem 41 lições em 21 idiomas; esta versão tem **20 lições em PT-BR**, todas com simulação, desafios e quiz. O formato de conteúdo está pronto para crescer (`docs/PADROES.md`).
+- O original tem 41 lições em 21 idiomas; esta versão tem **21 lições em PT-BR**, todas com simulação, desafios e quiz. O formato de conteúdo está pronto para crescer (`docs/PADROES.md`).
 - Todo o texto foi escrito do zero. Nenhum texto, arte ou marca do original foi copiado.
 - Limites conhecidos do motor: réplicas não recebem carga de escrita; o servidor não cancela pedidos cujo cliente desistiu (é isso que gera a falha metaestável, de propósito); o rate limiter é só por cliente; não há replicação síncrona com líder (ADR 0001); quórum sem líder existe desde o ADR 0004, sem hinted handoff nem anti-entropia em segundo plano.

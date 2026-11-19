@@ -220,8 +220,20 @@ export interface NodeSpec {
   group?: string;
 }
 
+/** Objetivo de nível de serviço (roteiro 2, item 6). */
+export interface Slo {
+  /** Um pedido é "bom" se deu certo e respondeu abaixo deste tempo (ms). */
+  latencyMs: number;
+  /** Fração de pedidos bons prometida (ex.: 0.99). */
+  target: number;
+  /** Janela do orçamento de erros (ms de simulação; os "30 dias" acelerados). */
+  budgetWindowMs: number;
+}
+
 export interface Scenario {
   nodes: NodeSpec[];
+  /** Com SLO, o snapshot traz sloGood, burnRate e budgetLeft. */
+  slo?: Slo;
   seed?: number;
   /** Janela das métricas, em ms de simulação. */
   windowMs?: number;
@@ -323,6 +335,12 @@ export interface Snapshot {
   monotonicRate: number | null;
   /** Fração (0..1) das leituras concluídas em banco que foram servidas por um primário. */
   primaryReadRate: number | null;
+  /** Fração (0..1) de pedidos bons (ok e abaixo do limite de latência do SLO) na janela. `null` sem SLO. */
+  sloGood: number | null;
+  /** Velocidade de consumo do orçamento: (1 − bons) ÷ (1 − alvo) na janela. 1 = gasta exatamente o orçamento. */
+  burnRate: number | null;
+  /** Fração (pode ficar negativa) do orçamento de erros que ainda resta na janela do orçamento. */
+  budgetLeft: number | null;
   /** Fração (0..1) das chamadas de fan-out que precisaram de pedido de reserva. `null` sem fan-out. */
   hedgeRate: number | null;
   /** Fração (0..1) das operações com efeito na janela que foram aplicadas mais de uma vez. `null` sem efeitos. */
