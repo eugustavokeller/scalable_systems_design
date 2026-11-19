@@ -790,7 +790,7 @@ class Queue extends SimNode {
         if (settled) return;
         settled = true;
         this.inflight--;
-        if (ok) this.sim.recordJob(this.sim.now - item.req.born);
+        if (ok) this.sim.recordJob(this.sim.now - item.req.born, this.id);
         else this.backlog.unshift(item); // at-least-once: volta para a fila
         this.sim.after(ok ? 0 : 50, () => this.dispatch());
       };
@@ -963,7 +963,7 @@ export class Sim {
   private heap = new EventHeap();
   private nodes = new Map<string, SimNode>();
   private finals: Completion[] = [];
-  private jobs: { t: number; lat: number }[] = [];
+  private jobs: { t: number; lat: number; q?: string }[] = [];
   private ids = 0;
   private hopSink: Hop[] = [];
   private prev = new Map<string, { t: number; c: Counters; util: number; rps: number }>();
@@ -1121,8 +1121,8 @@ export class Sim {
   recordFinal(c: Completion) {
     this.finals.push(c);
   }
-  recordJob(lat: number) {
-    this.jobs.push({ t: this.now, lat });
+  recordJob(lat: number, q?: string) {
+    this.jobs.push({ t: this.now, lat, q });
   }
 
   /** Avança a simulação até `t` (ms), processando todos os eventos no caminho. */
@@ -1262,6 +1262,10 @@ export class Sim {
         }
       }
       if (n instanceof Queue) {
+        m.jobP95 = percentile(
+          this.jobs.filter((j) => j.q === n.id).map((j) => j.lat).sort((a, b) => a - b),
+          95,
+        );
         m.backlog = n.queueLen();
         backlog = (backlog ?? 0) + n.queueLen();
       }

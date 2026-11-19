@@ -1,6 +1,6 @@
 # ADR 0008: Lição "Publicar e assinar" (eventos e desacoplamento)
 
-- **Status:** proposto (implementação começou pelas recomendações; ver "Perguntas em aberto")
+- **Status:** implementado pelas recomendações; aguarda a confirmação do Gustavo nas "Perguntas em aberto"
 - **Data:** 2026-11-19
 - **Afeta:** `src/lib/sim` (motor), `src/course/lessons/pub-sub.ts`, `src/course/glossary/pub-sub.ts`, `src/course/curriculum.ts`, `src/components/Lab.tsx`, `src/components/SimView.tsx`
 
@@ -31,6 +31,11 @@ O motor já tem quase tudo: o `fanout` do ADR 0007 chama vários nós em paralel
 ## 3. Laboratório
 
 Topologia 13 "Eventos": `users` → `checkout` (fan-out para 4 filas, 3 ativas) → filas → workers. Painel: `p95`, `errorRate`, `backlog`, `jobLatency`, `throughput`. O diagrama mostra backlog e atraso por fila.
+
+## Revisões depois da implementação (2026-11-19)
+
+- **R1. Metas do desafio por fila.** Com metas globais (backlog total e `jobLatency`), consertar só um dos dois assinantes ainda passava por alguns segundos, porque o backlog do outro demora a acumular. A meta passou a ser "p95 do tempo do job < 2 s em **cada** fila" (via `jobP95`) e backlog total < 10, e o cenário começa com 1 worker de e-mail e 2 de analytics.
+- **R2. Fixtures de regressão.** O `jobP95` novo aparece nas filas das lições antigas. O teste de regressão ignora esse campo; todos os outros números seguem idênticos.
 
 ## Perguntas em aberto (decisões do Gustavo)
 

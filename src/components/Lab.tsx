@@ -26,6 +26,14 @@ const QUORUM_Y = spread(3, 150);
 /** Backends da topologia `fanout`. */
 const FANOUT_IDS = Array.from({ length: 10 }, (_, i) => `b${i + 1}`);
 const FANOUT_Y = spread(10, 46);
+/** Assinantes da topologia `eventos`. */
+const EVENT_SUBS = [
+  { id: 'email', label: 'E-mail', ms: 300, workers: 4 },
+  { id: 'estoque', label: 'Estoque', ms: 40, workers: 2 },
+  { id: 'analytics', label: 'Analytics', ms: 600, workers: 6 },
+  { id: 'fraude', label: 'Antifraude', ms: 200, workers: 4 },
+];
+const EVENT_Y = spread(4, 120);
 
 const PRESETS: Preset[] = [
   {
@@ -234,6 +242,19 @@ const PRESETS: Preset[] = [
       ],
     },
   },
+  {
+    id: 'eventos',
+    name: 'Eventos',
+    blurb: 'O checkout publica "pedido pago" e cada assinante consome da própria fila. Derrube um, subdimensione outro, ative um novo.',
+    scenario: {
+      nodes: [
+        users('users', { target: 'chk', rps: 8 }, { label: 'Compradores' }),
+        server('chk', { concurrency: 64, serviceMs: 10, fanout: EVENT_SUBS.map((s) => `q-${s.id}`), fanoutCount: 3 }, { label: 'Checkout' }),
+        ...EVENT_SUBS.map((s, i) => queue(`q-${s.id}`, { worker: `w-${s.id}` }, { label: `Fila ${s.label.toLowerCase()}`, y: EVENT_Y[i] })),
+        ...EVENT_SUBS.map((s, i) => worker(`w-${s.id}`, { concurrency: s.workers, serviceMs: s.ms }, { label: s.label, x: COL.data, y: EVENT_Y[i] })),
+      ],
+    },
+  },
 ];
 
 const SHARD_STRATEGY = [
@@ -387,6 +408,8 @@ function hasSessions(s: Scenario) {
 }
 
 function metricsFor(s: Scenario): WatchKey[] {
+  if (s.nodes.some((n) => n.kind === 'queue') && s.nodes.some((n) => n.params.fanout?.length))
+    return ['p95', 'errorRate', 'backlog', 'jobLatency', 'throughput'];
   if (s.nodes.some((n) => n.params.fanout?.length)) return ['p50', 'p95', 'p99', 'hedgeRate', 'throughput'];
   if (s.nodes.some((n) => n.params.visibilityMs != null)) return ['duplicateRate', 'amplification', 'backlog', 'jobLatency', 'errorRate', 'p95'];
   if (s.nodes.some((n) => n.params.replicas?.length))

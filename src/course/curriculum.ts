@@ -21,6 +21,7 @@ export const ORDER = [
   'quorum',
   'filas',
   'idempotencia',
+  'pub-sub',
   'rate-limiting',
   'timeouts-e-retries',
   'circuit-breaker',

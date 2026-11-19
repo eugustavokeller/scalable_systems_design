@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { edgesOf, type Edge } from '@/lib/sim/engine';
 import type { Sim } from '@/lib/sim/engine';
 import type { NodeSpec, Scenario, Snapshot } from '@/lib/sim/types';
-import { fmtNum } from '@/lib/metrics';
+import { fmtMs, fmtNum } from '@/lib/metrics';
 import { iconPath } from './Icon';
 
 export const VIEW_W = 1000;
@@ -110,7 +110,7 @@ function subtitle(n: NodeSpec, snap: Snapshot | null, sim: Sim | null): string {
     case 'cache':
       return `acerto ${Math.round((m.hitRate ?? 0) * 100)}% · ${fmtNum(m.queue)} itens`;
     case 'queue':
-      return `${fmtNum(m.backlog ?? 0)} na fila`;
+      return `${fmtNum(m.backlog ?? 0)} na fila${m.jobP95 != null ? ` · ${fmtMs(m.jobP95)}` : ''}`;
     case 'limiter':
       return p('enabled') ? `${p('perClientRps')}/s por cliente` : 'desligado';
     case 'db':

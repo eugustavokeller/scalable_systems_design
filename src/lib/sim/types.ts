@@ -237,6 +237,8 @@ export interface NodeMetrics {
   /** Réplica/db: fração das leituras com sessão que voltaram no tempo (na janela). */
   monotonic?: number | null;
   backlog?: number;
+  /** Fila: p95 do tempo do job (do pedido até o fim no worker) só desta fila, na janela. `null` sem jobs. */
+  jobP95?: number | null;
   limited?: number;
   /** server com `callConcurrency`: recusas por segundo pelo bulkhead. */
   rejected?: number;
