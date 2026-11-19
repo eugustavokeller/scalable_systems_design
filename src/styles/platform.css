@@ -1,0 +1,182 @@
+/* ==========================================================================
+   Páginas da plataforma: painel do aluno e certificado.
+   Só tokens (ver tokens.css), nenhuma cor literal.
+   ========================================================================== */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.page-head {
+  margin-bottom: var(--s-8);
+}
+.page-head .h2 {
+  margin: var(--s-1) 0 0;
+}
+
+/* ---- painel ---- */
+.dash {
+  display: grid;
+  gap: var(--s-6);
+}
+.dash__kpis {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--s-3);
+  margin: 0;
+}
+.dash__kpi {
+  padding: var(--s-4) var(--s-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.dash__kpi dt {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.dash__kpi dd {
+  margin: var(--s-1) 0 var(--s-3);
+  font: 600 var(--text-xl) / 1.1 var(--font-mono);
+  letter-spacing: -0.02em;
+}
+.dash__kpi small {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.dash__bar {
+  display: block;
+  height: 5px;
+  border-radius: 5px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.dash__bar i {
+  display: block;
+  height: 100%;
+  background: var(--good);
+  transition: width var(--dur-slow) var(--ease-out);
+}
+.dash__cert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-4) var(--s-5);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-2);
+}
+.dash__cert--ok {
+  border: 1px solid var(--good);
+  background: var(--good-soft);
+  color: var(--text);
+}
+.dash__chapter {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.dash__chapter header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-5);
+  border-bottom: 1px solid var(--border);
+  border-left: 3px solid var(--chapter);
+}
+.dash__chapter h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  flex: 1;
+}
+.dash__count {
+  font: 600 var(--text-xs) / 1 var(--font-mono);
+  color: var(--muted);
+}
+.dash__chapter ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dash__chapter li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-1) var(--s-4);
+  padding: var(--s-3) var(--s-5);
+}
+.dash__chapter li + li {
+  border-top: 1px solid var(--border);
+}
+.dash__chapter li a {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  text-decoration: none;
+}
+.dash__chapter li a:hover .dash__title {
+  color: var(--accent-strong);
+}
+.dash__dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+}
+li[data-state='started'] .dash__dot {
+  border-color: var(--warn);
+  background: linear-gradient(90deg, var(--warn) 50%, transparent 50%);
+}
+li[data-state='done'] .dash__dot {
+  border-color: var(--good);
+  background: var(--good);
+}
+.dash__meta {
+  display: flex;
+  gap: var(--s-4);
+  font: 400 var(--text-xs) / 1.4 var(--font-mono);
+  color: var(--muted);
+}
+.dash__backup h2 {
+  margin: 0 0 var(--s-1);
+  font-size: var(--text-md);
+}
+.dash__backup p {
+  margin: 0 0 var(--s-3);
+  max-width: 64ch;
+}
+.dash__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+}
+.dash__msg {
+  margin-top: var(--s-3);
+  font-size: var(--text-sm);
+}
+.dash__msg--good {
+  color: var(--good);
+}
+.dash__msg--bad {
+  color: var(--bad);
+}
+
+@media (max-width: 760px) {
+  .dash__kpis {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .dash__chapter li,
+  .dash__chapter header {
+    padding-inline: var(--s-4);
+  }
+}

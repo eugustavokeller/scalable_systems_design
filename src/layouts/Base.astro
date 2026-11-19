@@ -61,6 +61,7 @@ const canonical = new URL(path, Astro.site).href;
         <nav class="topnav" aria-label="Principal">
           <a href="/#curso" aria-current={path.startsWith('/licoes') ? 'page' : undefined}>Curso</a>
           <a href="/lab" aria-current={path.startsWith('/lab') ? 'page' : undefined}>Laboratório</a>
+          <a href="/progresso" aria-current={path.startsWith('/progresso') || path.startsWith('/certificado') ? 'page' : undefined}>Progresso</a>
         </nav>
         <button class="searchbtn" type="button" id="open-search" aria-label="Buscar (⌘K)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15zM16 16l5 5"></path></svg>

@@ -15,6 +15,8 @@ export interface Progress {
   /** slug → lição concluída */
   done: Record<string, true>;
   last?: { slug: string; step: number };
+  /** Nome escolhido pelo aluno para o certificado. */
+  name?: string;
 }
 
 const KEY = 'dss:progress';
@@ -83,7 +85,67 @@ export const progress = {
   reset() {
     save(EMPTY);
   },
+  setName(name: string) {
+    const s = progress.get();
+    const clean = name.replace(/\s+/g, ' ').trim().slice(0, 80);
+    save({ ...s, name: clean || undefined });
+  },
+  /** Backup do progresso (JSON legível), para levar a outro navegador. */
+  export(): string {
+    return JSON.stringify({ ...progress.get(), exportedAt: new Date().toISOString() }, null, 2);
+  },
+  /**
+   * Importa um backup e SOMA ao progresso atual (nunca apaga o que já existe aqui).
+   * Lança erro com mensagem para o aluno se o arquivo não for um backup válido.
+   */
+  import(text: string): Progress {
+    const next = mergeProgress(progress.get(), parseProgress(text));
+    save(next);
+    return next;
+  },
 };
+
+const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+
+/** Valida um backup. Ignora chaves com valor de tipo errado em vez de confiar no arquivo. */
+export function parseProgress(text: string): Progress {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error('O arquivo não é um JSON válido.');
+  }
+  if (!isObj(raw) || raw.v !== 1) throw new Error('Este arquivo não é um backup de progresso do curso.');
+  const pick = <T>(o: unknown, ok: (v: unknown) => v is T): Record<string, T> => {
+    const out: Record<string, T> = {};
+    if (isObj(o)) for (const [k, v] of Object.entries(o)) if (k.length <= 120 && ok(v)) out[k] = v;
+    return out;
+  };
+  const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  const yes = (v: unknown): v is true => v === true;
+  const last =
+    isObj(raw.last) && typeof raw.last.slug === 'string' && num(raw.last.step) ? { slug: raw.last.slug, step: raw.last.step } : undefined;
+  const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : undefined;
+  return { v: 1, seen: pick(raw.seen, num), challenges: pick(raw.challenges, yes), quiz: pick(raw.quiz, num), done: pick(raw.done, yes), last, name };
+}
+
+/** União dos dois progressos: o maior passo visto, a maior nota, tudo que foi concluído em qualquer um. */
+export function mergeProgress(a: Progress, b: Progress): Progress {
+  const max = (x: Record<string, number>, y: Record<string, number>) => {
+    const out = { ...x };
+    for (const [k, v] of Object.entries(y)) out[k] = Math.max(out[k] ?? 0, v);
+    return out;
+  };
+  return {
+    v: 1,
+    seen: max(a.seen, b.seen),
+    quiz: max(a.quiz, b.quiz),
+    challenges: { ...a.challenges, ...b.challenges },
+    done: { ...a.done, ...b.done },
+    last: a.last ?? b.last,
+    name: a.name ?? b.name,
+  };
+}
 
 export function useProgress(): Progress {
   return useSyncExternalStore(progress.subscribe, progress.get, () => EMPTY);
