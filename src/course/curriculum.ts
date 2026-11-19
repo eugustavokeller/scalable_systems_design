@@ -40,6 +40,7 @@ export const ORDER = [
   'rag',
   'tokens',
   'encurtador',
+  'assistente',
 ] as const;
 
 const modules = import.meta.glob<{ lesson: Lesson }>('./lessons/*.ts', { eager: true });
