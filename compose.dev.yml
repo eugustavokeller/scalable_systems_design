@@ -1,0 +1,83 @@
+# Ambiente local completo em Docker, o mais perto possível da produção (docker-compose.yml):
+# o site com acesso pago servido pelo Caddy, a API com SQLite, o e-mail preso no Mailpit e,
+# opcionalmente, o Stripe em modo de teste com o stripe-cli repassando os webhooks.
+#
+#   docker compose -f compose.dev.yml up --build        site em http://localhost:8080, e-mails em http://localhost:8025
+#   docker compose -f compose.dev.yml --profile stripe up --build   + stripe-cli (precisa de .env.dev, veja deploy/env.dev.example)
+#
+# O fluxo sem Docker (npm run dev + npm run api) continua igual; veja docs/DOCKER.md.
+name: sqe-dev
+
+services:
+  web:
+    build:
+      context: .
+      target: web
+      args:
+        SITE_URL: http://localhost:8080
+    ports:
+      - '8080:80'
+    volumes:
+      - ./deploy/Caddyfile.dev:/etc/caddy/Caddyfile:ro
+      - ./deploy/site.caddy:/etc/caddy/site.caddy:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      target: api
+    # o código da API vem do disco: editar server/*.ts reinicia o processo
+    command: ['node', '--watch', 'server/main.ts']
+    env_file:
+      - path: .env.dev
+        required: false
+    environment:
+      NODE_ENV: development
+      SITE_URL: http://localhost:8080
+      SMTP_HOST: mailpit
+      SMTP_PORT: '1025'
+      # o Mailpit aceita qualquer usuário: assim o login SMTP é exercitado como na produção
+      SMTP_USER: dev
+      SMTP_PASS: dev
+      MAIL_FROM: Sistemas que Escalam <curso@localhost>
+      ADMIN_TOKEN: dev-admin-token-somente-local-0000
+    volumes:
+      - ./server:/app/server:ro
+      - api_data:/data
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8787/api/health']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      - mailpit
+
+  # SMTP falso: a API manda o link de login por SMTP de verdade e ele aparece em http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    ports:
+      - '8025:8025'
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: '1'
+      MP_SMTP_AUTH_ALLOW_INSECURE: '1'
+
+  # só com --profile stripe: repassa os eventos do Stripe (modo de teste) para a API
+  stripe:
+    image: stripe/stripe-cli:v1.55.13
+    profiles: [stripe]
+    env_file:
+      - path: .env.dev
+        required: true
+    entrypoint: ['sh', '-c']
+    command:
+      - >-
+        exec stripe listen --api-key "$$STRIPE_SECRET_KEY"
+        --events checkout.session.completed,checkout.session.async_payment_succeeded,charge.refunded
+        --forward-to http://api:8787/api/stripe/webhook
+    depends_on:
+      - api
+
+volumes:
+  api_data:

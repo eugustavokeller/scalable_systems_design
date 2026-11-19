@@ -1,0 +1,9 @@
+# Ambiente local em Docker (compose.dev.yml): HTTP puro em :80, sem certificado e sem HSTS.
+{
+	auto_https off
+	admin off
+}
+
+:80 {
+	import site.caddy
+}

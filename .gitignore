@@ -7,3 +7,4 @@ playwright-report
 data/
 .env
 src/course/generated
+.env.dev

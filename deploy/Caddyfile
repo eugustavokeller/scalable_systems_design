@@ -1,47 +1,8 @@
 # HTTPS automático (Let's Encrypt) para o domínio em DOMAIN; www redireciona para o domínio principal.
+# As rotas ficam em site.caddy, as mesmas do ambiente local (Caddyfile.dev).
 {$DOMAIN} {
-	encode zstd gzip
-
-	handle /api/* {
-		reverse_proxy api:8787
-	}
-
-	# lições pagas completas (scripts/split-lessons.mjs): só com sessão que tem acesso
-	handle /conteudo/* {
-		forward_auth api:8787 {
-			uri /api/acesso
-		}
-		header Cache-Control "private, no-store"
-		root * /srv
-		file_server
-	}
-
-	handle {
-		root * /srv
-		try_files {path} {path}/ {path}.html
-		file_server
-	}
-
-	handle_errors 404 {
-		root * /srv
-		rewrite * /404.html
-		file_server
-	}
-
-	@assets path /_astro/*
-	header @assets Cache-Control "public, max-age=31536000, immutable"
-
-	@admin path /admin /admin/*
-	header @admin X-Robots-Tag "noindex, nofollow"
-
-	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		X-Content-Type-Options nosniff
-		Referrer-Policy strict-origin-when-cross-origin
-		Permissions-Policy "camera=(), microphone=(), geolocation=()"
-		X-Frame-Options DENY
-		-Server
-	}
+	import site.caddy
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 }
 
 www.{$DOMAIN} {

@@ -13,7 +13,7 @@ COPY . .
 RUN npm run build
 
 FROM caddy:2-alpine AS web
-COPY deploy/Caddyfile /etc/caddy/Caddyfile
+COPY deploy/Caddyfile deploy/site.caddy /etc/caddy/
 COPY --from=build /app/dist /srv
 
 FROM node:22-alpine AS api

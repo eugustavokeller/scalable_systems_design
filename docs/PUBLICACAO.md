@@ -17,6 +17,8 @@ npm run dev     # site em :4321, repassa /api para a API
 
 Para ver o bloqueio de pagamento no `npm run dev`, rode com `PUBLIC_PAYWALL=1 npm run dev`. Sem essa variável, todas as lições ficam abertas (é o padrão para quem escreve conteúdo).
 
+Para testar a plataforma como na produção (Caddy protegendo `/conteudo/*`, e-mail por SMTP no Mailpit e webhooks do Stripe em modo de teste), use `docker compose -f compose.dev.yml up --build`. O passo a passo está em [`DOCKER.md`](DOCKER.md).
+
 ## Na VPS (Hostinger, Ubuntu)
 
 1. Instale o Docker: `curl -fsSL https://get.docker.com | sh`.
