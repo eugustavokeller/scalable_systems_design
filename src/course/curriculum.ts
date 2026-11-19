@@ -15,6 +15,7 @@ export const ORDER = [
   'gargalo',
   'escala-vertical-horizontal',
   'balanceamento-de-carga',
+  'autoscaling',
   'cache',
   'cdn',
   'replicacao',

@@ -128,7 +128,9 @@ function subtitle(n: NodeSpec, snap: Snapshot | null, sim: Sim | null): string {
     case 'client':
       return `${fmtNum(p('rps') as number)} req/s`;
     case 'lb':
-      return `${STRATEGY_LABEL[p('strategy') as string] ?? 'round robin'}${p('healthChecks') ? ' · health' : ''}`;
+      return m.scaled
+        ? `${m.scaled.on} ligados${m.scaled.booting ? ` · +${m.scaled.booting} iniciando` : ''}`
+        : `${STRATEGY_LABEL[p('strategy') as string] ?? 'round robin'}${p('healthChecks') ? ' · health' : ''}`;
     case 'cache':
       return `acerto ${Math.round((m.hitRate ?? 0) * 100)}% · ${fmtNum(m.queue)} itens`;
     case 'queue':

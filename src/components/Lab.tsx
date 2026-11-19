@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { MISSIONS, getMission, type Mission } from '@/course/missions';
 import { playerHoldMs } from '@/course/types';
 import { progress, useProgress } from '@/lib/progress';
-import { COL, cache, db, lb, limiter, pool, queue, server, spread, users, worker } from '@/course/builders';
+import { COL, cache, db, ids, lb, limiter, pool, queue, server, spread, users, worker } from '@/course/builders';
 import type { Control } from '@/course/types';
 import type { NodeKind, NodeSpec, Scenario, WatchKey } from '@/lib/sim/types';
 import { ControlList } from './Controls';
@@ -236,6 +236,18 @@ const PRESETS: Preset[] = [
     },
   },
   {
+    id: 'autoscaling',
+    name: 'Autoscaling',
+    blurb: 'Até 10 servidores que ligam e desligam pela utilização. Mude a carga de repente e veja o tempo de boot cobrar o preço.',
+    scenario: {
+      nodes: [
+        users('users', { target: 'lb', rps: 150 }),
+        lb('lb', { targets: ids(10), strategy: 'least-conn', autoscale: true, asMin: 2, asMax: 10, asTarget: 0.6, asBootMs: 20_000 }),
+        ...pool(10),
+      ],
+    },
+  },
+  {
     id: 'pagamentos',
     name: 'Pagamentos',
     blurb: 'Retries e fila com prazo de confirmação. Encontre de onde vêm os efeitos duplicados e elimine-os.',
@@ -338,6 +350,14 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
         ],
       },
       { type: 'toggle', node: id, param: 'healthChecks', label: 'Health checks' },
+      ...(n.params.autoscale != null
+        ? ([
+            { type: 'toggle', node: id, param: 'autoscale', label: 'Autoscaling' },
+            { type: 'slider', node: id, param: 'asMin', label: 'Mínimo ligados', min: 1, max: n.params.targets?.length ?? 10, step: 1 },
+            { type: 'slider', node: id, param: 'asTarget', label: 'Utilização alvo', min: 0.3, max: 0.9, step: 0.05 },
+            { type: 'slider', node: id, param: 'asBootMs', label: 'Tempo de boot', min: 2000, max: 60_000, step: 1000, unit: 'ms' },
+          ] as Control[])
+        : []),
       down,
     ],
     server: [

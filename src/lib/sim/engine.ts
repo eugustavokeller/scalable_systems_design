@@ -699,6 +699,12 @@ class Station extends SimNode {
 
 class LoadBalancer extends SimNode {
   private rr = 0;
+  /** Autoscaling: quantos dos `targets` (os primeiros) estão ligados e quantos estão iniciando. */
+  on = 0;
+  booting = 0;
+  private lastScale = -Infinity;
+  private provisioned = false;
+  private lastBusy = new Map<string, number>();
   active = new Map<string, number>();
   healthy = new Map<string, boolean>();
   private fails = new Map<string, number>();
@@ -724,10 +730,70 @@ class LoadBalancer extends SimNode {
       this.sim.after(this.p.checkEveryMs ?? 400, loop);
     };
     this.sim.after(0, loop);
+    if (this.p.autoscale) {
+      this.on = Math.max(1, Math.min(this.p.targets?.length ?? 1, this.p.asMin ?? 1));
+      const scale = () => {
+        this.autoscaleTick();
+        this.sim.after(this.p.asEveryMs ?? 1000, scale);
+      };
+      this.sim.after(this.p.asEveryMs ?? 1000, scale);
+    }
+  }
+
+  /** Servidores que o LB usa: todos, ou os `on` primeiros com autoscaling. */
+  pool(): string[] {
+    const all = this.p.targets ?? [];
+    return this.p.autoscale ? all.slice(0, this.on) : all;
+  }
+
+  /**
+   * Autoscaler: mede a utilização média dos ligados no último intervalo e calcula quantos
+   * seriam precisos para ficar no alvo. Sobe na hora (os novos atendem depois de `asBootMs`);
+   * desce direto para o necessário, mas só depois do cooldown desde a última mudança.
+   */
+  private autoscaleTick() {
+    const p = this.p;
+    if (!p.autoscale) return;
+    const all = p.targets ?? [];
+    const max = Math.min(all.length, p.asMax ?? all.length);
+    const min = Math.max(1, Math.min(max, p.asMin ?? 1));
+    let util = 0;
+    const live = this.pool();
+    const dt = p.asEveryMs ?? 1000;
+    for (const id of live) {
+      const n = this.sim.node(id) as Station | undefined;
+      if (!n) continue;
+      const busy = n.utilIntegral();
+      util += (busy - (this.lastBusy.get(id) ?? busy)) / (dt * n.capacity());
+      this.lastBusy.set(id, busy);
+    }
+    util = live.length ? util / live.length : 0;
+    // primeira decisão: o mínimo já estava ligado antes do início (provisionado com antecedência)
+    if (!this.provisioned) {
+      this.provisioned = true;
+      this.on = Math.max(this.on, min);
+    }
+    const target = Math.max(0.05, Math.min(1, p.asTarget ?? 0.6));
+    const want = Math.max(min, Math.min(max, Math.ceil((this.on * util) / target)));
+    const now = this.sim.now;
+    if (want > this.on + this.booting) {
+      const add = want - this.on - this.booting;
+      this.booting += add;
+      this.lastScale = now;
+      this.sim.after(p.asBootMs ?? 20_000, () => {
+        this.booting -= add;
+        this.on = Math.min(max, this.on + add);
+      });
+    } else if (want < this.on && this.booting === 0 && now - this.lastScale >= (p.asCooldownMs ?? 20_000)) {
+      this.on = Math.max(min, want);
+      this.lastScale = now;
+    }
+    // máximo reduzido ao vivo desliga na hora; mínimo aumentado sobe pelo caminho normal (com boot)
+    if (this.on > max) this.on = max;
   }
 
   private pick(): string | undefined {
-    const pool = (this.p.targets ?? []).filter((t) => this.healthy.get(t) !== false);
+    const pool = this.pool().filter((t) => this.healthy.get(t) !== false);
     if (!pool.length) return undefined;
     const act = (t: string) => this.active.get(t) ?? 0;
     switch (this.p.strategy) {
@@ -1309,6 +1375,12 @@ export class Sim {
       const act = new Set(r.activeShards());
       for (const id of r.p.shards!) if (!act.has(id)) inactive.add(id);
     }
+    // autoscaling: servidores desligados não custam; os que estão iniciando custam, mas não atendem
+    for (const n of this.nodes.values()) {
+      if (!(n instanceof LoadBalancer) || !n.p.autoscale) continue;
+      const all = n.p.targets ?? [];
+      for (const id of all.slice(n.on + n.booting)) inactive.add(id);
+    }
     // fan-out: alvos além do `fanoutCount` também ficam "sem uso" (e, se forem filas, os workers delas)
     for (const n of this.nodes.values()) {
       const all = n.p.fanout;
@@ -1336,6 +1408,7 @@ export class Sim {
       const m: NodeMetrics = { util: Math.min(1, util), queue: n.queueLen(), rps, down: n.down };
       if (n instanceof LoadBalancer) {
         m.active = [...n.active.values()].reduce((s, v) => s + v, 0);
+        if (n.p.autoscale) m.scaled = { on: n.on, booting: n.booting };
       }
       if (n instanceof Cache) {
         const h = d('hits');

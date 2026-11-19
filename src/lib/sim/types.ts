@@ -70,6 +70,19 @@ export interface NodeParams {
   targets?: string[];
   lbMs?: number;
   healthChecks?: boolean;
+  /** Autoscaling (roteiro 2): o LB liga e desliga servidores de `targets` pela utilização média. */
+  autoscale?: boolean;
+  /** Mínimo e máximo de servidores ligados. */
+  asMin?: number;
+  asMax?: number;
+  /** Utilização média alvo (0..1). */
+  asTarget?: number;
+  /** Tempo para um servidor novo começar a atender (ms). */
+  asBootMs?: number;
+  /** Depois de escalar, espera este tempo antes de desligar servidores (ms). Padrão 20 s. */
+  asCooldownMs?: number;
+  /** De quanto em quanto tempo o autoscaler decide (ms). */
+  asEveryMs?: number;
   checkEveryMs?: number;
   unhealthyAfter?: number;
 
@@ -271,6 +284,8 @@ export interface NodeMetrics {
   bottleneck?: 'cpu' | 'ram' | 'net' | 'disk';
   /** server com `callConcurrency`: recusas por segundo pelo bulkhead. */
   rejected?: number;
+  /** LB com autoscaling: servidores ligados (atendendo) e iniciando. */
+  scaled?: { on: number; booting: number };
   /** Shard fora de uso (além do `shardCount` do roteador). */
   inactive?: boolean;
   /** server com `breaker`: estado atual do circuito. */

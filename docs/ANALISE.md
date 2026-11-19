@@ -40,7 +40,7 @@ Não há source map público (403), então tudo abaixo vem do bundle minificado.
 | Passivo | Cada passo declara **controles** (sliders, seletores, botões de falha) que mudam a simulação **ao vivo**, sem reiniciar. |
 | Sem checagem | **Desafios** com condições mensuráveis e estabilidade exigida, **quiz** no fim de cada lição. |
 | Conteúdo sem garantia | `lessons.test.ts` **prova** que todo desafio não começa resolvido e é resolvível, que todo termo do glossário existe e que todo passo roda. |
-| Menus mortos | Só existe o que funciona. O “Design Lab” virou o **Laboratório** real: 13 topologias, inspetor por componente e injeção de falhas. |
+| Menus mortos | Só existe o que funciona. O “Design Lab” virou o **Laboratório** real: 14 topologias, inspetor por componente e injeção de falhas. |
 | Bundle único | Astro gera **HTML estático por lição** e o JS só carrega nas ilhas interativas. |
 | `innerHTML` | Markup mínimo (`**`, `` ` ``, `[[termo]]`) convertido em elementos React. Nada vira HTML. |
 | SEO | Cada lição tem URL própria, `<title>`/description e um roteiro em texto renderizado no servidor. |
@@ -56,6 +56,6 @@ Achados que surgiram do modelo e viraram conteúdo:
 
 ## Escopo
 
-- O original tem 41 lições em 21 idiomas; esta versão tem **18 lições em PT-BR**, todas com simulação, desafios e quiz. O formato de conteúdo está pronto para crescer (`docs/PADROES.md`).
+- O original tem 41 lições em 21 idiomas; esta versão tem **19 lições em PT-BR**, todas com simulação, desafios e quiz. O formato de conteúdo está pronto para crescer (`docs/PADROES.md`).
 - Todo o texto foi escrito do zero. Nenhum texto, arte ou marca do original foi copiado.
 - Limites conhecidos do motor: réplicas não recebem carga de escrita; o servidor não cancela pedidos cujo cliente desistiu (é isso que gera a falha metaestável, de propósito); o rate limiter é só por cliente; não há replicação síncrona com líder (ADR 0001); quórum sem líder existe desde o ADR 0004, sem hinted handoff nem anti-entropia em segundo plano.
