@@ -60,3 +60,47 @@ describe('editor de topologia do Laboratório', () => {
     expect(candidates(s, q.id, f).map((n) => n.kind)).toEqual(['worker']);
   });
 });
+
+import { decodeScenario, encodeScenario, parseScenario, serialize } from './labEditor';
+
+describe('guardar e compartilhar topologias', () => {
+  const sample = (): Scenario => {
+    let s: Scenario = { nodes: [] };
+    const u = addNode(s, 'client');
+    s = u.scenario;
+    const a = addNode(s, 'server');
+    s = a.scenario;
+    s = setLink(s, u.id, 'target', a.id);
+    // como o editor captura do motor: padrões misturados
+    const sim = new Sim(s);
+    return { nodes: s.nodes.map((n) => ({ ...n, params: { ...sim.node(n.id)!.p, ...(n.id === a.id ? { machine: 'small' } : {}) } })) };
+  };
+
+  it('link: codifica e decodifica a mesma topologia, sem os padrões', () => {
+    const s = sample();
+    const hash = `#${encodeScenario(s)}`;
+    expect(hash.length).toBeLessThan(800);
+    const back = decodeScenario(hash)!;
+    expect(back.nodes.map((n) => n.id)).toEqual(s.nodes.map((n) => n.id));
+    expect(back.nodes[1].params.machine).toBe('small');
+    expect(back.nodes[1].params.serviceMs).toBeUndefined(); // igual ao padrão: fica de fora
+    expect(new Sim(back).node('client-1')!.p.target).toBe('server-1');
+  });
+
+  it('arquivo: serialize + parse ida e volta', () => {
+    const s = sample();
+    const back = parseScenario(JSON.parse(JSON.stringify(serialize(s))))!;
+    expect(back.nodes).toHaveLength(2);
+  });
+
+  it('rejeita conteúdo inválido ou hostil', () => {
+    expect(parseScenario(null)).toBeNull();
+    expect(parseScenario({ nodes: [] })).toBeNull();
+    expect(parseScenario({ nodes: [{ id: 'a', kind: 'mainframe', params: {} }] })).toBeNull();
+    expect(parseScenario({ nodes: [{ id: 'a b<script>', kind: 'server', params: {} }] })).toBeNull();
+    expect(parseScenario({ nodes: Array.from({ length: 41 }, (_, i) => ({ id: `n${i}`, kind: 'server', params: {} })) })).toBeNull();
+    const ok = parseScenario({ nodes: [{ id: 'a', kind: 'server', params: { serviceMs: 10, evil: { nested: 1 }, fn: 'x' } }] })!;
+    expect(ok.nodes[0].params).toEqual({ serviceMs: 10, fn: 'x' });
+    expect(decodeScenario('#t=@@@')).toBeNull();
+  });
+});

@@ -7,7 +7,21 @@ import { Icon } from './Icon';
 import { MetricStrip } from './Metrics';
 import { ResourceBars } from './Resources';
 import { MACHINES } from '@/lib/sim/machines';
-import { ADDABLE, KIND_LABEL, addNode, candidates, linkFields, removeNode, setLink, warnings, type LinkField } from './labEditor';
+import {
+  ADDABLE,
+  KIND_LABEL,
+  addNode,
+  candidates,
+  decodeScenario,
+  encodeScenario,
+  linkFields,
+  parseScenario,
+  removeNode,
+  serialize,
+  setLink,
+  warnings,
+  type LinkField,
+} from './labEditor';
 import { SimView } from './SimView';
 import { SPEEDS, useSimulation } from './useSimulation';
 
@@ -466,10 +480,25 @@ export default function Lab() {
   const [selected, setSelected] = useState<string | null>('users');
   /** Topologia em edição (modo "Montar"); null = modelo pronto. */
   const [custom, setCustom] = useState<{ scenario: Scenario; version: number } | null>(null);
+  /** Mensagem curta depois de copiar, exportar ou importar. */
+  const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
-    const saved = loadCustom();
-    if (saved?.nodes?.length) setCustom({ scenario: saved, version: 1 });
+    // link compartilhado (#t=…) tem prioridade sobre a topologia guardada neste navegador
+    const shared = decodeScenario(window.location.hash);
+    if (shared) {
+      setCustom({ scenario: shared, version: 1 });
+      saveCustom(shared);
+      setNotice('Topologia aberta a partir de um link.');
+      return;
+    }
+    const saved = parseScenario(loadCustom());
+    if (saved) setCustom({ scenario: saved, version: 1 });
   }, []);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   const scenario = custom?.scenario ?? preset.scenario;
   const sim = useSimulation({ scenario, speed, playing, resetKey: `${presetId}:${runs}:${custom ? `c${custom.version}` : 'p'}` });
@@ -489,9 +518,46 @@ export default function Lab() {
     setCustom((c) => ({ scenario: next, version: (c?.version ?? 0) + 1 }));
   };
   const startEditing = () => edit((s) => s);
+  /** A topologia atual com os ajustes feitos ao vivo (para link e arquivo). */
+  const current = (): Scenario => {
+    const live = sim.simRef.current;
+    return { ...scenario, nodes: scenario.nodes.map((n) => ({ ...n, params: { ...(live?.node(n.id)?.p ?? n.params) }, down: live ? live.isDown(n.id) : n.down })) };
+  };
+  const copyLink = async () => {
+    const url = `${window.location.origin}${window.location.pathname}#${encodeScenario(current())}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setNotice('Link copiado: quem abrir vê esta topologia.');
+    } catch {
+      window.location.hash = encodeScenario(current());
+      setNotice('Copie o endereço da barra do navegador para compartilhar.');
+    }
+  };
+  const exportFile = () => {
+    const blob = new Blob([JSON.stringify(serialize(current()), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'topologia.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const importFile = async (file: File | undefined) => {
+    if (!file || file.size > 200_000) return setNotice('Arquivo grande demais ou inválido.');
+    try {
+      const parsed = parseScenario(JSON.parse(await file.text()));
+      if (!parsed) return setNotice('Esse arquivo não é uma topologia válida.');
+      saveCustom(parsed);
+      setCustom((c) => ({ scenario: parsed, version: (c?.version ?? 0) + 1 }));
+      setSelected(parsed.nodes[0].id);
+      setNotice(`Topologia importada: ${parsed.nodes.length} componentes.`);
+    } catch {
+      setNotice('Esse arquivo não é uma topologia válida.');
+    }
+  };
   const stopEditing = () => {
     saveCustom(null);
     setCustom(null);
+    if (window.location.hash.includes('t=')) history.replaceState(null, '', window.location.pathname);
     setSelected(preset.scenario.nodes[0].id);
   };
   const issues = custom ? warnings(custom.scenario) : [];
@@ -557,6 +623,18 @@ export default function Lab() {
           </div>
           {custom && (
             <div className="builder" role="toolbar" aria-label="Adicionar componente">
+              <span className="builder__share">
+                <button type="button" className="btn btn--sm" onClick={copyLink}>
+                  Copiar link
+                </button>
+                <button type="button" className="btn btn--sm" onClick={exportFile}>
+                  Exportar
+                </button>
+                <label className="btn btn--sm">
+                  Importar
+                  <input type="file" accept="application/json,.json" hidden onChange={(e) => importFile(e.target.files?.[0])} />
+                </label>
+              </span>
               <span className="builder__label">Adicionar</span>
               {ADDABLE.map((k) => (
                 <button
@@ -577,6 +655,11 @@ export default function Lab() {
                 </button>
               ))}
             </div>
+          )}
+          {notice && (
+            <p className="builder__notice" role="status">
+              {notice}
+            </p>
           )}
           {issues.length > 0 && (
             <ul className="builder__issues" aria-live="polite">

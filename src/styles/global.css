@@ -2097,3 +2097,15 @@ input[type='range']:active::-webkit-slider-thumb {
   background: var(--chapter);
   transition: width var(--dur-fast) var(--ease-out);
 }
+.builder__share {
+  display: inline-flex;
+  gap: var(--s-2);
+  margin-right: var(--s-3);
+}
+.builder__notice {
+  margin: 0;
+  padding: var(--s-2) var(--s-4);
+  font-size: var(--text-xs);
+  color: var(--good);
+  border-bottom: 1px solid var(--border);
+}

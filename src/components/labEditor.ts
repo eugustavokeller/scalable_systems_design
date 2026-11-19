@@ -1,4 +1,6 @@
 import { COL, spread } from '@/course/builders';
+import { DEFAULTS } from '@/lib/sim/engine';
+import { machineParams } from '@/lib/sim/machines';
 import type { NodeKind, NodeParams, NodeSpec, Scenario } from '@/lib/sim/types';
 
 /**
@@ -157,4 +159,97 @@ export function warnings(s: Scenario): string[] {
     if (n.kind !== 'client' && !pointed.has(n.id) && !n.params.replicaOf) out.push(`${n.label} não recebe tráfego.`);
   }
   return out;
+}
+
+// ---- guardar e compartilhar (roteiro 2, item 2) --------------------------------------------
+
+
+const KINDS = new Set<NodeKind>(['client', 'lb', 'limiter', 'server', 'cache', 'queue', 'db', 'worker']);
+const MAX_NODES = 40;
+/** Versão do formato do arquivo/link. */
+const FORMAT = 1;
+
+type Plain = string | number | boolean | string[];
+const isPlain = (v: unknown): v is Plain =>
+  typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (Array.isArray(v) && v.every((x) => typeof x === 'string'));
+
+/** Só o que difere dos padrões do motor e da máquina: arquivos e links pequenos. */
+export function serialize(s: Scenario): { v: number; nodes: NodeSpec[] } {
+  return {
+    v: FORMAT,
+    nodes: s.nodes.map((n) => {
+      const base = { ...DEFAULTS[n.kind], ...machineParams(n.params.machine) } as Record<string, unknown>;
+      const params: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(n.params)) {
+        if (v === undefined || !isPlain(v)) continue;
+        if (JSON.stringify(base[k]) === JSON.stringify(v)) continue;
+        params[k] = v;
+      }
+      const out: NodeSpec = { id: n.id, kind: n.kind, label: n.label, x: Math.round(n.x), y: Math.round(n.y), params: params as NodeParams };
+      if (n.down) out.down = true;
+      if (n.group) out.group = n.group;
+      return out;
+    }),
+  };
+}
+
+/**
+ * Lê uma topologia de fora (arquivo ou link). Conteúdo de terceiros: valida tipos, limita o
+ * tamanho e descarta o que não for dado simples. Devolve null se não der para usar.
+ */
+export function parseScenario(raw: unknown): Scenario | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const nodes = (raw as { nodes?: unknown }).nodes;
+  if (!Array.isArray(nodes) || nodes.length === 0 || nodes.length > MAX_NODES) return null;
+  const out: NodeSpec[] = [];
+  const ids = new Set<string>();
+  for (const n of nodes) {
+    if (!n || typeof n !== 'object') return null;
+    const { id, kind, label, x, y, params, down, group } = n as Record<string, unknown>;
+    if (typeof id !== 'string' || !/^[\w-]{1,40}$/.test(id) || ids.has(id)) return null;
+    if (typeof kind !== 'string' || !KINDS.has(kind as NodeKind)) return null;
+    ids.add(id);
+    const clean: Record<string, unknown> = {};
+    if (params && typeof params === 'object') {
+      for (const [k, v] of Object.entries(params as Record<string, unknown>)) {
+        if (/^\w{1,40}$/.test(k) && isPlain(v)) clean[k] = v;
+      }
+    }
+    out.push({
+      id,
+      kind: kind as NodeKind,
+      label: typeof label === 'string' ? label.slice(0, 40) : id,
+      x: typeof x === 'number' && Number.isFinite(x) ? x : COLUMN[kind as NodeKind],
+      y: typeof y === 'number' && Number.isFinite(y) ? y : 280,
+      params: clean as NodeParams,
+      ...(down === true ? { down: true } : {}),
+      ...(typeof group === 'string' ? { group: group.slice(0, 30) } : {}),
+    });
+  }
+  return { nodes: out };
+}
+
+/** base64url de UTF-8 (para o link). */
+const b64url = (text: string) => {
+  const bytes = new TextEncoder().encode(text);
+  let bin = '';
+  bytes.forEach((b) => (bin += String.fromCharCode(b)));
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+const unb64url = (s: string) => {
+  const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+};
+
+/** Trecho do link (`#t=…`) que carrega a topologia. */
+export const encodeScenario = (s: Scenario) => `t=${b64url(JSON.stringify(serialize(s)))}`;
+
+export function decodeScenario(hash: string): Scenario | null {
+  const m = /(?:^#?|&)t=([\w-]{1,20000})/.exec(hash);
+  if (!m) return null;
+  try {
+    return parseScenario(JSON.parse(unb64url(m[1])));
+  } catch {
+    return null;
+  }
 }
