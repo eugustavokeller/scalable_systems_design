@@ -47,3 +47,11 @@ Um reembolso só revoga o acesso se não sobrar outra compra paga. O retorno do 
 2. **Google de verdade**, com o cliente OAuth criado (docs/DOCKER.md). Entrar com o e-mail da compra e conferir que cai na mesma conta.
 3. **Backup e restauração do Postgres** na VPS (docs/PUBLICACAO.md), testando a restauração uma vez.
 4. **E-mail real** (SMTP da Hostinger) chegando fora do spam: o domínio precisa de SPF e DKIM.
+
+## O que é grátis (src/lib/paywall.ts)
+
+Só a primeira lição (`latencia-e-vazao`) inteira, como amostra do formato. Nas outras 28, o primeiro passo é a prévia, e o resto e o quiz ficam só em `/conteudo/<slug>.js`, que o Caddy entrega apenas a quem tem acesso. Ficam abertos 35 dos 159 passos (22%) e 1 dos 29 quizzes. Antes eram 71 passos (45%) e 4 quizzes.
+
+O Laboratório continua aberto: ele não tem texto de aula para proteger, e o motor de simulação precisa ir para o navegador de qualquer jeito. Fechá-lo só na tela seria proteção de mentira. É a melhor demonstração do produto.
+
+A conferência é automática. `src/course/split.test.ts` garante que nenhum parágrafo pago, meta de desafio ou quiz entra no site público. O teste da plataforma confere o 403 de `/conteudo` numa lição de Fundamentos. Uma varredura no build servido pelo Caddy achou 0 trechos pagos fora de `/conteudo` e todos os 58 trechos de controle do primeiro passo.

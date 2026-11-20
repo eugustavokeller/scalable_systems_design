@@ -4,6 +4,14 @@ import { playerHoldMs, type Challenge, type Lesson, type StepKind } from '@/cour
 import { progress, useProgress } from '@/lib/progress';
 import { useAccount } from '@/lib/account';
 import { PAYWALL, PREVIEW_STEPS, stepLocked } from '@/lib/paywall';
+import { computeGame, gameDelta } from '@/lib/gamification';
+import { toLessonInfo } from '@/lib/lessonInfo';
+import { MISSIONS } from '@/course/missions';
+import '@/styles/game.css';
+
+const COURSE = LESSONS.map(toLessonInfo);
+const gameNow = () =>
+  computeGame(progress.get(), COURSE, { chapters: CHAPTERS.map(({ id, title }) => ({ id, title })), missionIds: MISSIONS.map((m) => m.id) });
 import { Paywall } from './Paywall';
 import type { Snapshot } from '@/lib/sim/types';
 import { ControlList } from './Controls';
@@ -93,11 +101,12 @@ export default function LessonPlayer({ slug }: { slug: string }) {
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(lesson.steps[0].speed ?? 0.4);
   const [finished, setFinished] = useState<number | null>(null);
+  const [gained, setGained] = useState<ReturnType<typeof gameDelta> | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const prog = useProgress();
   // bloqueado pela regra (sem acesso) ou porque o conteúdo pago ainda não chegou (stub)
   const isLocked = (i: number) =>
-    stepLocked({ paywall: PAYWALL, access: account.access, chapter: lesson.chapter, index: i }) ||
+    stepLocked({ paywall: PAYWALL, access: account.access, slug: lesson.slug, index: i }) ||
     (i >= total ? base.steps.some((s) => s.locked) && !full.lesson : !!lesson.steps[i]?.locked);
   const loadingFull = account.access && base.steps.some((st) => st.locked) && !full.lesson && !full.failed;
   const locked = isLocked(index);
@@ -229,7 +238,9 @@ export default function LessonPlayer({ slug }: { slug: string }) {
             <Quiz
               questions={lesson.quiz}
               onFinish={(score) => {
+                const before = gameNow();
                 progress.finish(slug, score);
+                setGained(gameDelta(before, gameNow()));
                 setFinished(score);
               }}
             />
@@ -240,8 +251,26 @@ export default function LessonPlayer({ slug }: { slug: string }) {
               </div>
               <h3>Lição concluída</h3>
               <p>
-                {finished}/{lesson.quiz.length} no quiz. O progresso fica salvo neste navegador.
+                {finished}/{lesson.quiz.length} no quiz.
+                {gained && gained.xp > 0 ? ` +${gained.xp} XP.` : ''}
               </p>
+              {gained && (gained.levelUp || gained.badges.length > 0) && (
+                <ul className="game-gain" aria-label="Conquistas novas">
+                  {gained.levelUp && (
+                    <li className="game-gain__level">
+                      Nível novo: <b>{gained.levelUp}</b>
+                    </li>
+                  )}
+                  {gained.badges.map((b) => (
+                    <li key={b.id}>
+                      <span className="game-badge__mark" aria-hidden="true">
+                        <Icon name="check" size={12} stroke={2.6} />
+                      </span>
+                      <b>{b.title}</b> <span className="muted">{b.description}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               <div className="finish__actions">
                 {LESSONS.every((l) => prog.done[l.slug]) && (
                   <a className="btn btn--primary" href="/certificado">

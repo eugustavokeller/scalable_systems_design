@@ -10,7 +10,7 @@
  * `node scripts/split-lessons.mjs --bundle` empacota as lições pagas completas em dist/conteudo/<slug>.js,
  *                                           servidas só para quem tem acesso (o Caddy pergunta à API).
  *
- * As regras (capítulos grátis e passos de prévia) vêm de src/lib/paywall.ts, lidas como texto.
+ * As regras (lições grátis e passos de prévia) vêm de src/lib/paywall.ts, lidas como texto.
  */
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -23,11 +23,11 @@ const generatedDir = join(root, 'src/course/generated');
 
 /** Regras do acesso pago lidas de src/lib/paywall.ts (fonte única). */
 export function readRules(paywallSource) {
-  const free = /FREE_CHAPTERS:\s*ChapterId\[\]\s*=\s*\[([^\]]*)\]/.exec(paywallSource);
+  const free = /FREE_LESSONS:\s*string\[\]\s*=\s*\[([^\]]*)\]/.exec(paywallSource);
   const preview = /PREVIEW_STEPS\s*=\s*(\d+)/.exec(paywallSource);
-  if (!free || !preview) throw new Error('split-lessons: não encontrei FREE_CHAPTERS ou PREVIEW_STEPS em src/lib/paywall.ts');
+  if (!free || !preview) throw new Error('split-lessons: não encontrei FREE_LESSONS ou PREVIEW_STEPS em src/lib/paywall.ts');
   return {
-    freeChapters: [...free[1].matchAll(/'([^']+)'/g)].map((m) => m[1]),
+    freeLessons: [...free[1].matchAll(/'([^']+)'/g)].map((m) => m[1]),
     previewSteps: Number(preview[1]),
   };
 }
@@ -49,7 +49,8 @@ const prop = (obj, name) =>
 
 /**
  * Versão pública de uma lição paga: mantém os `previewSteps` primeiros passos inteiros e troca os
- * outros por stubs (tipo, título, se tem desafio). Quiz vazio. Devolve o código-fonte novo.
+ * outros por stubs (tipo, título, se tem desafio). Quiz vazio, com `quizCount` guardando quantas perguntas
+ * ele tem (o painel e a gamificação contam). Devolve o código-fonte novo.
  */
 export function previewSource(source, fileName, previewSteps) {
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -69,7 +70,10 @@ export function previewSource(source, fileName, previewSteps) {
     const stub = `{ kind: ${text(kind)}, title: ${text(title)}, body: [], scenario: { nodes: [] }, watch: [], locked: true${hasChallenge ? ', lockedChallenge: true' : ''} }`;
     edits.push({ start: el.getStart(sf), end: el.getEnd(), text: stub });
   });
-  if (quiz) edits.push({ start: quiz.initializer.getStart(sf), end: quiz.initializer.getEnd(), text: '[]' });
+  if (quiz) {
+    const n = ts.isArrayLiteralExpression(quiz.initializer) ? quiz.initializer.elements.length : 0;
+    edits.push({ start: quiz.initializer.getStart(sf), end: quiz.initializer.getEnd(), text: `[], quizCount: ${n}` });
+  }
   let out = source;
   for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
   return out;
@@ -82,10 +86,9 @@ function generate() {
   const paid = [];
   for (const f of readdirSync(lessonsDir).filter((x) => x.endsWith('.ts'))) {
     const source = readFileSync(join(lessonsDir, f), 'utf8');
-    const chapter = /chapter:\s*'([^']+)'/.exec(source)?.[1];
     const slug = f.replace(/\.ts$/, '');
     const header = '// Gerado por scripts/split-lessons.mjs: não edite. A lição de verdade está em ../lessons.\n';
-    if (rules.freeChapters.includes(chapter)) {
+    if (rules.freeLessons.includes(slug)) {
       writeFileSync(join(generatedDir, f), `${header}export { lesson } from '../lessons/${slug}';\n`);
     } else {
       writeFileSync(join(generatedDir, f), header + previewSource(source, f, rules.previewSteps));

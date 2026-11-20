@@ -6,7 +6,7 @@ import { isFreeLesson } from '../lib/paywall';
 
 const minutes = LESSONS.reduce((s, l) => s + l.minutes, 0);
 const hours = String(Math.round(minutes / 6) / 10).replace('.', ',');
-const paidLessons = LESSONS.filter((l) => !isFreeLesson(l.chapter)).length;
+const paidLessons = LESSONS.filter((l) => !isFreeLesson(l.slug)).length;
 ---
 
 <Base title="Curso completo" description="Todas as lições simuladas, desafios, quiz e certificado, com pagamento único e acesso vitalício.">

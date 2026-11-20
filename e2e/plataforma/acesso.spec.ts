@@ -72,8 +72,12 @@ test('visitante: lição paga bloqueada, conteúdo pago 403, APIs de conta e pai
   expect(await conteudo(page)).toBe(403);
   expect((await page.request.get('/api/progresso')).status()).toBe(401);
   expect((await page.request.get('/api/admin/resumo')).status()).toBe(401);
-  await page.goto('/licoes/gargalo#passo-4'); // capítulo grátis
+  await page.goto('/licoes/latencia-e-vazao#passo-4'); // a lição grátis
   await expect(page.getByText('Liberar o curso completo')).toHaveCount(0);
+  // as outras lições de Fundamentos agora são pagas depois do primeiro passo
+  await page.goto('/licoes/gargalo#passo-2');
+  await expect(page.getByText('Liberar o curso completo').first()).toBeVisible();
+  expect((await page.request.get('/conteudo/gargalo.js')).status()).toBe(403);
   await page.goto('/admin');
   await expect(page.getByText('Painel restrito')).toBeVisible();
 });
@@ -132,18 +136,18 @@ test('progresso fica na conta: outro navegador entra e encontra o mesmo progress
   const to = email('progresso');
   const a = await browser.newPage();
   await login(a, to);
-  await a.goto('/licoes/gargalo#passo-3');
+  await a.goto('/licoes/latencia-e-vazao#passo-3');
   await a.waitForTimeout(500);
-  await a.goto('/licoes/complexidade#passo-2');
-  await expect.poll(async () => (await (await a.request.get('/api/progresso')).json()).data?.seen, { timeout: 10_000 }).toMatchObject({ gargalo: 2, complexidade: 1 });
+  await a.goto('/licoes/cache#passo-1');
+  await expect.poll(async () => (await (await a.request.get('/api/progresso')).json()).data?.seen, { timeout: 10_000 }).toMatchObject({ 'latencia-e-vazao': 2, cache: 0 });
 
   const b = await (await browser.newContext()).newPage();
   resetLimits();
   await login(b, to);
   await b.goto('/progresso');
   await expect.poll(() => b.evaluate(() => JSON.parse(localStorage.getItem('dss:progress') ?? '{}').seen), { timeout: 10_000 }).toMatchObject({
-    gargalo: 2,
-    complexidade: 1,
+    'latencia-e-vazao': 2,
+    cache: 0,
   });
   await expect(b.getByText('salvo na sua conta')).toBeVisible();
 });

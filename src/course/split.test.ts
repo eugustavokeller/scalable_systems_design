@@ -8,11 +8,11 @@ describe('separação do conteúdo pago', () => {
   const rules = readRules(readFileSync('src/lib/paywall.ts', 'utf8'));
 
   it('lê as regras de src/lib/paywall.ts', () => {
-    expect(rules.freeChapters).toContain('fundamentos');
+    expect(rules.freeLessons).toEqual(['latencia-e-vazao']);
     expect(rules.previewSteps).toBeGreaterThan(0);
   });
 
-  for (const l of LESSONS.filter((x) => !rules.freeChapters.includes(x.chapter))) {
+  for (const l of LESSONS.filter((x) => !rules.freeLessons.includes(x.slug))) {
     it(`${l.slug}: a prévia mantém os primeiros passos e tira o texto dos outros e o quiz`, () => {
       const source = readFileSync(`src/course/lessons/${l.slug}.ts`, 'utf8');
       const out: string = previewSource(source, `${l.slug}.ts`, rules.previewSteps);
@@ -26,6 +26,8 @@ describe('separação do conteúdo pago', () => {
       for (const q of l.quiz) expect(out).not.toContain(q.why.slice(0, 50));
       // a quantidade de passos e os títulos ficam, para a navegação
       expect(out.match(/locked: true/g)?.length).toBe(l.steps.length - rules.previewSteps);
+      // o quiz sai, mas o tamanho fica (painel e pontos contam as perguntas)
+      expect(out).toContain(`quizCount: ${l.quiz.length}`);
     });
   }
 });

@@ -7,7 +7,8 @@ export const toLessonInfo = (l: Lesson): LessonInfo => ({
   title: l.title,
   chapter: l.chapter,
   minutes: l.minutes,
-  challengeSteps: l.steps.flatMap((s, i) => (s.challenge ? [i] : [])),
-  quizTotal: l.quiz.length,
+  // na versão pública de uma lição paga o desafio vira só a marca lockedChallenge, mas conta igual
+  challengeSteps: l.steps.flatMap((s, i) => (s.challenge || s.lockedChallenge ? [i] : [])),
+  quizTotal: l.quizCount ?? l.quiz.length,
   stepsTotal: l.steps.length,
 });

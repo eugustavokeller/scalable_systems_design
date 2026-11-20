@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { progress, useProgress } from '@/lib/progress';
 import { useAccount } from '@/lib/account';
 import { courseStats, type LessonInfo } from '@/lib/stats';
+import { computeGame } from '@/lib/gamification';
+import '@/styles/game.css';
 
 interface Props {
   lessons: LessonInfo[];
@@ -17,6 +19,7 @@ const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { day
 export default function Certificate({ lessons, chapters }: Props) {
   const p = useProgress();
   const s = courseStats(p, lessons);
+  const game = computeGame(p, lessons, { chapters });
   const [name, setName] = useState('');
   const [hydrated, setHydrated] = useState(false);
 
@@ -104,8 +107,17 @@ export default function Certificate({ lessons, chapters }: Props) {
               <dt>Concluído em</dt>
               <dd>{fmtDate(p.certifiedAt ?? new Date().toISOString())}</dd>
             </div>
+            <div>
+              <dt>Nível</dt>
+              <dd>{game.level.name}</dd>
+            </div>
           </dl>
-          <p className="cert__note">Gerado no navegador a partir do progresso salvo localmente. Não é uma credencial verificável.</p>
+          {game.mastery && (
+            <p className="cert__seal" aria-label="Selo de domínio">
+              <span aria-hidden="true">★</span> Com domínio: 90% ou mais de acertos nos quizzes
+            </p>
+          )}
+          <p className="cert__note">Gerado a partir do progresso registrado no curso. Não é uma credencial verificável.</p>
         </div>
       </article>
     </>

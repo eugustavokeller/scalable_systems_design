@@ -7,11 +7,12 @@ export function Paywall({ remaining, email, loading }: { remaining: number; emai
     <section className="card paywall" aria-labelledby="paywall-title">
       <p className="eyebrow">Curso completo</p>
       <h2 className="h2" id="paywall-title">
-        Os {PREVIEW_STEPS} primeiros passos são grátis. Os outros {remaining} e o quiz fazem parte do curso completo.
+        {PREVIEW_STEPS === 1 ? 'O primeiro passo é grátis.' : `Os ${PREVIEW_STEPS} primeiros passos são grátis.`} Os outros {remaining} e o quiz fazem parte do curso
+        completo.
       </h2>
       <p className="lead">
         Todas as lições, desafios, quiz e certificado, com acesso vitalício{PRICE_LABEL ? ` por ${PRICE_LABEL}, pagamento único` : ' e pagamento único'}.
-        O capítulo Fundamentos e o Laboratório continuam abertos.
+        A primeira lição e o Laboratório continuam abertos.
       </p>
       <div className="paywall__actions">
         <a className="btn btn--primary btn--lg" href="/assinar">

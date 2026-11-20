@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, googleLoginUrl, refreshAccount, useAccount, type Account } from '@/lib/account';
 import { flushProgress, stopProgressSync } from '@/lib/progress';
 import '@/styles/profile.css';
-import { FREE_CHAPTERS, PREVIEW_STEPS, PRICE_LABEL } from '@/lib/paywall';
+import { PREVIEW_STEPS, PRICE_LABEL } from '@/lib/paywall';
 
 const param = (k: string) => (typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(k));
 
@@ -299,7 +299,7 @@ export function BuyPage({ lessons, paidLessons, hours }: { lessons: number; paid
         <p className="muted">pagamento único, acesso vitalício, cartão ou Pix</p>
         <ul className="buy__list">
           <li>
-            As {lessons} lições inteiras ({hours} h), incluindo as {paidLessons} que hoje mostram só os {PREVIEW_STEPS} primeiros passos
+            As {lessons} lições inteiras ({hours} h), incluindo as {paidLessons} que hoje mostram só {PREVIEW_STEPS === 1 ? 'o primeiro passo' : `os ${PREVIEW_STEPS} primeiros passos`}
           </li>
           <li>Todos os desafios e o quiz de cada lição</li>
           <li>Certificado de conclusão</li>
@@ -330,7 +330,7 @@ export function BuyPage({ lessons, paidLessons, hours }: { lessons: number; paid
         </p>
       </div>
       <p className="muted buy__free">
-        Grátis, sem conta: o capítulo {FREE_CHAPTERS.length === 1 ? 'Fundamentos' : 'inicial'} inteiro, o Laboratório e os {PREVIEW_STEPS} primeiros passos de todas as lições.
+        Grátis, sem conta: a primeira lição inteira, o Laboratório e {PREVIEW_STEPS === 1 ? 'o primeiro passo' : `os ${PREVIEW_STEPS} primeiros passos`} de todas as outras.
       </p>
     </div>
   );

@@ -123,6 +123,8 @@ export interface Lesson {
   goals: string[];
   steps: Step[];
   quiz: QuizQuestion[];
+  /** Só na versão pública de uma lição paga (quiz vazio): quantas perguntas o quiz completo tem. */
+  quizCount?: number;
 }
 
 export type ChapterId = 'fundamentos' | 'escala' | 'dados' | 'comunicacao' | 'confiabilidade' | 'ia' | 'casos';

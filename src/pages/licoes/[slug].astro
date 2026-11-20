@@ -16,7 +16,7 @@ const chapter = CHAPTERS.find((c) => c.id === lesson.chapter)!;
 const { prev, next } = neighbors(lesson.slug);
 const num = LESSONS.indexOf(lesson) + 1;
 // lição paga: o roteiro em texto (HTML público, indexável) mostra só a prévia; dos outros passos, só o título
-const openSteps = PAYWALL && !isFreeLesson(lesson.chapter) ? PREVIEW_STEPS : lesson.steps.length;
+const openSteps = PAYWALL && !isFreeLesson(lesson.slug) ? PREVIEW_STEPS : lesson.steps.length;
 ---
 
 <Base title={lesson.title} description={lesson.summary} wide>

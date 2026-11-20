@@ -1,0 +1,123 @@
+/* Gamificação: nível, sequência e conquistas no painel; ganhos no fim da lição; selo no certificado. */
+.game {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--s-4) var(--s-6);
+  padding: var(--s-5);
+  margin-bottom: var(--s-5);
+}
+.game__level h2 {
+  margin: 2px 0 var(--s-1);
+  font-size: var(--text-lg);
+}
+.game__xp {
+  margin: 0 0 var(--s-2);
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+.game__bar {
+  max-width: 420px;
+}
+.game__streak {
+  display: grid;
+  justify-items: end;
+  align-content: start;
+  text-align: right;
+}
+.game__streak b {
+  font: 650 32px / 1 var(--font-mono);
+  color: var(--accent);
+}
+.game__streak span {
+  font-size: var(--text-sm);
+}
+.game__streak small {
+  font-size: var(--text-xs);
+}
+.game__badges {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.game__badges li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 6px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.game__badges li.is-earned {
+  border-style: solid;
+  border-color: transparent;
+  background: var(--good-soft);
+  color: var(--text);
+}
+.game-badge__mark {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  opacity: 0.5;
+}
+.is-earned .game-badge__mark,
+.game-gain .game-badge__mark {
+  border: 0;
+  background: var(--good);
+  color: #fff;
+  opacity: 1;
+}
+.game__rules {
+  grid-column: 1 / -1;
+  font-size: var(--text-sm);
+}
+.game__rules summary {
+  cursor: pointer;
+  color: var(--text-2);
+}
+.game__rules p {
+  margin: var(--s-2) 0 0;
+}
+
+.game-gain {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-4);
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+.game-gain li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  justify-content: center;
+}
+.game-gain__level b {
+  color: var(--accent);
+}
+
+.cert__seal {
+  margin: 2.5cqw 0 0;
+  font-size: max(11px, 1.4cqw);
+  font-weight: 600;
+  color: var(--accent);
+}
+
+@media (max-width: 560px) {
+  .game {
+    grid-template-columns: 1fr;
+  }
+  .game__streak {
+    justify-items: start;
+    text-align: left;
+  }
+}

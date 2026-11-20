@@ -2,6 +2,8 @@ import { useRef, useState } from 'react';
 import { progress, useProgress } from '@/lib/progress';
 import { useAccount } from '@/lib/account';
 import { courseStats, type LessonInfo } from '@/lib/stats';
+import { computeGame, XP } from '@/lib/gamification';
+import '@/styles/game.css';
 
 interface ChapterInfo {
   id: string;
@@ -25,6 +27,7 @@ export default function ProgressDashboard({ chapters, lessons, missionIds }: Pro
   // usar a conta aqui também liga a sincronização do progresso
   const signedIn = !!useAccount().email;
   const s = courseStats(p, lessons, missionIds);
+  const g = computeGame(p, lessons, { chapters, missionIds });
   const file = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState<{ kind: 'good' | 'bad'; text: string } | null>(null);
   const byLesson = new Map(lessons.map((l, i) => [l.slug, { info: l, stats: s.lessons[i] }]));
@@ -57,6 +60,41 @@ export default function ProgressDashboard({ chapters, lessons, missionIds }: Pro
 
   return (
     <div className="dash">
+      <section className="game card" aria-labelledby="game-level">
+        <div className="game__level">
+          <p className="eyebrow">Nível {g.level.index + 1}</p>
+          <h2 id="game-level">{g.level.name}</h2>
+          <p className="game__xp">
+            <b>{g.xp.toLocaleString('pt-BR')} XP</b>
+            {g.level.next ? ` · faltam ${(g.level.next.min - g.xp).toLocaleString('pt-BR')} para ${g.level.next.name}` : ' · nível máximo'}
+          </p>
+          <span className="dash__bar game__bar" aria-hidden="true">
+            <i style={{ width: `${Math.round(g.toNext * 100)}%` }} />
+          </span>
+        </div>
+        <div className="game__streak" title="Dias seguidos com estudo. Um dia de folga por semana não quebra a sequência.">
+          <b>{g.streak.current}</b>
+          <span>{g.streak.current === 1 ? 'dia seguido' : 'dias seguidos'}</span>
+          <small className="muted">{g.streak.activeToday ? 'hoje já contou' : g.streak.current ? 'estude hoje para manter' : `${g.streak.totalDays} dias de estudo no total`}</small>
+        </div>
+        <ul className="game__badges" aria-label="Conquistas">
+          {g.badges.map((b) => (
+            <li key={b.id} className={b.earned ? 'is-earned' : ''} title={b.description}>
+              <span className="game-badge__mark" aria-hidden="true" />
+              <span>{b.title}</span>
+              <span className="sr-only">{b.earned ? ' (conquistada)' : ' (ainda não)'}: {b.description}</span>
+            </li>
+          ))}
+        </ul>
+        <details className="game__rules">
+          <summary>Como ganhar XP</summary>
+          <p className="muted">
+            {XP.step} por passo visto, {XP.lesson} por lição concluída, {XP.quizRight} por pergunta certa no quiz e mais {XP.firstTryPerfect} se gabaritar de
+            primeira, {XP.challenge} por desafio e {XP.mission} por missão do Laboratório. Os pontos saem do seu progresso: refazer não conta duas vezes.
+          </p>
+        </details>
+      </section>
+
       <dl className="dash__kpis">
         <div className="dash__kpi">
           <dt>Lições</dt>

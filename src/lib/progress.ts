@@ -20,7 +20,21 @@ export interface Progress {
   name?: string;
   /** Quando o aluno viu o curso completo pela primeira vez (ISO). Data do certificado. */
   certifiedAt?: string;
+  /** Dias com atividade (AAAA-MM-DD, hora local), para a sequência de estudo. Só os últimos MAX_DAYS. */
+  days?: string[];
+  /** slug → acertos na PRIMEIRA vez que fez o quiz (o bônus de primeira tentativa usa isto). */
+  quizFirst?: Record<string, number>;
 }
+
+const MAX_DAYS = 400;
+/** Data local do aluno (a sequência vira à meia-noite dele, não à do servidor). */
+export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** Marca o dia de hoje como dia de estudo. */
+const withToday = (s: Progress): Progress => {
+  const today = localDay();
+  const days = s.days ?? [];
+  return days.includes(today) ? s : { ...s, days: [...days, today].sort().slice(-MAX_DAYS) };
+};
 
 const KEY = 'dss:progress';
 const EMPTY: Progress = { v: 1, seen: {}, challenges: {}, quiz: {}, done: {} };
@@ -67,23 +81,24 @@ export const progress = {
     return () => subs.delete(f);
   },
   visit(slug: string, step: number) {
-    const s = progress.get();
+    const s = withToday(progress.get());
     save({ ...s, seen: { ...s.seen, [slug]: Math.max(s.seen[slug] ?? 0, step) }, last: { slug, step } });
   },
   challenge(slug: string, step: number) {
-    const s = progress.get();
+    const s = withToday(progress.get());
     const k = `${slug}:${step}`;
     if (!s.challenges[k]) save({ ...s, challenges: { ...s.challenges, [k]: true } });
   },
   /** Missão do Laboratório cumprida (guardada junto dos desafios, como `lab:<id>`). */
   mission(id: string) {
-    const s = progress.get();
+    const s = withToday(progress.get());
     const k = `lab:${id}`;
     if (!s.challenges[k]) save({ ...s, challenges: { ...s.challenges, [k]: true } });
   },
   finish(slug: string, score: number) {
-    const s = progress.get();
-    save({ ...s, quiz: { ...s.quiz, [slug]: Math.max(s.quiz[slug] ?? 0, score) }, done: { ...s.done, [slug]: true } });
+    const s = withToday(progress.get());
+    const first = s.quizFirst?.[slug] === undefined ? { ...s.quizFirst, [slug]: score } : s.quizFirst;
+    save({ ...s, quiz: { ...s.quiz, [slug]: Math.max(s.quiz[slug] ?? 0, score) }, done: { ...s.done, [slug]: true }, quizFirst: first });
   },
   /** Apaga tudo. Com a conta sincronizada, apaga também na conta. */
   reset() {
@@ -137,7 +152,22 @@ export function parseProgress(text: string): Progress {
     isObj(raw.last) && typeof raw.last.slug === 'string' && num(raw.last.step) ? { slug: raw.last.slug, step: raw.last.step } : undefined;
   const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : undefined;
   const certifiedAt = typeof raw.certifiedAt === 'string' && !Number.isNaN(Date.parse(raw.certifiedAt)) ? raw.certifiedAt : undefined;
-  return { v: 1, seen: pick(raw.seen, num), challenges: pick(raw.challenges, yes), quiz: pick(raw.quiz, num), done: pick(raw.done, yes), last, name, certifiedAt };
+  const days = Array.isArray(raw.days)
+    ? [...new Set(raw.days.filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))].sort().slice(-MAX_DAYS)
+    : undefined;
+  const quizFirst = isObj(raw.quizFirst) ? pick(raw.quizFirst, num) : undefined;
+  return {
+    v: 1,
+    seen: pick(raw.seen, num),
+    challenges: pick(raw.challenges, yes),
+    quiz: pick(raw.quiz, num),
+    done: pick(raw.done, yes),
+    last,
+    name,
+    certifiedAt,
+    ...(days?.length ? { days } : {}),
+    ...(quizFirst && Object.keys(quizFirst).length ? { quizFirst } : {}),
+  };
 }
 
 /** União dos dois progressos: o maior passo visto, a maior nota, tudo que foi concluído em qualquer um. */
@@ -156,6 +186,9 @@ export function mergeProgress(a: Progress, b: Progress): Progress {
     last: a.last ?? b.last,
     name: a.name ?? b.name,
     certifiedAt: [a.certifiedAt, b.certifiedAt].filter(Boolean).sort()[0],
+    ...(a.days || b.days ? { days: [...new Set([...(a.days ?? []), ...(b.days ?? [])])].sort().slice(-MAX_DAYS) } : {}),
+    // a primeira tentativa é a que já estava registrada: nunca troca por uma nota melhor
+    ...(a.quizFirst || b.quizFirst ? { quizFirst: { ...b.quizFirst, ...a.quizFirst } } : {}),
   };
 }
 

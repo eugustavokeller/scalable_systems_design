@@ -48,7 +48,7 @@ Enquanto a tela de consentimento estiver em **teste**, só os e-mails listados c
 
 ## Testar o bloqueio pago
 
-1. Logado sem acesso, abra uma lição paga (fora dos capítulos grátis): depois da prévia aparece o bloqueio, e `http://localhost:8080/conteudo/<slug>.js` responde 403.
+1. Logado sem acesso, abra uma lição paga (qualquer uma menos `latencia-e-vazao`): depois do primeiro passo aparece o bloqueio, e `http://localhost:8080/conteudo/<slug>.js` responde 403.
 2. Libere o acesso no painel http://localhost:8080/admin com a senha `dev-admin-token-somente-local-0000` (só vale neste ambiente), ou pelo terminal:
 
    ```bash
