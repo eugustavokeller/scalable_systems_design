@@ -25,7 +25,7 @@
   text-align: right;
 }
 .game__streak b {
-  font: 650 32px / 1 var(--font-mono);
+  font: 750 32px / 1 var(--font-display);
   color: var(--accent);
 }
 .game__streak span {

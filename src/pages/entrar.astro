@@ -1,14 +1,33 @@
 ---
 import Base from '../layouts/Base.astro';
 import { EnterPage } from '../components/AccountPages.tsx';
+import { AuthArt } from '../components/AuthArt.tsx';
 ---
 
-<Base title="Entrar" description="Entre na sua conta com o link enviado por e-mail." noindex>
-  <header class="page-head">
-    <p class="eyebrow">Conta</p>
-    <h1 class="h2">Entrar</h1>
-  </header>
-  <div class="account">
-    <EnterPage client:load />
+<Base title="Entrar" description="Entre na sua conta com o link enviado por e-mail." noindex bare>
+  <div class="auth auth--screen">
+    <div class="auth__side">
+      <a class="brand" href="/" aria-label="Sistemas que Escalam: início">
+        <span class="brand__mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 32 32">
+            <circle cx="8" cy="16" r="3.6" fill="currentColor"></circle>
+            <circle cx="24" cy="8" r="3.6" fill="currentColor"></circle>
+            <circle cx="24" cy="24" r="3.6" fill="currentColor"></circle>
+            <path d="M11 14.5l9.5-5M11 17.5l9.5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"></path>
+          </svg>
+        </span>
+        <span class="brand__text">Sistemas que Escalam<small>SYSTEM DESIGN</small></span>
+      </a>
+      <AuthArt />
+    </div>
+    <div class="auth__panel">
+      <h1 class="sr-only">Entrar</h1>
+      <EnterPage client:load />
+      <nav class="auth__legal" aria-label="Políticas">
+        <a href="/">Voltar ao início</a>
+        <a href="/termos">Termos</a>
+        <a href="/privacidade">Privacidade</a>
+      </nav>
+    </div>
   </div>
 </Base>

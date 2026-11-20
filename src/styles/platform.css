@@ -10,12 +10,7 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-.page-head {
-  margin-bottom: var(--s-8);
-}
-.page-head .h2 {
-  margin: var(--s-1) 0 0;
-}
+/* .page-head: styles/ui.css */
 
 /* ---- painel ---- */
 .dash {
@@ -41,7 +36,7 @@
 }
 .dash__kpi dd {
   margin: var(--s-1) 0 var(--s-3);
-  font: 600 var(--text-xl) / 1.1 var(--font-mono);
+  font: 700 var(--text-xl) / 1.1 var(--font-display);
   letter-spacing: -0.02em;
 }
 .dash__kpi small {
@@ -294,6 +289,8 @@ li[data-state='done'] .dash__dot {
     color-scheme: light;
   }
   body:has(.cert) .topbar,
+  body:has(.cert) .sidebar,
+  body:has(.cert) .tabbar,
   body:has(.cert) .footer,
   body:has(.cert) .skip,
   .cert-head,
@@ -389,6 +386,12 @@ li[data-state='done'] .dash__dot {
   .topbar {
     view-transition-name: topbar;
   }
+  .sidebar {
+    view-transition-name: sidebar;
+  }
+  .tabbar {
+    view-transition-name: tabbar;
+  }
   ::view-transition-old(root) {
     animation: vt-out 160ms var(--ease-out) both;
   }
@@ -420,23 +423,6 @@ li[data-state='done'] .dash__dot {
   }
 }
 
-/* ==========================================================================
-   Barra do topo no celular: busca, tema e o botão do menu de gaveta
-   ========================================================================== */
-.searchbtn svg {
-  flex: none;
-}
-@media (max-width: 720px) {
-  .topbar__inner {
-    gap: var(--s-2);
-  }
-  .searchbtn {
-    flex: none;
-    width: 34px;
-    padding: 0;
-    justify-content: center;
-  }
-}
 /* ---- painel de gestão ---- */
 .admin__section header {
   display: flex;
@@ -508,10 +494,30 @@ li[data-state='done'] .dash__dot {
 
 /* ---- cobrança ---- */
 .paywall {
+  position: relative;
+  overflow: hidden;
   padding: var(--s-8);
   text-align: left;
   min-height: 260px;
+  border-color: var(--accent-line);
+  background: var(--hero-glow);
   animation: rise var(--dur-slow) var(--ease-out);
+}
+.paywall::after {
+  content: '';
+  position: absolute;
+  top: -80px;
+  right: -60px;
+  width: 260px;
+  height: 260px;
+  border-radius: 50%;
+  border: 1px solid var(--accent-line);
+  box-shadow: 0 0 0 32px color-mix(in srgb, var(--accent) 3%, transparent);
+  pointer-events: none;
+}
+.paywall > * {
+  position: relative;
+  z-index: 1;
 }
 .paywall .h2 {
   max-width: 28ch;
@@ -540,7 +546,7 @@ li[data-state='done'] .dash__dot {
 }
 .buy__price {
   margin: var(--s-2) 0 0;
-  font: 600 var(--text-2xl) / 1.05 var(--font-sans);
+  font: 750 var(--text-2xl) / 1.05 var(--font-display);
   letter-spacing: -0.03em;
 }
 .buy__list {

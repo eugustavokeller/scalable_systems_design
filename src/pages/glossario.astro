@@ -40,9 +40,9 @@ const FORMULAS = [
 const lessonTitle = Object.fromEntries(LESSONS.map((l) => [l.slug, l.title]));
 ---
 
-<Base title="Glossário e folha de consulta" description="Todos os termos do curso, onde cada um aparece, e as contas de capacidade que você vai usar em projeto e em entrevista.">
+<Base title="Glossário e folha de consulta" crumbs={[{ label: 'Seu espaço', href: '/' }, { label: 'Glossário' }]} description="Todos os termos do curso, onde cada um aparece, e as contas de capacidade que você vai usar em projeto e em entrevista.">
   <header class="lesson-head">
-    <nav class="crumbs" aria-label="Você está em"><a href="/">Início</a><span aria-hidden="true">/</span><span>Glossário</span></nav>
+    <p class="eyebrow">Referência</p>
     <div class="lesson-head__row">
       <div>
         <h1 class="lesson-head__title">Glossário e folha de consulta</h1>

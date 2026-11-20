@@ -1,0 +1,521 @@
+/* ==========================================================================
+   Home: hero com a demo viva, números, próximo passo, como funciona e a
+   trilha (mapa dos capítulos + lições em lista). Só tokens.
+   ========================================================================== */
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: clamp(var(--s-8), 4vw, var(--s-12));
+  align-items: center;
+  padding: var(--s-6) 0 var(--s-12);
+}
+.hero .h1 {
+  font-size: clamp(2rem, 1.2rem + 2vw, 2.9rem);
+}
+.hero__cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  margin-bottom: var(--s-6);
+}
+.hero__price {
+  margin: 0;
+  max-width: 52ch;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.hero__demo {
+  position: relative;
+  padding: var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.hero__demo::before {
+  content: '';
+  position: absolute;
+  inset: -60px -40px;
+  z-index: -1;
+  background: radial-gradient(closest-side, var(--accent-soft), transparent);
+  filter: blur(24px);
+  pointer-events: none;
+}
+.hero__caption {
+  margin: var(--s-3) 0 0;
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.hero-demo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.hero-demo__canvas {
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--bg-grid) 1px, transparent 1px);
+  background-size: 18px 18px;
+  overflow: hidden;
+}
+.hero-demo__canvas .simview {
+  aspect-ratio: 1000 / 560;
+}
+.hero-demo__controls {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: 0 var(--s-1);
+}
+.hero-demo__slider {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.hero-demo__slider b {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+.hero-demo .metrics {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+/* ---------- próximo passo ---------- */
+.nextstep {
+  margin-bottom: var(--s-12);
+}
+.nextstep__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.85fr);
+  gap: var(--s-3);
+}
+.resume-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 220px;
+  padding: var(--s-6);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--hero-glow);
+  text-decoration: none;
+  transition: border-color var(--dur);
+}
+.resume-card::after {
+  content: '';
+  position: absolute;
+  top: -70px;
+  right: -46px;
+  width: 230px;
+  height: 230px;
+  border-radius: 50%;
+  border: 1px solid var(--accent-line);
+  box-shadow:
+    0 0 0 28px color-mix(in srgb, var(--accent) 3%, transparent),
+    0 0 0 58px color-mix(in srgb, var(--accent) 2%, transparent);
+  pointer-events: none;
+}
+.resume-card:hover {
+  border-color: var(--accent-line);
+}
+.resume-card > * {
+  position: relative;
+  z-index: 1;
+}
+.resume-card h3 {
+  margin: var(--s-4) 0 var(--s-2);
+  font-size: 1.4rem;
+  letter-spacing: -0.03em;
+}
+.resume-card p {
+  margin: 0;
+  max-width: 46ch;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+.resume-card__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  max-width: 420px;
+  margin-top: auto;
+  padding-top: var(--s-5);
+}
+.resume-card__foot .bar {
+  flex: 1;
+}
+.resume-card__foot small {
+  font: 400 var(--text-2xs) / 1 var(--font-mono);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.skillmap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  padding: var(--s-5);
+}
+.skillmap__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+}
+.skillmap__kicker,
+.skillmap__count {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.skillmap h3 {
+  margin: var(--s-1) 0;
+  font-size: var(--text-md);
+  letter-spacing: -0.02em;
+}
+.skillmap__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-2);
+  font-size: var(--text-xs);
+}
+.skillmap__list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.skillmap__list li span:first-child {
+  font-weight: 500;
+}
+.skillmap__list li span:last-child {
+  color: var(--muted);
+}
+.skillmap__list .is-on {
+  color: var(--warn) !important;
+}
+.skillmap__list .is-done {
+  color: var(--accent) !important;
+}
+.skillmap .linkbtn {
+  align-self: flex-start;
+  margin-top: auto;
+}
+
+/* ---------- como funciona ---------- */
+.pillars {
+  margin-bottom: var(--s-12);
+}
+.pillars__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-3);
+}
+.pillars article {
+  padding: var(--s-5);
+}
+.pillars h3 {
+  margin: var(--s-4) 0 var(--s-2);
+  font-size: var(--text-base);
+  letter-spacing: -0.015em;
+}
+.pillars p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+/* ---------- trilha ---------- */
+.course {
+  padding-top: var(--s-12);
+  border-top: 1px solid var(--border);
+  scroll-margin-top: var(--topbar-h);
+}
+.coursemap {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: var(--s-3);
+  margin: var(--s-6) 0 var(--s-10);
+}
+.coursemap__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-4) var(--s-4) var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-decoration: none;
+  transition:
+    border-color var(--dur),
+    transform var(--dur) var(--ease-out);
+}
+.coursemap__item:hover {
+  border-color: color-mix(in srgb, var(--chapter) 45%, var(--border));
+  transform: translateY(-2px);
+}
+.coursemap__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--s-2);
+}
+.coursemap__num {
+  font: 400 var(--text-2xs) / 1 var(--font-mono);
+  color: var(--muted);
+}
+.coursemap__title {
+  font: 700 var(--text-base) / 1.2 var(--font-display);
+  letter-spacing: -0.02em;
+}
+.coursemap__blurb {
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--muted);
+}
+.coursemap__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-top: auto;
+  padding-top: var(--s-3);
+}
+.coursemap__bar {
+  flex: 1;
+  height: 5px;
+  border-radius: 5px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.coursemap__bar i {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width var(--dur-slow) var(--ease-out);
+}
+.coursemap__count {
+  font: 400 var(--text-2xs) / 1 var(--font-mono);
+  color: var(--text-2);
+}
+
+.chapter {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: var(--s-8);
+  padding: var(--s-8) 0;
+  border-top: 1px solid var(--border);
+  scroll-margin-top: var(--topbar-h);
+}
+.chapter__meta {
+  position: sticky;
+  top: calc(var(--topbar-h) + var(--s-6));
+  align-self: start;
+}
+.chapter__num {
+  font: 500 var(--text-2xs) / 1 var(--font-mono);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--chapter);
+}
+.chapter__meta h3 {
+  margin: var(--s-2) 0;
+  font-size: var(--text-lg);
+  letter-spacing: -0.03em;
+}
+.chapter__meta p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.chapter__lessons {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-2);
+}
+
+/* uma lição da trilha */
+.lesson-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-decoration: none;
+  transition:
+    border-color var(--dur),
+    background var(--dur);
+}
+.lesson-card:hover {
+  border-color: var(--accent-line);
+  background: var(--surface-2);
+}
+.lesson-card__num {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  font: 500 var(--text-xs) / 1 var(--font-mono);
+  color: var(--accent);
+}
+.lesson-card[data-state='started'] .lesson-card__num {
+  box-shadow: inset 0 0 0 1.5px var(--warn);
+  color: var(--warn);
+}
+.lesson-card[data-state='done'] .lesson-card__num {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.lesson-card[data-state='done'] .lesson-card__num span {
+  font-size: 0;
+}
+.lesson-card[data-state='done'] .lesson-card__num::after {
+  content: '✓';
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+.lesson-card__body h4 {
+  margin: 0 0 3px;
+  font-size: var(--text-base);
+  letter-spacing: -0.02em;
+}
+.lesson-card__body p {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--muted);
+}
+.lesson-card__tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--s-2);
+  max-width: 260px;
+}
+.lesson-card__state:empty {
+  display: none;
+}
+.lesson-card__state::after {
+  font: 500 var(--text-2xs) / 1 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.lesson-card[data-state='started'] .lesson-card__state,
+.lesson-card[data-state='done'] .lesson-card__state {
+  display: inline-flex;
+  padding: 5px 7px;
+  border-radius: var(--radius-xs);
+}
+.lesson-card[data-state='started'] .lesson-card__state {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.lesson-card[data-state='started'] .lesson-card__state::after {
+  content: 'Em andamento';
+}
+.lesson-card[data-state='done'] .lesson-card__state {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.lesson-card[data-state='done'] .lesson-card__state::after {
+  content: 'Concluída';
+}
+
+@media (max-width: 1080px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-8);
+  }
+  .nextstep__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chapter {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-4);
+  }
+  .chapter__meta {
+    position: static;
+  }
+}
+@media (max-width: 720px) {
+  .hero {
+    padding-top: 0;
+  }
+  .hero__demo {
+    padding: var(--s-3);
+  }
+  .hero__demo::before {
+    inset: -20px 0;
+  }
+  .hero-demo .metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .hero-demo__controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .pillars__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* mapa compacto: 2 colunas, sem a descrição (ela se repete no cabeçalho de cada capítulo) */
+  .coursemap {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s-2);
+  }
+  .coursemap__item {
+    padding: var(--s-3);
+  }
+  .coursemap__top {
+    margin-bottom: 0;
+  }
+  .coursemap__top .icon-tile {
+    width: 30px;
+    height: 30px;
+  }
+  .coursemap__blurb {
+    display: none;
+  }
+  .coursemap__title {
+    font-size: var(--text-sm);
+  }
+  .resume-card {
+    padding: var(--s-5);
+  }
+  .resume-card__foot {
+    flex-wrap: wrap;
+  }
+  .resume-card__foot .bar {
+    flex-basis: 100%;
+  }
+  .lesson-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: var(--s-3);
+  }
+  .lesson-card__tags {
+    grid-column: 2;
+    justify-content: flex-start;
+    max-width: none;
+  }
+}

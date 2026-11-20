@@ -22,12 +22,19 @@ mkdirSync(out, { recursive: true });
 const hues = Object.fromEntries([...readFileSync(join(root, 'src/styles/tokens.css'), 'utf8').matchAll(/--(hue-[a-z]+):\s*(#[0-9a-f]+)/g)].map((m) => [m[1], m[2]]));
 const decode = (s) => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 const meta = (html, prop) => decode(new RegExp(`<meta (?:property|name)="${prop}" content="([^"]*)"`).exec(html)?.[1] ?? '');
+// identidade visual (tokens.css, tema escuro) e as fontes do site embutidas: a página é montada em about:blank
+const LIME = '#c5f36a';
+const font = (pkg, file) => `url(data:font/woff2;base64,${readFileSync(join(root, 'node_modules', pkg, 'files', file)).toString('base64')}) format('woff2')`;
+const FONTS = `
+  @font-face { font-family: Manrope; font-weight: 200 800; src: ${font('@fontsource-variable/manrope', 'manrope-latin-wght-normal.woff2')}; }
+  @font-face { font-family: 'DM Sans'; font-weight: 100 1000; src: ${font('@fontsource-variable/dm-sans', 'dm-sans-latin-wght-normal.woff2')}; }
+  @font-face { font-family: 'DM Mono'; font-weight: 500; src: ${font('@fontsource/dm-mono', 'dm-mono-latin-500-normal.woff2')}; }`;
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 const pages = [
   {
     file: 'home',
-    color: hues['hue-blue'],
+    color: LIME,
     kicker: 'Curso interativo de system design',
     title: 'Não leia sobre escala. Quebre um sistema e veja o que acontece.',
     text: 'Cada lição é uma simulação ao vivo: filas, réplicas, cache e falhas reagindo aos seus parâmetros.',
@@ -37,8 +44,8 @@ for (const slug of readdirSync(join(dist, 'licoes'))) {
   const f = join(dist, 'licoes', slug, 'index.html');
   if (!existsSync(f)) continue;
   const html = readFileSync(f, 'utf8');
-  const num = /lesson-head__num">(\d+)</.exec(html)?.[1] ?? '';
-  const chapter = decode(/<span>(\d\d · [^<]+)<\/span>/.exec(html)?.[1] ?? '');
+  const num = /Lição (\d+) de/.exec(html)?.[1] ?? '';
+  const chapter = decode(/href="\/#cap-[a-z-]+">(\d\d · [^<]+)<\/a>/.exec(html)?.[1] ?? '');
   const hue = /--chapter:var\(--(hue-[a-z]+)\)/.exec(html)?.[1];
   pages.push({
     file: slug,
@@ -49,25 +56,27 @@ for (const slug of readdirSync(join(dist, 'licoes'))) {
   });
 }
 
-const page = (p) => `<!doctype html><html><head><meta charset="utf-8"><style>
-  body { margin: 0; width: 1200px; height: 630px; background: #0a0c10; color: #e8ebf1; font-family: Inter, 'Helvetica Neue', Arial, sans-serif; }
-  .wrap { box-sizing: border-box; height: 100%; padding: 72px 80px; display: flex; flex-direction: column;
-    background: radial-gradient(900px 500px at 100% 0%, ${p.color}26, transparent 70%), linear-gradient(#0a0c10, #0d1016); }
-  .kicker { font: 600 26px/1 'JetBrains Mono', Menlo, monospace; color: ${p.color}; letter-spacing: .02em; }
-  h1 { margin: 28px 0 0; font-size: ${p.title.length > 40 ? 64 : 84}px; line-height: 1.04; letter-spacing: -.035em; font-weight: 700; max-width: 1000px; }
-  p { margin: 28px 0 0; font-size: 30px; line-height: 1.4; color: #b4bccb; max-width: 980px; }
-  .foot { margin-top: auto; display: flex; align-items: center; gap: 16px; font-size: 26px; font-weight: 650; }
-  .foot em { font-style: normal; color: #7d8699; font-weight: 500; }
-  .dots { margin-left: auto; display: flex; gap: 10px; } .dots i { width: 14px; height: 14px; border-radius: 50%; background: ${p.color}; opacity: .9 }
-  .dots i:nth-child(2) { opacity: .55 } .dots i:nth-child(3) { opacity: .25 }
+const page = (p) => `<!doctype html><html><head><meta charset="utf-8"><style>${FONTS}
+  body { margin: 0; width: 1200px; height: 630px; background: #101110; color: #f0f1eb; font-family: 'DM Sans', Arial, sans-serif; }
+  .wrap { position: relative; overflow: hidden; box-sizing: border-box; height: 100%; padding: 72px 80px; display: flex; flex-direction: column;
+    background: radial-gradient(900px 520px at 100% 0%, ${p.color}22, transparent 70%), linear-gradient(120deg, #181c17, #101110 60%); }
+  .wrap::after { content: ''; position: absolute; width: 520px; height: 520px; right: -150px; top: -190px; border-radius: 50%;
+    border: 1px solid #3a4530; box-shadow: 0 0 0 60px #c5f36a08, 0 0 0 130px #c5f36a05; }
+  .kicker { font: 500 24px/1 'DM Mono', Menlo, monospace; color: ${p.color}; letter-spacing: .08em; text-transform: uppercase; }
+  h1 { margin: 30px 0 0; font-family: Manrope, sans-serif; font-size: ${p.title.length > 40 ? 66 : 88}px; line-height: 1.02; letter-spacing: -.045em; font-weight: 780; max-width: 1000px; }
+  p { margin: 28px 0 0; font-size: 29px; line-height: 1.45; color: #b4b9ae; max-width: 960px; }
+  .foot { margin-top: auto; display: flex; align-items: center; gap: 16px; font: 800 27px Manrope, sans-serif; letter-spacing: -.03em; }
+  .foot small { display: block; margin-top: 4px; font: 500 14px 'DM Mono', monospace; letter-spacing: .14em; color: #868c83; }
+  .mark { width: 50px; height: 50px; border-radius: 13px; background: #c5f36a; display: grid; place-items: center; color: #151712; }
+  .pill { margin-left: auto; padding: 10px 16px; border-radius: 99px; border: 1px solid #3a4530; background: #1b2018; color: #c5f36a; font: 500 18px 'DM Mono', monospace; }
 </style></head><body><div class="wrap">
   <div class="kicker">${esc(p.kicker)}</div>
   <h1>${esc(p.title)}</h1>
   <p>${esc(p.text)}</p>
   <div class="foot">
-    <svg width="44" height="44" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#1b2030"/><circle cx="9" cy="16" r="3.2" fill="#7c9cff"/><circle cx="23" cy="9" r="3.2" fill="#45d483"/><circle cx="23" cy="23" r="3.2" fill="#45d483"/><path d="M12 15l8-5M12 17l8 5" stroke="#7d8699" stroke-width="1.8" stroke-linecap="round"/></svg>
-    <span>Sistemas <em>que Escalam</em></span>
-    <span class="dots"><i></i><i></i><i></i></span>
+    <span class="mark"><svg width="28" height="28" viewBox="0 0 32 32"><circle cx="8" cy="16" r="3.6" fill="currentColor"/><circle cx="24" cy="8" r="3.6" fill="currentColor"/><circle cx="24" cy="24" r="3.6" fill="currentColor"/><path d="M11 14.5l9.5-5M11 17.5l9.5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></span>
+    <span>Sistemas que Escalam<small>SYSTEM DESIGN</small></span>
+    <span class="pill">● simulação ao vivo</span>
   </div>
 </div></body></html>`;
 

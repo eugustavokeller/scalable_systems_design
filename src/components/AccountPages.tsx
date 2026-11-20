@@ -5,6 +5,7 @@ import '@/styles/profile.css';
 import { PREVIEW_STEPS, PRICE_LABEL } from '@/lib/paywall';
 import { REFUND_DAYS } from '@/lib/site';
 import { track } from '@/lib/track';
+import { AuthArt } from './AuthArt';
 
 const param = (k: string) => (typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(k));
 /** Só caminhos do próprio site (a API confere de novo). */
@@ -49,6 +50,7 @@ function LoginForm({ title = 'Entrar', back }: { title?: string; back?: string |
         }
       }}
     >
+      <p className="eyebrow">Bem-vindo</p>
       <h2>{title}</h2>
       <p>Sem senha: mandamos um link para o seu e-mail. Use o mesmo e-mail da compra.</p>
       <label htmlFor="login-email">E-mail</label>
@@ -73,7 +75,8 @@ function SignIn({ a, back }: { a: Account; back: string | null }) {
   return (
     <div className="signin">
       <div className="form">
-        <h2>Entrar</h2>
+        <p className="eyebrow">Bem-vindo de volta</p>
+        <h2>Entre na sua conta</h2>
         <p>Use a conta Google do mesmo e-mail da compra. Seu progresso passa a ficar salvo na conta, em qualquer aparelho.</p>
         <a className="btn btn--lg btn-google" href={googleLoginUrl(back ?? '/conta?ok=1')}>
           <svg aria-hidden="true" viewBox="0 0 48 48" width="20" height="20">
@@ -285,7 +288,12 @@ export function AccountPage() {
           <DeleteAccount email={a.email} />
         </>
       ) : (
-        <SignIn a={a} back={back} />
+        <div className="auth">
+          <AuthArt />
+          <div className="auth__panel">
+            <SignIn a={a} back={back} />
+          </div>
+        </div>
       )}
     </div>
   );
@@ -368,13 +376,16 @@ export function BuyPage({ lessons, paidLessons, hours }: { lessons: number; paid
 
 /** /entrar#t=...: o link do e-mail abre esta página, e só o clique em "Entrar" (um POST) gasta o link. */
 export function EnterPage() {
-  const [token] = useState(() => (typeof location === 'undefined' ? '' : new URLSearchParams(location.hash.slice(1)).get('t') ?? ''));
+  // lido depois de hidratar (o HTML estático não conhece o #t=…); null = ainda não leu
+  const [token, setToken] = useState<string | null>(null);
   const [state, setState] = useState<'idle' | 'busy' | 'error'>('idle');
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
+    setToken(new URLSearchParams(location.hash.slice(1)).get('t') ?? '');
     // o token sai da barra de endereço e do histórico; ele fica só na memória desta página
     if (location.hash) history.replaceState(null, '', location.pathname);
   }, []);
+  if (token === null) return <div className="form" aria-busy="true" />;
   if (!token) {
     return (
       <div className="form">

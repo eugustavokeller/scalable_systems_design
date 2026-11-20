@@ -19,21 +19,26 @@ const num = LESSONS.indexOf(lesson) + 1;
 const openSteps = PAYWALL && !isFreeLesson(lesson.slug) ? PREVIEW_STEPS : lesson.steps.length;
 ---
 
-<Base title={lesson.title} description={lesson.summary} image={`/og/${lesson.slug}.jpg`} wide>
+<Base
+  title={lesson.title}
+  description={lesson.summary}
+  image={`/og/${lesson.slug}.jpg`}
+  wide
+  crumbs={[{ label: 'Curso', href: '/#curso' }, { label: `${chapter.num} · ${chapter.title}`, href: `/#cap-${chapter.id}` }, { label: lesson.title }]}
+>
   <header class="lesson-head" style={`--chapter:${chapter.hue}`}>
-    <nav class="crumbs" aria-label="Você está em">
-      <a href="/#curso">Curso</a>
-      <span aria-hidden="true">/</span>
-      <span>{chapter.num} · {chapter.title}</span>
-    </nav>
+    <p class="eyebrow">
+      Capítulo {chapter.num} · Lição {String(num).padStart(2, '0')} de {String(LESSONS.length).padStart(2, '0')}
+    </p>
     <div class="lesson-head__row">
       <div>
-        <h1 class="lesson-head__title"><span class="lesson-head__num">{String(num).padStart(2, '0')}</span>{lesson.title}</h1>
+        <h1 class="lesson-head__title">{lesson.title}</h1>
         <p class="lesson-head__summary">{lesson.summary}</p>
       </div>
       <div class="lesson-head__meta">
         <span class="chip">{lesson.level}</span>
         <span class="chip">{lesson.minutes} min</span>
+        <span class="chip">{lesson.steps.length} passos</span>
       </div>
     </div>
   </header>

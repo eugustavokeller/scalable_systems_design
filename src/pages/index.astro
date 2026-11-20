@@ -5,15 +5,39 @@ import CourseProgress from '../components/CourseProgress.tsx';
 import Faq from '../components/Faq.astro';
 import Author from '../components/Author.astro';
 import PriceSection from '../components/PriceSection.astro';
+import Ico from '../components/Ico.astro';
+import '../styles/home.css';
 import { CHAPTERS, LESSONS, lessonsOf } from '../course/curriculum';
 import { PAYWALL, PRICE_LABEL, isFreeLesson } from '../lib/paywall';
 import { REFUND_DAYS } from '../lib/site';
 
-const titles = Object.fromEntries(LESSONS.map((l) => [l.slug, l.title]));
 const totalMin = LESSONS.reduce((s, l) => s + l.minutes, 0);
 const totalSteps = LESSONS.reduce((s, l) => s + l.steps.length, 0);
 const challenges = LESSONS.reduce((s, l) => s + l.steps.filter((x) => x.challenge || x.lockedChallenge).length, 0);
+const hours = String(Math.round(totalMin / 6) / 10).replace('.', ',');
 const first = LESSONS[0];
+const chapters = CHAPTERS.filter((c) => lessonsOf(c.id).length);
+const chapterIcon: Record<string, string> = {
+  fundamentos: 'clock',
+  escala: 'server',
+  dados: 'db',
+  comunicacao: 'queue',
+  arquitetura: 'map',
+  confiabilidade: 'shield',
+  ia: 'sparkles',
+  casos: 'target',
+};
+const chapterOf = Object.fromEntries(CHAPTERS.map((c) => [c.id, c]));
+const resume = LESSONS.map((l) => ({
+  slug: l.slug,
+  title: l.title,
+  summary: l.summary,
+  minutes: l.minutes,
+  steps: l.steps.length,
+  chapter: `${chapterOf[l.chapter].num} · ${chapterOf[l.chapter].title}`,
+}));
+const chapterSlugs = chapters.map((c) => ({ id: c.id, title: c.title, slugs: lessonsOf(c.id).map((l) => l.slug) }));
+const num = (slug: string) => String(LESSONS.findIndex((l) => l.slug === slug) + 1).padStart(2, '0');
 ---
 
 <Base
@@ -31,7 +55,10 @@ const first = LESSONS[0];
         respondem na hora.
       </p>
       <div class="hero__cta">
-        <a class="btn btn--primary btn--lg" href={`/licoes/${first.slug}`}>{PAYWALL ? 'Começar grátis pela lição 1' : 'Começar pela lição 1'}</a>
+        <a class="btn btn--primary btn--lg" href={`/licoes/${first.slug}`}>
+          {PAYWALL ? 'Começar grátis pela lição 1' : 'Começar pela lição 1'}
+          <Ico name="arrow" size={16} />
+        </a>
         {PAYWALL ? <a class="btn btn--lg" href="#preco">Ver o curso completo</a> : <a class="btn btn--lg" href="/lab">Abrir o laboratório</a>}
       </div>
       {
@@ -41,63 +68,99 @@ const first = LESSONS[0];
           </p>
         )
       }
-      <dl class="hero__facts">
-        <div><dt>{LESSONS.length}</dt><dd>lições</dd></div>
-        <div><dt>{totalSteps}</dt><dd>passos simulados</dd></div>
-        <div><dt>{challenges}</dt><dd>desafios</dd></div>
-        <div><dt>~{String(Math.round(totalMin / 6) / 10).replace(".", ",")} h</dt><dd>no total</dd></div>
-      </dl>
     </div>
     <div class="hero__demo">
+      <div class="panel-head">
+        <span>Simulação ao vivo · balanceador com 3 servidores</span>
+        <span class="live-badge">ao vivo</span>
+      </div>
       <HeroDemo client:load />
       <p class="hero__caption">Experimente: suba o tráfego até o p95 ficar amarelo e derrube um servidor.</p>
     </div>
   </section>
 
-  <section class="pillars" aria-label="Como funciona">
-    <article>
-      <span class="pillar__n">01</span>
-      <h2>Simulação, não animação</h2>
-      <p>Um motor de eventos discretos modela filas, concorrência, timeouts e retries. As métricas surgem dos parâmetros, ninguém escreveu os números à mão.</p>
-    </article>
-    <article>
-      <span class="pillar__n">02</span>
-      <h2>Você no controle</h2>
-      <p>Sliders, estratégias e botões de falha em cada passo. Teste a hipótese antes de ler a resposta.</p>
-    </article>
-    <article>
-      <span class="pillar__n">03</span>
-      <h2>Desafios e quiz</h2>
-      <p>Metas mensuráveis (“p95 abaixo de 200 ms sem erros”) e um quiz no fim de cada lição: aprender exige recuperar, não só assistir.</p>
-    </article>
+  <dl class="stats" aria-label="O curso em números">
+    <div class="stat card">
+      <dt>Lições</dt>
+      <dd>{LESSONS.length} <small>em {chapters.length} capítulos</small></dd>
+    </div>
+    <div class="stat card">
+      <dt>Passos simulados</dt>
+      <dd>{totalSteps} <small>todos interativos</small></dd>
+    </div>
+    <div class="stat card">
+      <dt>Desafios</dt>
+      <dd>{challenges} <small>com meta medida</small></dd>
+    </div>
+    <div class="stat card">
+      <dt>Duração total</dt>
+      <dd>~{hours} h <small>no seu ritmo</small></dd>
+    </div>
+  </dl>
+
+  <CourseProgress client:idle total={LESSONS.length} lessons={resume} chapters={chapterSlugs} />
+
+  <section class="pillars" aria-labelledby="pillars-title">
+    <div class="section-head">
+      <div>
+        <h2 id="pillars-title">Como funciona</h2>
+        <p>Aprenda mexendo. Cada número na tela sai do motor de simulação.</p>
+      </div>
+    </div>
+    <div class="pillars__grid">
+      <article class="card">
+        <span class="icon-tile"><Ico name="flask" /></span>
+        <h3>Simulação, não animação</h3>
+        <p>Um motor de eventos discretos modela filas, concorrência, timeouts e retries. As métricas surgem dos parâmetros, ninguém escreveu os números à mão.</p>
+      </article>
+      <article class="card">
+        <span class="icon-tile"><Ico name="wrench" /></span>
+        <h3>Você no controle</h3>
+        <p>Sliders, estratégias e botões de falha em cada passo. Teste a hipótese antes de ler a resposta.</p>
+      </article>
+      <article class="card">
+        <span class="icon-tile"><Ico name="target" /></span>
+        <h3>Desafios e quiz</h3>
+        <p>Metas mensuráveis (“p95 abaixo de 200 ms sem erros”) e um quiz no fim de cada lição: aprender exige recuperar, não só assistir.</p>
+      </article>
+    </div>
   </section>
 
   <PriceSection />
 
   <section class="course" id="curso" aria-labelledby="curso-title">
-    <div class="course__head">
+    <div class="section-head section-head--lg">
       <div>
-        <p class="eyebrow">O curso</p>
+        <p class="eyebrow">Sua jornada</p>
         <h2 class="h2" id="curso-title">Do servidor único à falha em cascata</h2>
+        <p>Uma rota prática do primeiro pedido até sistemas resilientes em escala.</p>
       </div>
-      <CourseProgress client:idle total={LESSONS.length} titles={titles} />
     </div>
 
     <nav class="coursemap" aria-label="Mapa do curso">
       {
-        CHAPTERS.map((ch) => {
+        chapters.map((ch) => {
           const ls = lessonsOf(ch.id);
-          if (!ls.length) return null;
           const slugs = ls.map((l) => l.slug).join(',');
           return (
             <a class="coursemap__item" href={`#cap-${ch.id}`} style={`--chapter:${ch.hue}`}>
-              <span class="coursemap__num">{ch.num}</span>
-              <span class="coursemap__title">{ch.title}</span>
-              <span class="coursemap__count" data-chapter-progress={slugs}>
-                0/{ls.length}
+              <span class="coursemap__top">
+                <span class="icon-tile icon-tile--chapter">
+                  <Ico name={chapterIcon[ch.id] ?? 'server'} />
+                </span>
+                <span class="coursemap__num">
+                  {ch.num} · {ls.length} lições
+                </span>
               </span>
-              <span class="coursemap__bar" aria-hidden="true">
-                <i data-chapter-bar={slugs} />
+              <span class="coursemap__title">{ch.title}</span>
+              <span class="coursemap__blurb">{ch.blurb}</span>
+              <span class="coursemap__foot">
+                <span class="coursemap__bar" aria-hidden="true">
+                  <i data-chapter-bar={slugs} />
+                </span>
+                <span class="coursemap__count" data-chapter-progress={slugs}>
+                  0/{ls.length}
+                </span>
               </span>
             </a>
           );
@@ -106,42 +169,45 @@ const first = LESSONS[0];
     </nav>
 
     {
-      CHAPTERS.map((ch) => {
+      chapters.map((ch) => {
         const ls = lessonsOf(ch.id);
-        if (!ls.length) return null;
         return (
-          <div class="chapter" id={`cap-${ch.id}`} style={`--chapter:${ch.hue}`}>
-            <div class="chapter__meta">
-              <span class="chapter__num">{ch.num}</span>
-              <h3>{ch.title}</h3>
+          <section class="chapter" id={`cap-${ch.id}`} style={`--chapter:${ch.hue}`} aria-labelledby={`cap-${ch.id}-t`}>
+            <header class="chapter__meta">
+              <span class="chapter__num">Capítulo {ch.num}</span>
+              <h3 id={`cap-${ch.id}-t`}>{ch.title}</h3>
               <p>{ch.blurb}</p>
-            </div>
-            <div class="chapter__lessons">
+            </header>
+            <ol class="chapter__lessons">
               {ls.map((l) => (
-                <a class="lesson-card" href={`/licoes/${l.slug}`} data-lesson={l.slug} data-state="new">
-                  <div class="lesson-card__top">
-                    <span class="chip">{l.level}</span>
-                    {PAYWALL &&
-                      (isFreeLesson(l.slug) ? (
-                        <span class="chip chip--good">Grátis</span>
-                      ) : (
-                        <span class="lesson-card__lock" title="1º passo grátis; o resto no curso completo">
-                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-                            <rect x="5" y="11" width="14" height="10" rx="2" />
-                            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-                          </svg>
-                          prévia
-                        </span>
-                      ))}
-                    <span class="lesson-card__min">{l.minutes} min · {l.steps.length} passos</span>
-                    <span class="lesson-card__state" aria-hidden="true" />
-                  </div>
-                  <h4>{l.title}</h4>
-                  <p>{l.summary}</p>
-                </a>
+                <li>
+                  <a class="lesson-card" href={`/licoes/${l.slug}`} data-lesson={l.slug} data-state="new">
+                    <span class="lesson-card__num" aria-hidden="true">
+                      <span>{num(l.slug)}</span>
+                    </span>
+                    <span class="lesson-card__body">
+                      <h4>{l.title}</h4>
+                      <p>{l.summary}</p>
+                    </span>
+                    <span class="lesson-card__tags">
+                      {PAYWALL &&
+                        (isFreeLesson(l.slug) ? (
+                          <span class="chip chip--accent">Grátis</span>
+                        ) : (
+                          <span class="lesson-card__lock" title="1º passo grátis; o resto no curso completo">
+                            <Ico name="lock" size={11} />
+                            prévia
+                          </span>
+                        ))}
+                      <span class="chip">{l.level}</span>
+                      <span class="chip">{l.minutes} min</span>
+                      <span class="lesson-card__state" />
+                    </span>
+                  </a>
+                </li>
               ))}
-            </div>
-          </div>
+            </ol>
+          </section>
         );
       })
     }

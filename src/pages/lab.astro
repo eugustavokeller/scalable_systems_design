@@ -3,12 +3,17 @@ import Base from '../layouts/Base.astro';
 import Lab from '../components/Lab.tsx';
 ---
 
-<Base title="Laboratório" description="Sandbox de arquitetura: escolha uma topologia, ajuste cada componente e injete falhas para ver o sistema reagir." wide>
+<Base
+  title="Laboratório"
+  description="Sandbox de arquitetura: escolha uma topologia, ajuste cada componente e injete falhas para ver o sistema reagir."
+  wide
+  crumbs={[{ label: 'Seu espaço', href: '/' }, { label: 'Laboratório' }]}
+>
   <header class="lesson-head">
-    <nav class="crumbs" aria-label="Você está em"><a href="/">Início</a><span aria-hidden="true">/</span><span>Laboratório</span></nav>
+    <p class="eyebrow">Laboratório interativo</p>
     <div class="lesson-head__row">
       <div>
-        <h1 class="lesson-head__title">Laboratório</h1>
+        <h1 class="lesson-head__title">Monte. Simule. Entenda.</h1>
         <p class="lesson-head__summary">Sem roteiro. Escolha uma topologia, clique em qualquer componente e tente quebrá-la, depois conserte.</p>
       </div>
     </div>
