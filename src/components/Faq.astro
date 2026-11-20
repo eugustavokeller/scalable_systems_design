@@ -1,0 +1,56 @@
+---
+import { FREE_LESSONS } from '../lib/paywall';
+import { REFUND_DAYS, SUPPORT_EMAIL } from '../lib/site';
+import { LESSONS } from '../course/curriculum';
+
+const free = LESSONS.filter((l) => FREE_LESSONS.includes(l.slug)).map((l) => l.title);
+const faq: { q: string; a: string }[] = [
+  {
+    q: 'Preciso saber programar?',
+    a: 'Não para fazer as lições: tudo acontece mexendo em controles e lendo as métricas. Ajuda já ter visto uma API web e um banco de dados funcionando, mesmo que de longe.',
+  },
+  {
+    q: 'Serve para entrevista de system design?',
+    a: 'Sim. O curso cobre o repertório que aparece nas entrevistas (cache, filas, réplicas, sharding, consistência, limites de taxa, falhas em cascata) e treina o que elas cobram de verdade: estimar números e justificar trocas, com os desafios e o quiz de cada lição.',
+  },
+  {
+    q: 'O que dá para fazer de graça?',
+    a: `A lição ${free.length === 1 ? `“${free[0]}”` : 'de abertura'} inteira, o Laboratório completo, o Glossário e o primeiro passo de todas as outras lições. Não precisa de conta.`,
+  },
+  {
+    q: 'Como recebo o acesso depois de pagar?',
+    a: 'Na hora, no e-mail usado no pagamento. Com cartão você já volta para o site com o curso liberado; com Pix, o acesso é liberado quando o pagamento cai (em geral, segundos) e chega um e-mail com o link de entrada.',
+  },
+  {
+    q: 'É assinatura? Por quanto tempo tenho acesso?',
+    a: 'Não é assinatura: é um pagamento único, sem prazo de expiração, e inclui as lições novas que entrarem no curso.',
+  },
+  {
+    q: 'E se eu não gostar?',
+    a: `Você tem ${REFUND_DAYS} dias de garantia. Basta um e-mail para ${SUPPORT_EMAIL} e devolvemos o valor inteiro, sem perguntas.`,
+  },
+  {
+    q: 'Recebo recibo ou nota fiscal?',
+    a: `O recibo do pagamento chega por e-mail na hora. Se precisar de nota fiscal, escreva para ${SUPPORT_EMAIL} com os dados para emissão.`,
+  },
+  {
+    q: 'Funciona no celular?',
+    a: 'Funciona, e o progresso fica salvo na conta para continuar em outro aparelho. Para o Laboratório e os diagramas maiores, a tela de um computador é mais confortável.',
+  },
+];
+---
+
+<section class="faq" id="perguntas" aria-labelledby="faq-title">
+  <p class="eyebrow">Perguntas frequentes</p>
+  <h2 class="h2" id="faq-title">Antes de comprar</h2>
+  <div class="faq__list">
+    {
+      faq.map((f) => (
+        <details class="faq__item">
+          <summary>{f.q}</summary>
+          <p>{f.a}</p>
+        </details>
+      ))
+    }
+  </div>
+</section>

@@ -70,16 +70,16 @@ test.beforeEach(() => {
 
 test('visitante: lição paga bloqueada, conteúdo pago 403, APIs de conta e painel fechadas', async ({ page }) => {
   await page.goto(PAID_LESSON);
-  await expect(page.getByText('Liberar o curso completo').first()).toBeVisible();
+  await expect(page.getByText('fazem parte do curso completo').first()).toBeVisible();
   await expect(page.getByRole('heading', { name: PAID_TITLE })).toHaveCount(0);
   expect(await conteudo(page)).toBe(403);
   expect((await page.request.get('/api/progresso')).status()).toBe(401);
   expect((await page.request.get('/api/admin/resumo')).status()).toBe(401);
   await page.goto('/licoes/latencia-e-vazao#passo-4'); // a lição grátis
-  await expect(page.getByText('Liberar o curso completo')).toHaveCount(0);
+  await expect(page.getByText('fazem parte do curso completo')).toHaveCount(0);
   // as outras lições de Fundamentos agora são pagas depois do primeiro passo
   await page.goto('/licoes/gargalo#passo-2');
-  await expect(page.getByText('Liberar o curso completo').first()).toBeVisible();
+  await expect(page.getByText('fazem parte do curso completo').first()).toBeVisible();
   expect((await page.request.get('/conteudo/gargalo.js')).status()).toBe(403);
   await page.goto('/admin');
   await expect(page.getByText('Painel restrito')).toBeVisible();
@@ -97,7 +97,7 @@ test('login por link: entra, o link vale uma vez, sai; o limite por IP segura te
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.getByText('não vale mais')).toBeVisible();
   await page.goto('/conta');
-  await page.getByRole('button', { name: 'Sair' }).click();
+  await page.getByRole('button', { name: 'Sair', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Receber link de acesso' })).toBeVisible();
   expect((await me(page)).email).toBeNull();
 
@@ -125,7 +125,7 @@ test('logado sem pagar não vê o conteúdo; pagamento libera; reembolso tira na
   expect(await conteudo(page)).toBe(200);
   await page.goto(PAID_LESSON);
   await expect(page.getByRole('heading', { name: PAID_TITLE })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText('Liberar o curso completo')).toHaveCount(0);
+  await expect(page.getByText('fazem parte do curso completo')).toHaveCount(0);
 
   // o Stripe reenvia: o mesmo evento não é aplicado duas vezes
   expect((await webhook(page.request, 'checkout.session.completed', checkoutPaid(to, pi), paidEvent)).body).toEqual({ received: true, duplicate: true });

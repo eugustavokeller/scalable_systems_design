@@ -1,0 +1,48 @@
+---
+import { PAYWALL, PRICE_LABEL } from '../lib/paywall';
+import { REFUND_DAYS } from '../lib/site';
+import { CHAPTERS, LESSONS, lessonsOf } from '../course/curriculum';
+
+const totalMin = LESSONS.reduce((s, l) => s + l.minutes, 0);
+const hours = String(Math.round(totalMin / 6) / 10).replace('.', ',');
+const challenges = LESSONS.reduce((s, l) => s + l.steps.filter((x) => x.challenge || x.lockedChallenge).length, 0);
+const chapters = CHAPTERS.filter((c) => lessonsOf(c.id).length);
+---
+
+{
+  PAYWALL && (
+    <section class="pricing" id="preco" aria-labelledby="preco-title">
+      <div class="pricing__copy">
+        <p class="eyebrow">Curso completo</p>
+        <h2 class="h2" id="preco-title">Comece grátis. Libere tudo quando quiser.</h2>
+        <p class="lead">
+          A primeira lição e o Laboratório são abertos, sem conta. O curso completo libera as {LESSONS.length} lições ({hours} h), os {challenges} desafios, o quiz de
+          cada lição e o certificado.
+        </p>
+        <ol class="pricing__chapters">
+          {chapters.map((c) => (
+            <li style={`--chapter:${c.hue}`}>
+              <span>{c.num}</span> {c.title} <small>{lessonsOf(c.id).length} lições</small>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div class="pricing__card card">
+        <p class="buy__price">{PRICE_LABEL}</p>
+        <p class="muted">pagamento único · cartão ou Pix · acesso sem prazo</p>
+        <ul class="buy__list">
+          <li>Todas as lições, inteiras</li>
+          <li>Desafios, quizzes e certificado</li>
+          <li>Lições novas sem custo extra</li>
+          <li>{REFUND_DAYS} dias de garantia</li>
+        </ul>
+        <a class="btn btn--primary btn--lg" href="/assinar">
+          Ver o curso completo
+        </a>
+        <a class="pricing__free" href={`/licoes/${LESSONS[0].slug}`}>
+          ou comece grátis pela lição 1
+        </a>
+      </div>
+    </section>
+  )
+}

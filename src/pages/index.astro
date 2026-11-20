@@ -2,7 +2,12 @@
 import Base from '../layouts/Base.astro';
 import HeroDemo from '../components/HeroDemo.tsx';
 import CourseProgress from '../components/CourseProgress.tsx';
+import Faq from '../components/Faq.astro';
+import Author from '../components/Author.astro';
+import PriceSection from '../components/PriceSection.astro';
 import { CHAPTERS, LESSONS, lessonsOf } from '../course/curriculum';
+import { PAYWALL, PRICE_LABEL, isFreeLesson } from '../lib/paywall';
+import { REFUND_DAYS } from '../lib/site';
 
 const titles = Object.fromEntries(LESSONS.map((l) => [l.slug, l.title]));
 const totalMin = LESSONS.reduce((s, l) => s + l.minutes, 0);
@@ -26,9 +31,16 @@ const first = LESSONS[0];
         respondem na hora.
       </p>
       <div class="hero__cta">
-        <a class="btn btn--primary btn--lg" href={`/licoes/${first.slug}`}>Começar pela lição 1</a>
-        <a class="btn btn--lg" href="/lab">Abrir o laboratório</a>
+        <a class="btn btn--primary btn--lg" href={`/licoes/${first.slug}`}>{PAYWALL ? 'Começar grátis pela lição 1' : 'Começar pela lição 1'}</a>
+        {PAYWALL ? <a class="btn btn--lg" href="#preco">Ver o curso completo</a> : <a class="btn btn--lg" href="/lab">Abrir o laboratório</a>}
       </div>
+      {
+        PAYWALL && (
+          <p class="hero__price">
+            Lição 1 e Laboratório grátis, sem conta. Curso completo por {PRICE_LABEL}, pagamento único, com {REFUND_DAYS} dias de garantia.
+          </p>
+        )
+      }
       <dl class="hero__facts">
         <div><dt>{LESSONS.length}</dt><dd>lições</dd></div>
         <div><dt>{totalSteps}</dt><dd>passos simulados</dd></div>
@@ -59,6 +71,8 @@ const first = LESSONS[0];
       <p>Metas mensuráveis (“p95 abaixo de 200 ms sem erros”) e um quiz no fim de cada lição: aprender exige recuperar, não só assistir.</p>
     </article>
   </section>
+
+  <PriceSection />
 
   <section class="course" id="curso" aria-labelledby="curso-title">
     <div class="course__head">
@@ -107,6 +121,18 @@ const first = LESSONS[0];
                 <a class="lesson-card" href={`/licoes/${l.slug}`} data-lesson={l.slug} data-state="new">
                   <div class="lesson-card__top">
                     <span class="chip">{l.level}</span>
+                    {PAYWALL &&
+                      (isFreeLesson(l.slug) ? (
+                        <span class="chip chip--good">Grátis</span>
+                      ) : (
+                        <span class="lesson-card__lock" title="1º passo grátis; o resto no curso completo">
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                            <rect x="5" y="11" width="14" height="10" rx="2" />
+                            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                          </svg>
+                          prévia
+                        </span>
+                      ))}
                     <span class="lesson-card__min">{l.minutes} min · {l.steps.length} passos</span>
                     <span class="lesson-card__state" aria-hidden="true" />
                   </div>
@@ -120,4 +146,7 @@ const first = LESSONS[0];
       })
     }
   </section>
+
+  <Faq />
+  <Author />
 </Base>

@@ -3,6 +3,8 @@ import { api, googleLoginUrl, refreshAccount, useAccount, type Account } from '@
 import { flushProgress, stopProgressSync } from '@/lib/progress';
 import '@/styles/profile.css';
 import { PREVIEW_STEPS, PRICE_LABEL } from '@/lib/paywall';
+import { REFUND_DAYS } from '@/lib/site';
+import { track } from '@/lib/track';
 
 const param = (k: string) => (typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(k));
 /** Só caminhos do próprio site (a API confere de novo). */
@@ -193,6 +195,7 @@ export function AccountPage() {
   // para onde voltar depois de entrar (ex.: a lição em que a pessoa clicou em "Já comprei: entrar")
   const [back] = useState(() => safeBack(param('volta')));
   useEffect(() => {
+    if (param('bemvindo')) track('compra');
     if (param('bemvindo') && param('link'))
       setNotice({
         kind: 'good',
@@ -234,7 +237,7 @@ export function AccountPage() {
                 </p>
               </div>
             </div>
-            <p>{a.access ? 'Curso completo liberado, com acesso vitalício.' : 'Conta sem o curso completo.'}</p>
+            <p>{a.access ? 'Curso completo liberado, sem prazo de acesso.' : 'Conta sem o curso completo.'}</p>
             <div className="suggest__actions">
               {a.access ? (
                 <a className="btn btn--primary" href="/progresso">
@@ -242,7 +245,7 @@ export function AccountPage() {
                 </a>
               ) : (
                 <a className="btn btn--primary" href="/assinar">
-                  Liberar o curso completo
+                  Ver o curso completo
                 </a>
               )}
               {a.admin && (
@@ -305,6 +308,7 @@ export function BuyPage({ lessons, paidLessons, hours }: { lessons: number; paid
     setError(null);
     try {
       const { url } = await api<{ url: string }>('/api/checkout', {});
+      track('checkout aberto');
       location.href = url;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não consegui abrir o pagamento.');
@@ -318,7 +322,7 @@ export function BuyPage({ lessons, paidLessons, hours }: { lessons: number; paid
       <div className="buy__card card">
         <p className="eyebrow">Curso completo</p>
         <p className="buy__price">{PRICE_LABEL ?? 'Pagamento único'}</p>
-        <p className="muted">pagamento único, acesso vitalício, cartão ou Pix</p>
+        <p className="muted">pagamento único · cartão ou Pix · acesso sem prazo</p>
         <ul className="buy__list">
           <li>
             As {lessons} lições inteiras ({hours} h), incluindo as {paidLessons} que hoje mostram só {PREVIEW_STEPS === 1 ? 'o primeiro passo' : `os ${PREVIEW_STEPS} primeiros passos`}
@@ -326,6 +330,9 @@ export function BuyPage({ lessons, paidLessons, hours }: { lessons: number; paid
           <li>Todos os desafios e o quiz de cada lição</li>
           <li>Certificado de conclusão</li>
           <li>Lições novas que entrarem no curso</li>
+          <li>
+            <b>{REFUND_DAYS} dias de garantia:</b> não gostou, devolvemos tudo
+          </li>
         </ul>
         {a.access ? (
           <a className="btn btn--primary btn--lg" href="/#curso">
@@ -333,7 +340,7 @@ export function BuyPage({ lessons, paidLessons, hours }: { lessons: number; paid
           </a>
         ) : (
           <button type="button" className="btn btn--primary btn--lg" onClick={buy} disabled={busy || a.status === 'loading'}>
-            {busy ? 'Abrindo o pagamento…' : 'Liberar o curso completo'}
+            {busy ? 'Abrindo o pagamento…' : PRICE_LABEL ? `Comprar por ${PRICE_LABEL}` : 'Comprar o curso completo'}
           </button>
         )}
         {error && (
@@ -342,7 +349,8 @@ export function BuyPage({ lessons, paidLessons, hours }: { lessons: number; paid
           </p>
         )}
         <p className="buy__fine">
-          O pagamento é processado pelo Stripe. O acesso fica no e-mail informado no pagamento.
+          O pagamento é processado pelo Stripe. O acesso fica no e-mail informado no pagamento. Ao comprar, você concorda com os{' '}
+          <a href="/termos">termos de uso</a> e a <a href="/reembolso">política de reembolso</a>.
           {!a.email && (
             <>
               {' '}

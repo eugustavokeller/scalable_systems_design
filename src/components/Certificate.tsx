@@ -82,6 +82,10 @@ export default function Certificate({ lessons, chapters }: Props) {
           Imprimir ou salvar em PDF
         </button>
       </div>
+      <p className="muted cert-about">
+        O certificado é montado aqui no navegador a partir do seu progresso (o mesmo que fica salvo na conta). Ele atesta que você concluiu as lições
+        neste site, mas não é uma credencial verificável por terceiros.
+      </p>
 
       <article className="cert" aria-label="Certificado de conclusão">
         <div className="cert__frame">

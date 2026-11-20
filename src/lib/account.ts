@@ -40,6 +40,8 @@ function set(next: Account) {
     /* ignore */
   }
   subs.forEach((f) => f());
+  // o menu do topo (Base.astro) troca "Entrar" por "Minha conta"
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('dss:account'));
   // entrou: o progresso passa a ser salvo também na conta
   if (next.status === 'ok' && next.email) startProgressSync();
 }

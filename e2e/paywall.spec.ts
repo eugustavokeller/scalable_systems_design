@@ -14,7 +14,7 @@ test('sem acesso: o passo pago mostra o pedido de compra e o conteúdo não é b
   page.on('request', (r) => r.url().includes('/conteudo/') && paid.push(r.url()));
   await page.route('**/api/me', (r) => r.fulfill({ json: me(false) }));
   await page.goto('/licoes/cache#passo-3');
-  await expect(page.getByText('Liberar o curso completo')).toBeVisible();
+  await expect(page.getByText('fazem parte do curso completo')).toBeVisible();
   expect(paid).toEqual([]);
 });
 
@@ -23,7 +23,7 @@ test('com acesso: o passo pago é carregado sob demanda e roda', async ({ page }
   await page.goto('/licoes/cache#passo-4');
   await expect(page.getByRole('heading', { name: 'Alivie o banco' })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Mostrar uma solução')).toBeVisible();
-  await expect(page.getByText('Liberar o curso completo')).toHaveCount(0);
+  await expect(page.getByText('fazem parte do curso completo')).toHaveCount(0);
 });
 
 test('o bundle público não leva o texto dos passos pagos', async ({ page }) => {

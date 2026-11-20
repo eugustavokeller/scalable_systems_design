@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { edgesOf, type Edge } from '@/lib/sim/engine';
 import type { Sim } from '@/lib/sim/engine';
 import type { NodeSpec, Scenario, Snapshot } from '@/lib/sim/types';
@@ -19,8 +19,16 @@ const ASPECT = VIEW_W / VIEW_H;
 const px = (n: NodeSpec) => n.x * SX;
 
 /** viewBox ajustado ao conteúdo, mantendo a proporção (o palco não muda de altura entre passos). */
-function fitBox(nodes: NodeSpec[]) {
+function fitBox(nodes: NodeSpec[], compact = false) {
   if (!nodes.length) return { x: 0, y: 0, w: VIEW_W, h: VIEW_H };
+  if (compact) {
+    // celular: só o retângulo do conteúdo, sem completar a proporção do palco (que vira faixa vazia)
+    const x0 = Math.min(...nodes.map((n) => px(n) - NW / 2)) - PAD / 2;
+    const x1 = Math.max(...nodes.map((n) => px(n) + NW / 2)) + PAD / 2;
+    const y0 = Math.min(...nodes.map((n) => n.y - NH / 2)) - PAD;
+    const y1 = Math.max(...nodes.map((n) => n.y + NH / 2)) + PAD;
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
   let x0 = Math.min(...nodes.map((n) => px(n) - NW / 2)) - PAD;
   let x1 = Math.max(...nodes.map((n) => px(n) + NW / 2)) + PAD;
   let y0 = Math.min(...nodes.map((n) => n.y - NH / 2)) - PAD;
@@ -167,9 +175,26 @@ interface Props {
   selected?: string | null;
   onSelect?: (id: string | null) => void;
   ariaLabel?: string;
+  /** Em telas estreitas, enquadra só o conteúdo (o palco da lição rola de lado; veja global.css). */
+  compactOnMobile?: boolean;
 }
 
-export function SimView({ scenario, simRef, snap, epoch, speed, highlight = [], selected, onSelect, ariaLabel }: Props) {
+const NARROW = '(max-width: 720px)';
+function useNarrow(enabled: boolean) {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    const mq = matchMedia(NARROW);
+    const on = () => setNarrow(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [enabled]);
+  return enabled && narrow;
+}
+
+export function SimView({ scenario, simRef, snap, epoch, speed, highlight = [], selected, onSelect, ariaLabel, compactOnMobile = false }: Props) {
+  const compact = useNarrow(compactOnMobile);
   const nodes = useMemo(() => spaced(scenario.nodes), [scenario]);
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const edges = useMemo(() => edgesOf(scenario), [scenario]);
@@ -255,12 +280,14 @@ export function SimView({ scenario, simRef, snap, epoch, speed, highlight = [], 
   }, [epoch, simRef, byId]);
 
   const sim = simRef.current;
-  const box = useMemo(() => fitBox(nodes), [nodes]);
+  const box = useMemo(() => fitBox(nodes, compact), [nodes, compact]);
 
   return (
     <svg
       className="simview"
       viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
+      // no celular o diagrama ganha largura mínima proporcional ao conteúdo e rola de lado (global.css)
+      style={{ ['--view-w' as string]: Math.round(box.w) }}
       role="img"
       aria-label={ariaLabel ?? 'Diagrama da arquitetura com tráfego animado'}
       onClick={(e) => {

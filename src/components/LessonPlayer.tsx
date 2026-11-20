@@ -17,6 +17,8 @@ import type { Snapshot } from '@/lib/sim/types';
 import { ControlList } from './Controls';
 import { Icon } from './Icon';
 import { MetricStrip } from './Metrics';
+import { metricDef, metricValue } from '@/lib/metrics';
+import { track } from '@/lib/track';
 import { Quiz } from './Quiz';
 import { rich } from './RichText';
 import { SimView } from './SimView';
@@ -188,6 +190,31 @@ export default function LessonPlayer({ slug }: { slug: string }) {
     }
   };
 
+  // paywall: conta no funil e leva o foco para o cartão (quem usa teclado ou leitor de tela fica sabendo)
+  const showPaywall = locked && !(account.status === 'loading' || loadingFull);
+  useEffect(() => {
+    if (!showPaywall) return;
+    track('paywall visto', { licao: slug });
+    document.getElementById('paywall-title')?.focus({ preventScroll: true });
+  }, [showPaywall, slug]);
+
+  // resumo das métricas para leitor de tela: a cada 20 s e quando um desafio é cumprido
+  const [spoken, setSpoken] = useState('');
+  const summary = () =>
+    sim.snap
+      ? step.watch
+          .slice(0, 3)
+          .map((k) => `${metricDef(k).label}: ${metricDef(k).fmt(metricValue(sim.snap!, k))}`)
+          .join(', ')
+      : '';
+  const summaryRef = useRef(summary);
+  summaryRef.current = summary;
+  useEffect(() => {
+    if (locked || onQuiz) return;
+    const t = setInterval(() => setSpoken(summaryRef.current()), 20_000);
+    return () => clearInterval(t);
+  }, [locked, onQuiz, index]);
+
   const api = { sim: sim.simRef.current, setParam: sim.setParam, setDown: sim.setDown };
   const challengeDone = !!prog.challenges[`${slug}:${index}`];
 
@@ -207,21 +234,22 @@ export default function LessonPlayer({ slug }: { slug: string }) {
             >
               <span className="steps__bar" />
               <span className="steps__label">
-                <Icon name={KIND[s.kind].icon} size={13} stroke={2} />
+                <Icon name={isLocked(i) ? 'lock' : KIND[s.kind].icon} size={13} stroke={2} />
                 {s.title}
+                {isLocked(i) && <span className="sr-only"> (curso completo)</span>}
               </span>
             </button>
           );
         })}
         <button
           type="button"
-          className={`steps__item steps__item--quiz${onQuiz ? ' is-current' : ''}${prog.done[slug] ? ' is-seen' : ''}`}
+          className={`steps__item steps__item--quiz${onQuiz ? ' is-current' : ''}${prog.done[slug] ? ' is-seen' : ''}${isLocked(total) ? ' is-locked' : ''}`}
           onClick={() => go(total)}
-          title="Quiz final"
+          title={isLocked(total) ? 'Quiz final (curso completo)' : 'Quiz final'}
         >
           <span className="steps__bar" />
           <span className="steps__label">
-            <Icon name="check" size={13} stroke={2.2} />
+            <Icon name={isLocked(total) ? 'lock' : 'check'} size={13} stroke={2.2} />
             Quiz
           </span>
         </button>
@@ -324,6 +352,9 @@ export default function LessonPlayer({ slug }: { slug: string }) {
                 </button>
               </div>
             </div>
+            <p className="sr-only" aria-live="polite">
+              {spoken}
+            </p>
             <div className="stage__canvas">
               <SimView
                 scenario={step.scenario}
@@ -333,8 +364,12 @@ export default function LessonPlayer({ slug }: { slug: string }) {
                 speed={speed}
                 highlight={step.highlight}
                 ariaLabel={`Diagrama: ${step.title}`}
+                compactOnMobile
               />
             </div>
+            <p className="stage__hint" aria-hidden="true">
+              Arraste o diagrama para o lado para ver tudo →
+            </p>
             {sim.events.length > 0 && (
               <ol className="ticker" aria-live="polite">
                 {sim.events.slice(-3).map((e, i) => (
@@ -381,7 +416,7 @@ export default function LessonPlayer({ slug }: { slug: string }) {
               <div className={`challenge${ch.solved ? ' is-solved' : ''}`}>
                 <div className="challenge__head">
                   <Icon name={ch.solved ? 'check' : 'target'} size={16} stroke={2.2} />
-                  <b>{ch.solved ? 'Desafio cumprido' : 'Desafio'}</b>
+                  <b role={ch.solved ? 'status' : undefined}>{ch.solved ? 'Desafio cumprido' : 'Desafio'}</b>
                   {challengeDone && !ch.solved && <span className="chip chip--good">já feito</span>}
                 </div>
                 <p>{rich(step.challenge.goal)}</p>

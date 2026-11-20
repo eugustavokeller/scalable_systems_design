@@ -6,6 +6,7 @@ import '../styles/tokens.css';
 import '../styles/global.css';
 import '../styles/platform.css';
 import CommandPalette from '../components/CommandPalette.tsx';
+import { ANALYTICS_SITE, ANALYTICS_SRC, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../lib/site';
 
 interface Props {
   title: string;
@@ -13,11 +14,22 @@ interface Props {
   wide?: boolean;
   /** Fora de buscadores (painel, conta). */
   noindex?: boolean;
+  /** Imagem de compartilhamento (1200×630), gerada por scripts/og-images.mjs. */
+  image?: string;
 }
-const { title, description, wide = false, noindex = false } = Astro.props;
+const { title, description, wide = false, noindex = false, image = '/og/home.jpg' } = Astro.props;
 const fullTitle = title === 'Sistemas que Escalam' ? title : `${title} · Sistemas que Escalam`;
 const path = Astro.url.pathname;
 const canonical = new URL(path, Astro.site).href;
+const ogImage = new URL(image, Astro.site).href;
+// Plausible lê data-domain; Umami, data-website-id
+const umami = !!ANALYTICS_SRC && !ANALYTICS_SRC.includes('plausible');
+const nav = [
+  { href: '/#curso', label: 'Curso', on: path.startsWith('/licoes') },
+  { href: '/lab', label: 'Laboratório', on: path.startsWith('/lab') },
+  { href: '/glossario', label: 'Glossário', on: path.startsWith('/glossario') },
+  { href: '/progresso', label: 'Progresso', on: path.startsWith('/progresso') || path.startsWith('/certificado') },
+];
 ---
 
 <!doctype html>
@@ -35,9 +47,19 @@ const canonical = new URL(path, Astro.site).href;
     <meta property="og:url" content={canonical} />
     <meta property="og:locale" content="pt_BR" />
     <meta property="og:site_name" content="Sistemas que Escalam" />
-    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={fullTitle} />
+    <meta name="twitter:image" content={ogImage} />
+    {
+      ANALYTICS_SRC && ANALYTICS_SITE && (
+        <script is:inline defer src={ANALYTICS_SRC} data-domain={umami ? undefined : ANALYTICS_SITE} data-website-id={umami ? ANALYTICS_SITE : undefined} />
+      )
+    }
     <meta name="theme-color" content="#0a0c10" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)" />
     <script is:inline>
@@ -62,11 +84,12 @@ const canonical = new URL(path, Astro.site).href;
           </svg>
           <span>Sistemas <em>que Escalam</em></span>
         </a>
-        <nav class="topnav" aria-label="Principal">
-          <a href="/#curso" aria-current={path.startsWith('/licoes') ? 'page' : undefined}>Curso</a>
-          <a href="/lab" aria-current={path.startsWith('/lab') ? 'page' : undefined}>Laboratório</a>
-          <a href="/glossario" aria-current={path.startsWith('/glossario') ? 'page' : undefined}>Glossário</a>
-          <a href="/progresso" aria-current={path.startsWith('/progresso') || path.startsWith('/certificado') ? 'page' : undefined}>Progresso</a>
+        <button class="iconbtn menubtn" type="button" id="menu" aria-label="Menu" aria-expanded="false" aria-controls="topnav">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
+        </button>
+        <nav class="topnav" id="topnav" aria-label="Principal">
+          {nav.map((n) => <a href={n.href} aria-current={n.on ? 'page' : undefined}>{n.label}</a>)}
+          <a class="topnav__account" href="/conta" id="nav-account" aria-current={path.startsWith('/conta') || path.startsWith('/entrar') ? 'page' : undefined}>Entrar</a>
         </nav>
         <button class="searchbtn" type="button" id="open-search" aria-label="Buscar (⌘K)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15zM16 16l5 5"></path></svg>
@@ -89,6 +112,16 @@ const canonical = new URL(path, Astro.site).href;
         <span>Sistemas que Escalam: cada número é calculado por uma simulação, nenhum é escrito à mão.</span>
         <span class="footer__keys"><kbd>/</kbd> buscar · <kbd>←</kbd><kbd>→</kbd> passos · <kbd>espaço</kbd> pausar · <kbd>R</kbd> reiniciar</span>
       </div>
+      <div class="footer__inner footer__legal">
+        <nav aria-label="Políticas e contato">
+          <a href="/assinar">Curso completo</a>
+          <a href="/termos">Termos de uso</a>
+          <a href="/privacidade">Privacidade</a>
+          <a href="/reembolso">Reembolso</a>
+          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
+        </nav>
+        <span>{SELLER_NAME}{SELLER_DOC ? ` · ${SELLER_DOC}` : ''}</span>
+      </div>
     </footer>
 
     <CommandPalette client:idle />
@@ -104,6 +137,28 @@ const canonical = new URL(path, Astro.site).href;
         } catch {}
       });
       document.getElementById('open-search')?.addEventListener('click', () => window.dispatchEvent(new Event('dss:search')));
+
+      // menu de gaveta no celular
+      const menu = document.getElementById('menu');
+      const topnav = document.getElementById('topnav');
+      const setMenu = (open: boolean) => {
+        menu?.setAttribute('aria-expanded', String(open));
+        topnav?.classList.toggle('topnav--open', open);
+      };
+      menu?.addEventListener('click', () => setMenu(menu.getAttribute('aria-expanded') !== 'true'));
+      topnav?.addEventListener('click', (e) => (e.target as HTMLElement).closest('a') && setMenu(false));
+      document.addEventListener('keydown', (e) => e.key === 'Escape' && menu?.getAttribute('aria-expanded') === 'true' && (setMenu(false), menu.focus()));
+
+      // "Entrar" vira "Minha conta" para quem já entrou (o estado da conta fica em sessionStorage, lib/account.ts)
+      const syncAccount = () => {
+        try {
+          const a = JSON.parse(sessionStorage.getItem('dss:account') ?? 'null');
+          const el = document.getElementById('nav-account');
+          if (el) el.textContent = a?.status === 'ok' && a.email ? 'Minha conta' : 'Entrar';
+        } catch {}
+      };
+      syncAccount();
+      window.addEventListener('dss:account', syncAccount);
     </script>
   </body>
 </html>

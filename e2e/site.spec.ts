@@ -41,6 +41,9 @@ test('toda lição abre, simula e não tem erro no console', async ({ page }) =>
 });
 
 test('um desafio se resolve com a solução mostrada', async ({ page }) => {
+  // no build com acesso pago este passo é do curso completo (o paywall.spec cobre esse caso)
+  const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+  test.skip(env.PUBLIC_PAYWALL === '1', 'passo pago no build com acesso pago');
   await page.goto('/licoes/cache#passo-4');
   await page.getByRole('button', { name: 'Mostrar uma solução' }).click();
   await page.getByRole('radio', { name: '1,5×' }).click();

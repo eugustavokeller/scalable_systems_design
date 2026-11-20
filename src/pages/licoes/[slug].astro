@@ -19,7 +19,7 @@ const num = LESSONS.indexOf(lesson) + 1;
 const openSteps = PAYWALL && !isFreeLesson(lesson.slug) ? PREVIEW_STEPS : lesson.steps.length;
 ---
 
-<Base title={lesson.title} description={lesson.summary} wide>
+<Base title={lesson.title} description={lesson.summary} image={`/og/${lesson.slug}.jpg`} wide>
   <header class="lesson-head" style={`--chapter:${chapter.hue}`}>
     <nav class="crumbs" aria-label="Você está em">
       <a href="/#curso">Curso</a>

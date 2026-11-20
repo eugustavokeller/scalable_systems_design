@@ -1,47 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { GLOSSARY } from '@/course/glossary';
-import { CHAPTERS, LESSONS } from '@/course/curriculum';
 import { Icon } from './Icon';
-import { plain } from './RichText';
-
-interface Item {
-  kind: 'lição' | 'passo' | 'termo' | 'página';
-  title: string;
-  sub: string;
-  href: string;
-  hay: string;
-}
+import type { Item } from '@/lib/searchIndex';
 
 const norm = (s: string) =>
   s
     .toLowerCase()
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '');
-
-function buildIndex(): Item[] {
-  const items: Item[] = [
-    { kind: 'página', title: 'Laboratório', sub: 'Monte e quebre arquiteturas livremente', href: '/lab', hay: 'laboratorio lab sandbox playground' },
-    { kind: 'página', title: 'Curso completo', sub: 'Todos os capítulos', href: '/#curso', hay: 'curso inicio home' },
-  ];
-  for (const l of LESSONS) {
-    const ch = CHAPTERS.find((c) => c.id === l.chapter)!;
-    items.push({ kind: 'lição', title: l.title, sub: `${ch.num} · ${ch.title}`, href: `/licoes/${l.slug}`, hay: norm(`${l.title} ${l.summary} ${l.goals.join(' ')}`) });
-    l.steps.forEach((s, i) =>
-      items.push({
-        kind: 'passo',
-        title: s.title,
-        sub: `${l.title} · passo ${i + 1}`,
-        href: `/licoes/${l.slug}#passo-${i + 1}`,
-        hay: norm(`${s.title} ${plain(s.body.join(' '))}`),
-      }),
-    );
-  }
-  for (const [term, def] of Object.entries(GLOSSARY)) {
-    const owner = LESSONS.find((l) => l.steps.some((s) => s.body.join(' ').toLowerCase().includes(`[[${term}]]`)));
-    items.push({ kind: 'termo', title: term, sub: def, href: owner ? `/licoes/${owner.slug}` : '/', hay: norm(`${term} ${def}`) });
-  }
-  return items;
-}
+    .replace(/[\u0300-\u036f]/g, '');
 
 function search(index: Item[], q: string): Item[] {
   const words = norm(q).split(/\s+/).filter(Boolean);
@@ -72,7 +37,11 @@ export default function CommandPalette() {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
   const input = useRef<HTMLInputElement>(null);
-  const index = useMemo(() => (open ? buildIndex() : []), [open]);
+  // o índice (currículo inteiro + glossário) só é baixado quando a busca abre, não em toda página
+  const [index, setIndex] = useState<Item[]>([]);
+  useEffect(() => {
+    if (open && !index.length) void import('@/lib/searchIndex').then((m) => setIndex(m.buildIndex()));
+  }, [open, index.length]);
   const results = useMemo(() => search(index, q), [index, q]);
 
   useEffect(() => {

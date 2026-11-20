@@ -14,6 +14,7 @@ interface Suggestion {
 interface Summary {
   users: number;
   paying: number;
+  courtesy: number;
   revenue: { currency: string; total: number; n: number }[];
   suggestionsOpen: number;
   suggestions: Suggestion[];
@@ -84,8 +85,12 @@ export default function AdminPanel({ titles }: { titles: Record<string, string> 
           <dd>{data.users}</dd>
         </div>
         <div className="dash__kpi">
-          <dt>Com acesso pago</dt>
+          <dt>Compraram</dt>
           <dd>{data.paying}</dd>
+        </div>
+        <div className="dash__kpi">
+          <dt>Cortesias</dt>
+          <dd>{data.courtesy}</dd>
         </div>
         <div className="dash__kpi">
           <dt>Receita</dt>

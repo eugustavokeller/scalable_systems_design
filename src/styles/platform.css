@@ -421,7 +421,7 @@ li[data-state='done'] .dash__dot {
 }
 
 /* ==========================================================================
-   Barra do topo no celular: três itens de menu + busca + tema cabem em 360px
+   Barra do topo no celular: busca, tema e o botão do menu de gaveta
    ========================================================================== */
 .searchbtn svg {
   flex: none;
@@ -430,12 +430,6 @@ li[data-state='done'] .dash__dot {
   .topbar__inner {
     gap: var(--s-2);
   }
-  .topnav {
-    gap: 0;
-  }
-  .topnav a {
-    padding: 6px 8px;
-  }
   .searchbtn {
     flex: none;
     width: 34px;
@@ -443,25 +437,6 @@ li[data-state='done'] .dash__dot {
     justify-content: center;
   }
 }
-/* com quatro ou mais itens o menu rola na horizontal em vez de empurrar a busca para fora */
-@media (max-width: 560px) {
-  .topnav {
-    flex: 1;
-    min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-    mask-image: linear-gradient(90deg, #000 85%, transparent);
-  }
-  .topnav::-webkit-scrollbar {
-    display: none;
-  }
-  .topnav a {
-    flex: none;
-    padding: 6px;
-    font-size: var(--text-xs);
-  }
-}
-
 /* ---- painel de gestão ---- */
 .admin__section header {
   display: flex;

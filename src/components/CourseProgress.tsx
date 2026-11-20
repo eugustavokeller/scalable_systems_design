@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { progress, useProgress } from '@/lib/progress';
+import { useAccount } from '@/lib/account';
 
 /**
  * Ilha mínima: hidrata o estado de progresso nos cartões estáticos da home
@@ -7,6 +8,11 @@ import { progress, useProgress } from '@/lib/progress';
  */
 export default function CourseProgress({ total, titles }: { total: number; titles: Record<string, string> }) {
   const p = useProgress();
+  const a = useAccount();
+  // quem tem o curso completo não precisa ver o cadeado de "prévia" nos cartões
+  useEffect(() => {
+    document.documentElement.dataset.access = a.access ? '1' : '0';
+  }, [a.access]);
   const done = Object.keys(p.done).length;
 
   useEffect(() => {
