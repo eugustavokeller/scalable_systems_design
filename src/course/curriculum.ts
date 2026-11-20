@@ -27,6 +27,7 @@ export const ORDER = [
   'autoscaling',
   'cache',
   'cdn',
+  'object-storage',
   'modelagem',
   'replicacao',
   'consistencia',
