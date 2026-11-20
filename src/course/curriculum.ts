@@ -50,6 +50,7 @@ export const ORDER = [
   'deploy',
   'load-shedding',
   'rate-limiting',
+  'autenticacao',
   'timeouts-e-retries',
   'circuit-breaker',
   'bulkhead',
