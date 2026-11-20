@@ -35,6 +35,17 @@ export interface NodeParams {
   // --- client ---
   /** Requisições lógicas por segundo geradas por este cliente. */
   rps?: number;
+  /** Idas e voltas para abrir uma conexão nova antes do pedido (TCP = 1, TLS 1.2 = +2, TLS 1.3 = +1). Ausente = conexão já aberta. */
+  newConnRtts?: number;
+  /** Consulta DNS paga em cada conexão nova (ms). */
+  dnsMs?: number;
+  /** Reaproveita conexões abertas (HTTP keep-alive): só `1 − reuseRatio` dos pedidos abrem conexão nova. */
+  keepAlive?: boolean;
+  /** Fração dos pedidos que reaproveitam conexão com keep-alive (padrão 0,9). */
+  reuseRatio?: number;
+  /** Dia comprimido: a taxa oscila entre `rps` (madrugada) e `rpsPeak` (pico do dia) num ciclo de `dayMs`. */
+  rpsPeak?: number;
+  dayMs?: number;
   /** Fração de escritas (0..1). */
   writeRatio?: number;
   /** Fração de requisições pesadas (0..1). */
@@ -65,12 +76,24 @@ export interface NodeParams {
   scatterRatio?: number;
   /** Para onde o nó envia: client → target. */
   target?: string;
+  /** client: página média pedida nas leituras (listagens paginadas; distribuição exponencial). */
+  pageDepth?: number;
+  /** client: fração (0..1) das mensagens envenenadas, que sempre falham no worker (roteiro 4, partições). */
+  poisonRatio?: number;
+  /** client: conexões persistentes (chat, roteiro 4). Com ele, as mensagens saem das conexões abertas, direto para o gateway de cada uma. */
+  connections?: number;
+  /** client com `connections`: `immediate` reconecta na hora; `jitter` espera um tempo sorteado até `reconnectMs`, dobrando a cada falha. */
+  reconnect?: 'immediate' | 'jitter';
+  /** client com `reconnect = jitter`: janela do sorteio da primeira reconexão (ms). Padrão 5000. */
+  reconnectMs?: number;
 
   // --- lb ---
   strategy?: LbStrategy;
   targets?: string[];
   lbMs?: number;
   healthChecks?: boolean;
+  /** Usa só os N primeiros `targets` (os outros ficam desligados e não custam). */
+  activeTargets?: number;
   /** Autoscaling (roteiro 2): o LB liga e desliga servidores de `targets` pela utilização média. */
   autoscale?: boolean;
   /** Mínimo e máximo de servidores ligados. */
@@ -86,6 +109,25 @@ export interface NodeParams {
   asEveryMs?: number;
   checkEveryMs?: number;
   unhealthyAfter?: number;
+  // --- deploy (lb, roteiro 4) ---
+  /** > 0 liga deploys contínuos: o próximo começa este tempo depois do fim do anterior. */
+  deployEveryMs?: number;
+  /** Servidores reiniciados de cada vez (padrão 1). */
+  deployBatch?: number;
+  /** Tempo para um servidor reiniciado voltar a atender (ms). Padrão 4000. */
+  deployBootMs?: number;
+  /** Para de mandar pedidos ao servidor e espera os em andamento terminarem antes de reiniciá-lo (até 3 s). */
+  drain?: boolean;
+  /** Fração (0..1) de pedidos que a versão nova recusa (um bug no release). */
+  releaseFail?: number;
+  /** Primeiro um servidor só com a versão nova; se ele errar mais de 1% em `canaryMs`, volta a versão e o deploy para. */
+  canary?: boolean;
+  /** Tempo de observação do canário (ms). Padrão 4000. */
+  canaryMs?: number;
+  /** Os últimos `deploySurge` alvos só entram durante o deploy (capacidade extra), já com a versão nova. */
+  deploySurge?: number;
+  /** Com `deploySurge`, liga a reserva durante o deploy (padrão: liga). Desligado, a reserva nunca entra. */
+  useSurge?: boolean;
 
   // --- server / db / worker ---
   concurrency?: number;
@@ -186,6 +228,79 @@ export interface NodeParams {
   rows?: number;
   /** db com `rows`: há índice na coluna consultada (O(log n)); sem índice, varredura (O(n)). */
   indexed?: boolean;
+  /** db: paginação das listagens. `offset` lê as linhas das páginas anteriores; `cursor` vai direto pelo índice. */
+  pagination?: 'offset' | 'cursor';
+  /** db: itens por página (padrão 50). */
+  pageSize?: number;
+  // --- load shedding (roteiro 4) ---
+  /** Ao tirar um pedido da fila, descarta-o se o cliente já desistiu (prazo propagado no pedido). */
+  dropExpired?: boolean;
+  /** Recusa na hora os pedidos pesados (baixa prioridade) quando a fila passa de `shedQueueAt`. */
+  shedLowPriority?: boolean;
+  /** Tamanho da fila a partir do qual `shedLowPriority` recusa. Padrão 8. */
+  shedQueueAt?: number;
+  /** server: pedidos pesados terminam no nó, sem seguir para o `downstream` (feed híbrido). */
+  /** server: pedidos pesados vão para este nó em vez do `downstream` (rota por tipo, como uma rota do gateway). Vazio = `downstream`. */
+  heavyTo?: string;
+  heavyBypass?: boolean;
+  // --- outbox (roteiro 4) ---
+  /** server com `pipeline` [banco, fila…]: grava só no banco, que publica o evento depois pelo relay (outbox). */
+  outbox?: boolean;
+  /** db: intervalo do relay que lê a tabela outbox e publica (ms). Padrão 200. */
+  relayEveryMs?: number;
+  // --- concorrência num banco (roteiro 4) ---
+  /** db: controle de concorrência nas escritas da mesma linha. `none` perde atualizações; `lock` serializa; `optimistic` aborta no conflito. */
+  cc?: 'none' | 'lock' | 'optimistic';
+  /** db com `cc`: tempo a mais que a transação fica aberta (segurando a linha) depois do trabalho no banco (ms). */
+  lockHoldMs?: number;
+  /** db com `cc = lock`: quanto uma escrita espera pela linha antes de desistir (ms). Padrão 1000. */
+  lockWaitMs?: number;
+  /** db com `cc`: divide cada linha em N linhas (contador dividido); cada escrita cai numa delas. */
+  keySplit?: number;
+  // --- eleição de líder (roteiro 4) ---
+  /** server: bancos candidatos a líder; o primeiro começa líder. Leituras e escritas vão ao líder que este servidor conhece. */
+  leaders?: string[];
+  /** Sem heartbeat do líder por este tempo, elege outro. Ausente ou 0 = sem failover automático. */
+  electionTimeoutMs?: number;
+  /** Intervalo dos heartbeats (ms). Padrão 100. */
+  heartbeatMs?: number;
+  /** Leases: o líder só aceita escrita enquanto a lease vale, e a eleição espera a lease do antigo expirar. */
+  leases?: boolean;
+  /** Duração da lease (ms). Padrão 1000. */
+  leaseMs?: number;
+  /** Tempo para o líder eleito começar a aceitar escritas (ms). Padrão 500. */
+  promoteMs?: number;
+  /** Pausa periódica do líder (GC): de quanto em quanto tempo e por quanto tempo (ms). */
+  pauseEveryMs?: number;
+  pauseMs?: number;
+  /** Partição de rede periódica: o líder fica isolado com os servidores de `isolatedWith`. */
+  isolateEveryMs?: number;
+  isolateMs?: number;
+  isolatedWith?: string[];
+  // --- conexões persistentes (roteiro 4) ---
+  /** server (gateway): memória por conexão aberta (MB). Só conta com `ramGb`. Padrão 0,5. */
+  memPerConnMb?: number;
+  /** server (gateway): máximo de conexões abertas; acima, recusa a conexão nova. */
+  connLimit?: number;
+  /** Memória acima de 100%: o sistema mata o processo (OOM) e ele reinicia em `crashMs` (padrão 5 s), sem as conexões. */
+  oomKill?: boolean;
+  /** Liga o tracing distribuído: cada servidor, banco e worker mostra o p95 e os erros do próprio trecho. */
+  trace?: boolean;
+  // --- backup e recuperação (roteiro 5) ---
+  /** db: tira um backup completo a cada tanto (ms). Cada backup deixa o banco mais lento por `backupMs` (padrão 3 s). */
+  backupEveryMs?: number;
+  backupMs?: number;
+  /** db: arquiva o log de escrita (WAL) continuamente, a cada `walShipMs` (padrão 1 s): recuperação até um ponto no tempo. */
+  walArchive?: boolean;
+  walShipMs?: number;
+  /** db: tempo para restaurar o backup completo (ms, padrão 15 s); com WAL, soma o replay do log desde o backup. */
+  restoreMs?: number;
+  // --- falhas periódicas (qualquer nó) ---
+  /** De quanto em quanto tempo o nó cai (ms), e por quanto tempo fica fora (`crashMs`, padrão 5000). */
+  crashEveryMs?: number;
+  crashMs?: number;
+  /** Quando acontece a primeira queda (ms); padrão: `crashEveryMs`. */
+  crashOffsetMs?: number;
   /** server: chamadas sequenciais ao próximo salto por pedido (o padrão N+1). Padrão 1. */
   callsPerRequest?: number;
   /** Pool de conexões ao próximo salto: conexões abertas e reaproveitadas. 0/ausente = sem pool. */
@@ -215,6 +330,8 @@ export interface NodeParams {
   /** Custo local da resposta degradada (ms). */
   fallbackMs?: number;
   costPerMonth?: number;
+  /** Custo mensal por vaga (`concurrency`), em vez de um custo fixo do nó (workers cobrados por instância). */
+  costPerSlot?: number;
   /** db réplica: id do primário e atraso de replicação. */
   replicaOf?: string;
   lagMs?: number;
@@ -228,6 +345,12 @@ export interface NodeParams {
   maxBacklog?: number;
   /** Prazo para o worker confirmar o job; passado o prazo, a fila o entrega de novo (o original continua). */
   visibilityMs?: number;
+  /** Fração (0..1) das publicações aceitas cuja confirmação se perde (quem publicou acha que falhou). */
+  ackLossRatio?: number;
+  /** Log particionado: N partições por hash da chave, cada uma entregue em ordem a um consumidor por vez. Definido (mesmo 0) liga a métrica de ordem. */
+  partitions?: number;
+  /** Depois de tantas entregas falhas, a mensagem vai para a fila de mensagens mortas (DLQ). */
+  maxDeliveries?: number;
   worker?: string;
   enqueueMs?: number;
 
@@ -291,6 +414,22 @@ export interface Req {
   compensation?: boolean;
   /** Busca sem chave: o roteador de shards pergunta a todos (scatter-gather). */
   scatter?: boolean;
+  /** Instante em que o cliente desiste deste pedido (prazo propagado). */
+  deadline?: number;
+  /** Página pedida numa listagem (0 = primeira). */
+  page?: number;
+  /** Mensagem envenenada: sempre falha no worker. */
+  poison?: boolean;
+  /** Outbox: filas para onde o banco publica o evento depois de gravar. */
+  outboxTo?: string[];
+  /** Pedido que vai ao líder de um grupo (eleição de líder). */
+  leaderOf?: string;
+  /** Conexão persistente: abertura (`connect`) e gateway que a aceitou. */
+  connect?: boolean;
+  /** Índice da conexão no cliente, e se o cliente já desistiu desta abertura (o gateway não a registra). */
+  conn?: number;
+  abandoned?: boolean;
+  gw?: string;
   /** Tokens de saída deste pedido (cliente com `tokensOut`). */
   tokens?: number;
   /** Leitura de acompanhamento (`followReadMs`): não gera outra leitura de acompanhamento. */
@@ -349,6 +488,15 @@ export interface NodeMetrics {
   /** server com `breaker`: quantas vezes o circuito abriu na janela. */
   breakerOpens?: number;
   active?: number;
+  /** Estado especial do nó em texto curto (líder, drenando, conexões, outbox, DLQ). */
+  note?: string;
+  /** Pedidos descartados por segundo (load shedding). */
+  shed?: number;
+  /** server (gateway): conexões abertas. */
+  conns?: number;
+  /** Com tracing: p95 do tempo do pedido neste nó (ms) e fração com erro. */
+  spanP95?: number;
+  spanErrors?: number;
 }
 
 export interface Snapshot {
@@ -397,6 +545,31 @@ export interface Snapshot {
   scatterP95: number | null;
   /** Fração (0..1) das respostas ok que foram degradadas (fallback). `null` sem `fallback` em nenhum nó. */
   degradedRate: number | null;
+  /** Fração (0..1) do trabalho que os servidores terminaram depois de o cliente desistir. `null` sem trabalho. */
+  wastedRate: number | null;
+  /** Fração (0..1) das escritas gravadas cujo evento não chegou ao consumidor (5 s de tolerância). `null` sem `outbox` declarado. */
+  lostEventRate: number | null;
+  /** Fração (0..1) dos eventos consumidos cuja escrita nunca foi gravada. `null` sem `outbox` declarado. */
+  ghostEventRate: number | null;
+  /** Fração (0..1) das escritas que sobrescreveram outra sem vê-la (atualização perdida). `null` sem `cc`. */
+  lostUpdateRate: number | null;
+  /** Fração (0..1) das escritas abortadas por conflito (otimista) ou por esperar demais pela linha (lock). `null` sem `cc`. */
+  conflictRate: number | null;
+  /** p95 da espera pela linha travada (ms). `null` sem esperas. */
+  lockWaitP95: number | null;
+  /** Fração (0..1) das mensagens concluídas fora de ordem (outra mais nova da mesma chave já tinha terminado). `null` sem `partitions`. */
+  outOfOrderRate: number | null;
+  /** Mensagens enviadas à fila de mensagens mortas por segundo. `null` sem `maxDeliveries`. */
+  dlqRate: number | null;
+  /** Fração (0..1) das escritas aceitas por um líder deposto (split brain). `null` sem `leaders`. */
+  splitBrainRate: number | null;
+  /** Eleições de líder na janela. `null` sem `leaders`. */
+  failovers: number | null;
+  /** Último desastre: dados perdidos (ms de escritas desde o último ponto recuperável) e tempo fora do ar (ms). `null` sem desastre. */
+  rpoMs: number | null;
+  rtoMs: number | null;
+  /** Fração (0..1) das conexões persistentes abertas, em média na janela. `null` sem `connections`. */
+  connectedRate: number | null;
   backlog: number | null;
   jobLatency: number | null;
   dbRps: number;

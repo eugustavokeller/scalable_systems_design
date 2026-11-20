@@ -54,6 +54,9 @@ const EVENT_SUBS = [
   { id: 'fraude', label: 'Antifraude', ms: 200, workers: 4 },
 ];
 const EVENT_Y = spread(4, 120);
+/** Gateways da topologia `chat`. */
+const CHAT_GW = ['g1', 'g2', 'g3', 'g4'];
+const CHAT_Y = spread(4, 110);
 
 const PRESETS: Preset[] = [
   {
@@ -287,6 +290,156 @@ const PRESETS: Preset[] = [
       ],
     },
   },
+  // ---- roteiro 4 (ADR 0014) ----
+  {
+    id: 'sobrecarga',
+    name: 'Sobrecarga',
+    blurb: 'Checkout e relatórios disputando uma API acima da capacidade. Encurte a fila, descarte vencidos, descarte baixa prioridade.',
+    scenario: {
+      nodes: [
+        users('chk', { target: 'api', rps: 85, timeoutMs: 1000 }, { label: 'Checkout', group: 'checkout', y: 200 }),
+        users('rel', { target: 'api', rps: 12, heavyRatio: 1, timeoutMs: 1000 }, { label: 'Relatórios', group: 'relatorios', y: 360 }),
+        server('api', { concurrency: 4, serviceMs: 40, heavyFactor: 6, queueLimit: 500, dropExpired: false, shedLowPriority: false }, { label: 'API' }),
+      ],
+    },
+  },
+  {
+    id: 'outbox',
+    name: 'Outbox',
+    blurb: 'Gravar o pedido e publicar o evento: duas escritas. Broker instável, confirmações perdidas, relay e consumidor idempotente.',
+    scenario: {
+      windowMs: 10_000,
+      nodes: [
+        users('users', { target: 'api', rps: 40, writeRatio: 1, keys: 100_000, zipf: 0.5 }, { label: 'Compradores' }),
+        server('api', { concurrency: 32, serviceMs: 5, pipeline: ['db', 'broker'], outbox: false }, { label: 'API de pedidos' }),
+        db('db', { concurrency: 8, serviceMs: 20, relayEveryMs: 200 }, { label: 'Banco de pedidos', y: 180 }),
+        queue('broker', { worker: 'estoque', failRatio: 0.03, ackLossRatio: 0.03 }, { label: 'Broker', y: 380 }),
+        worker('estoque', { concurrency: 4, serviceMs: 40, idempotent: false }, { label: 'Estoque', x: COL.data, y: 380 }),
+      ],
+    },
+  },
+  {
+    id: 'linha-quente',
+    name: 'Linha quente',
+    blurb: 'Todo mundo comprando o mesmo ingresso. Sem controle, com lock ou otimista; encurte a transação e divida a linha.',
+    scenario: {
+      nodes: [
+        users('users', { target: 'app', rps: 150, writeRatio: 1, keys: 1 }, { label: 'Compradores' }),
+        server('app', { concurrency: 128, serviceMs: 5, queueLimit: 200, downstream: 'db' }, { label: 'App de ingressos' }),
+        db('db', { concurrency: 32, serviceMs: 10, writeFactor: 1, queueLimit: 200, cc: 'none', lockHoldMs: 30, keySplit: 1 }, { label: 'Banco' }),
+      ],
+    },
+  },
+  {
+    id: 'deploy',
+    name: 'Deploy',
+    blurb: 'Deploys contínuos numa frota de 4 servidores, com SLO. Ondas, drenagem, servidor extra e canário contra uma versão com bug.',
+    scenario: {
+      slo: { latencyMs: 500, target: 0.99, budgetWindowMs: 60_000 },
+      windowMs: 15_000,
+      nodes: [
+        users('users', { target: 'lb', rps: 360 }),
+        lb('lb', {
+          targets: ids(5),
+          deployEveryMs: 3000,
+          deployBootMs: 4000,
+          deployBatch: 4,
+          drain: false,
+          canary: false,
+          canaryMs: 2000,
+          deploySurge: 1,
+          useSurge: false,
+          releaseFail: 0.1,
+        }),
+        ...pool(5, { concurrency: 4, serviceMs: 40, queueLimit: 40 }),
+      ],
+    },
+  },
+  {
+    id: 'feed',
+    name: 'Feed',
+    blurb: 'Timelines prontas no cache, fan-out na escrita e celebridades que travam a fila. Experimente o modelo híbrido.',
+    scenario: {
+      windowMs: 10_000,
+      nodes: [
+        users('leit', { target: 'tl', rps: 400, keys: 5000, zipf: 1.1 }, { label: 'Quem lê', group: 'leitura', y: 150 }),
+        users('aut', { target: 'posts', rps: 30, heavyRatio: 0.02 }, { label: 'Quem posta', group: 'post', y: 420 }),
+        server('tl', { concurrency: 128, serviceMs: 3, queueLimit: 200, fanout: ['tlc', 'celeb'], fanoutCount: 1 }, { label: 'Timeline', y: 150 }),
+        cache('tlc', { capacity: 5000, ttlMs: 60_000, downstream: 'tldb' }, { label: 'Timelines prontas', y: 90 }),
+        db('tldb', { concurrency: 16, serviceMs: 15 }, { label: 'Banco de timelines', y: 90 }),
+        db('celeb', { concurrency: 16, serviceMs: 15 }, { label: 'Posts de celebridades', x: COL.cache, y: 240 }),
+        server('posts', { concurrency: 32, serviceMs: 10, downstream: 'fan', heavyBypass: false }, { label: 'API de posts', y: 420 }),
+        queue('fan', { worker: 'fw' }, { label: 'Fila de fan-out', y: 420 }),
+        worker('fw', { concurrency: 12, serviceMs: 40, heavyFactor: 1000, costPerSlot: 90 }, { label: 'Workers de fan-out', y: 420 }),
+      ],
+    },
+  },
+  {
+    id: 'particoes',
+    name: 'Log particionado',
+    blurb: 'Eventos de pedidos num tópico estilo Kafka. Partições, consumidores, ordem por chave e uma mensagem envenenada.',
+    scenario: {
+      windowMs: 6000,
+      nodes: [
+        users('app', { target: 'api', rps: 120, keys: 60, zipf: 0.6, poisonRatio: 0.002 }, { label: 'Eventos de pedidos' }),
+        server('api', { concurrency: 32, serviceMs: 5, downstream: 'log' }, { label: 'API' }),
+        queue('log', { worker: 'cons', partitions: 0, maxDeliveries: 0 }, { label: 'Tópico "pedidos"' }),
+        worker('cons', { concurrency: 8, serviceMs: 25 }, { label: 'Consumidores', x: COL.data }),
+      ],
+    },
+  },
+  {
+    id: 'lider',
+    name: 'Líder',
+    blurb: 'Dois bancos candidatos a líder, pausas de GC e partições de rede. Ajuste o timeout da eleição e ligue as leases.',
+    scenario: {
+      windowMs: 20_000,
+      nodes: [
+        users('ua', { target: 'appA', rps: 60, writeRatio: 1, timeoutMs: 1500 }, { label: 'Usuários zona A', group: 'zona_a', y: 180 }),
+        users('ub', { target: 'appB', rps: 60, writeRatio: 1, timeoutMs: 1500 }, { label: 'Usuários zona B', group: 'zona_b', y: 380 }),
+        server(
+          'appA',
+          {
+            concurrency: 64,
+            serviceMs: 5,
+            queueLimit: 200,
+            leaders: ['db1', 'db2'],
+            electionTimeoutMs: 400,
+            pauseEveryMs: 5000,
+            pauseMs: 1200,
+            isolateEveryMs: 15_000,
+            isolateMs: 4000,
+            isolatedWith: ['appA'],
+            leases: false,
+          },
+          { label: 'App zona A', y: 180 },
+        ),
+        server('appB', { concurrency: 64, serviceMs: 5, queueLimit: 200, leaders: ['db1', 'db2'] }, { label: 'App zona B', y: 380 }),
+        db('db1', { concurrency: 16, serviceMs: 10 }, { label: 'Banco 1', x: COL.data, y: 180 }),
+        db('db2', { concurrency: 16, serviceMs: 10 }, { label: 'Banco 2', x: COL.data, y: 380 }),
+      ],
+    },
+  },
+  {
+    id: 'chat',
+    name: 'Chat',
+    blurb: '3.000 conexões abertas em gateways limitados por memória. Derrube um gateway e veja a tempestade de reconexões.',
+    scenario: {
+      windowMs: 6000,
+      nodes: [
+        users('app', { target: 'lb', connections: 600, rps: 100, reconnect: 'immediate', timeoutMs: 2000 }, { label: 'Usuários online', group: 'mensagens' }),
+        lb('lb', { targets: CHAT_GW, strategy: 'p2c', healthChecks: true, activeTargets: 3 }),
+        ...CHAT_GW.map((id, i) =>
+          server(
+            id,
+            { concurrency: 16, serviceMs: 4, heavyFactor: 25, queueLimit: 64, ramGb: 2.1, baseRamGb: 0.5, memPerConnMb: 5.8, oomKill: true, downstream: 'chat' },
+            { label: `Gateway ${i + 1}`, y: CHAT_Y[i] },
+          ),
+        ),
+        server('chat', { concurrency: 32, serviceMs: 8, queueLimit: 200 }, { label: 'Serviço de chat', x: COL.data }),
+      ],
+    },
+  },
 ];
 
 const SHARD_STRATEGY = [
@@ -304,6 +457,17 @@ const RYW_MODE = [
   { value: 'off', label: 'Sem garantia' },
   { value: 'primary-window', label: 'Janela no primário' },
   { value: 'caught-up', label: 'Réplica em dia' },
+];
+
+const RECONNECT = [
+  { value: 'immediate', label: 'Na hora' },
+  { value: 'jitter', label: 'Espera sorteada' },
+];
+
+const CC_OPTIONS = [
+  { value: 'none', label: 'Sem controle' },
+  { value: 'lock', label: 'Lock' },
+  { value: 'optimistic', label: 'Otimista' },
 ];
 
 const RETRY = [
@@ -336,6 +500,9 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
       ...(n.params.sessions
         ? [{ type: 'slider', node: id, param: 'followReadMs', label: 'Recarregar depois de salvar', min: 0, max: 1000, step: 50, unit: 'ms' } as Control]
         : []),
+      ...(n.params.connections
+        ? [{ type: 'select', node: id, param: 'reconnect', label: 'Reconexão', options: RECONNECT } as Control]
+        : []),
     ],
     lb: [
       {
@@ -356,6 +523,18 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
             { type: 'slider', node: id, param: 'asMin', label: 'Mínimo ligados', min: 1, max: n.params.targets?.length ?? 10, step: 1 },
             { type: 'slider', node: id, param: 'asTarget', label: 'Utilização alvo', min: 0.3, max: 0.9, step: 0.05 },
             { type: 'slider', node: id, param: 'asBootMs', label: 'Tempo de boot', min: 2000, max: 60_000, step: 1000, unit: 'ms' },
+          ] as Control[])
+        : []),
+      ...(n.params.activeTargets != null
+        ? [{ type: 'slider', node: id, param: 'activeTargets', label: 'Servidores ligados', min: 1, max: n.params.targets?.length ?? 4, step: 1 } as Control]
+        : []),
+      ...(n.params.deployEveryMs != null
+        ? ([
+            { type: 'slider', node: id, param: 'deployBatch', label: 'Servidores por onda', min: 1, max: n.params.targets?.length ?? 4, step: 1 },
+            { type: 'toggle', node: id, param: 'drain', label: 'Drenar antes de reiniciar' },
+            { type: 'toggle', node: id, param: 'canary', label: 'Canário' },
+            ...(n.params.deploySurge ? [{ type: 'toggle', node: id, param: 'useSurge', label: 'Servidor extra no deploy' }] : []),
+            { type: 'slider', node: id, param: 'releaseFail', label: 'Falhas da versão nova', min: 0, max: 0.5, step: 0.05 },
           ] as Control[])
         : []),
       down,
@@ -383,6 +562,20 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
         ? ([
             { type: 'slider', node: id, param: 'fanoutCount', label: 'Serviços chamados', min: 1, max: n.params.fanout.length, step: 1 },
             { type: 'slider', node: id, param: 'hedgeMs', label: 'Pedir reserva depois de', min: 5, max: 300, step: 5, unit: 'ms' },
+          ] as Control[])
+        : []),
+      ...(n.params.dropExpired != null || n.params.shedLowPriority != null
+        ? ([
+            { type: 'toggle', node: id, param: 'dropExpired', label: 'Descartar vencidos' },
+            { type: 'toggle', node: id, param: 'shedLowPriority', label: 'Descartar baixa prioridade' },
+          ] as Control[])
+        : []),
+      ...(n.params.outbox != null ? [{ type: 'toggle', node: id, param: 'outbox', label: 'Outbox' } as Control] : []),
+      ...(n.params.heavyBypass != null ? [{ type: 'toggle', node: id, param: 'heavyBypass', label: 'Pesados sem fan-out' } as Control] : []),
+      ...(n.params.electionTimeoutMs != null
+        ? ([
+            { type: 'slider', node: id, param: 'electionTimeoutMs', label: 'Timeout da eleição', min: 200, max: 5000, step: 100, unit: 'ms' },
+            { type: 'toggle', node: id, param: 'leases', label: 'Leases' },
           ] as Control[])
         : []),
       ...(n.params.stallRatio != null
@@ -428,6 +621,16 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
       ...(n.params.replicaOf
         ? [{ type: 'slider', node: id, param: 'lagMs', label: 'Atraso de replicação', min: 0, max: 3000, step: 50, unit: 'ms' } as Control]
         : []),
+      ...(n.params.cc != null
+        ? ([
+            { type: 'select', node: id, param: 'cc', label: 'Controle de concorrência', options: CC_OPTIONS },
+            { type: 'slider', node: id, param: 'lockHoldMs', label: 'Tempo extra com a transação aberta', min: 0, max: 60, step: 5, unit: 'ms' },
+            { type: 'slider', node: id, param: 'keySplit', label: 'Dividir a linha em', min: 1, max: 8, step: 1 },
+          ] as Control[])
+        : []),
+      ...(n.params.relayEveryMs != null
+        ? [{ type: 'slider', node: id, param: 'relayEveryMs', label: 'Intervalo do relay', min: 100, max: 3000, step: 100, unit: 'ms' } as Control]
+        : []),
       down,
     ],
     cache: [
@@ -438,6 +641,12 @@ function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
     ],
     queue: [
       { type: 'slider', node: id, param: 'maxBacklog', label: 'Tamanho máximo', min: 10, max: 10000, step: 10 },
+      ...(n.params.partitions != null
+        ? ([
+            { type: 'slider', node: id, param: 'partitions', label: 'Partições (0 = fila comum)', min: 0, max: 16, step: 1 },
+            { type: 'slider', node: id, param: 'maxDeliveries', label: 'Tentativas antes da DLQ (0 = sem)', min: 0, max: 10, step: 1 },
+          ] as Control[])
+        : []),
       ...(n.params.visibilityMs != null
         ? [{ type: 'slider', node: id, param: 'visibilityMs', label: 'Prazo de confirmação', min: 200, max: 5000, step: 100, unit: 'ms' } as Control]
         : []),
@@ -456,6 +665,15 @@ function hasSessions(s: Scenario) {
 }
 
 function metricsFor(s: Scenario): WatchKey[] {
+  const has = (f: (p: Scenario['nodes'][number]['params']) => unknown) => s.nodes.some((n) => f(n.params) != null);
+  if (has((p) => p.connections)) return ['connectedRate', 'p95@mensagens', 'errorRate@conexoes', 'errorRate@mensagens', 'cost'];
+  if (has((p) => p.leaders)) return ['splitBrainRate', 'failovers', 'errorRate@zona_a', 'errorRate@zona_b', 'p95'];
+  if (has((p) => p.partitions)) return ['outOfOrderRate', 'backlog', 'jobLatency', 'dlqRate', 'throughput'];
+  if (has((p) => p.cc)) return ['lostUpdateRate', 'conflictRate', 'lockWaitP95', 'errorRate', 'p95', 'throughput'];
+  if (has((p) => p.outbox)) return ['lostEventRate', 'ghostEventRate', 'duplicateRate', 'jobLatency', 'errorRate'];
+  if (has((p) => p.deployEveryMs)) return ['errorRate', 'burnRate', 'budgetLeft', 'p95', 'cost'];
+  if (has((p) => p.heavyBypass)) return ['p95@leitura', 'jobLatency', 'backlog', 'hitRate', 'cost'];
+  if (has((p) => p.dropExpired)) return ['errorRate@checkout', 'p95@checkout', 'wastedRate', 'errorRate@relatorios', 'throughput'];
   if (s.nodes.some((n) => n.kind === 'queue') && s.nodes.some((n) => n.params.fanout?.length))
     return ['p95', 'errorRate', 'backlog', 'jobLatency', 'throughput'];
   if (s.nodes.some((n) => n.params.fanout?.length)) return ['p50', 'p95', 'p99', 'hedgeRate', 'throughput'];

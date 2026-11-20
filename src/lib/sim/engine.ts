@@ -226,6 +226,13 @@ interface Counters {
   rejected: number;
   /** ms de CPU gastos (tempo de serviço × cpuShare). */
   cpuMs: number;
+  /** server: pedidos terminados, e quantos deles depois de o cliente desistir. */
+  done: number;
+  wasted: number;
+  /** Pedidos descartados (prazo vencido ou baixa prioridade). */
+  shed: number;
+  /** Pedidos que terminaram com falha neste nó (para o canário). */
+  fails: number;
 }
 
 /** Média móvel exponencial de uma taxa (por ms), com constante de 1 s. */
@@ -243,7 +250,7 @@ class Rate {
 
 abstract class SimNode {
   down: boolean;
-  c: Counters = { handled: 0, busyIntegral: 0, hits: 0, misses: 0, stale: 0, reads: 0, limited: 0, rejected: 0, cpuMs: 0 };
+  c: Counters = { handled: 0, busyIntegral: 0, hits: 0, misses: 0, stale: 0, reads: 0, limited: 0, rejected: 0, cpuMs: 0, done: 0, wasted: 0, shed: 0, fails: 0 };
   /** Bits enviados por ms e operações de disco por ms (médias móveis), para os recursos. */
   net = new Rate();
   io = new Rate();
@@ -254,7 +261,9 @@ abstract class SimNode {
     if (p.ramGb == null) return undefined;
     const reqs = this.busy() + (this instanceof Cache ? 0 : this.queueLen());
     const items = this instanceof Cache ? this.queueLen() : 0;
-    const gb = (p.baseRamGb ?? 0.5) + (reqs * (p.memPerReqMb ?? 2)) / 1024 + (items * (p.itemKb ?? 4)) / 1048576;
+    const conns = this instanceof Station ? this.conns.size : 0;
+    const gb =
+      (p.baseRamGb ?? 0.5) + (reqs * (p.memPerReqMb ?? 2)) / 1024 + (items * (p.itemKb ?? 4)) / 1048576 + (conns * (p.memPerConnMb ?? 0.5)) / 1024;
     return gb / p.ramGb;
   }
 
@@ -276,6 +285,27 @@ abstract class SimNode {
     return this.spec.params;
   }
   abstract handle(req: Req, reply: Reply): void;
+  /** Falhas periódicas (`crashEveryMs`): cai e volta sozinho. Só agenda eventos quando configurado. */
+  startChaos() {
+    const every = this.p.crashEveryMs ?? 0;
+    if (every <= 0) return;
+    let first = true;
+    const cycle = () => {
+      const e = this.p.crashEveryMs ?? 0;
+      if (e <= 0) return this.sim.after(1000, cycle);
+      const wait = first && this.p.crashOffsetMs != null ? this.p.crashOffsetMs : e;
+      first = false;
+      this.sim.after(wait, () => {
+        if ((this.p.crashEveryMs ?? 0) <= 0) return cycle();
+        this.sim.setDown(this.id, true);
+        this.sim.after(this.p.crashMs ?? 5000, () => {
+          this.sim.setDown(this.id, false);
+          cycle();
+        });
+      });
+    };
+    cycle();
+  }
   /** Chamado quando o nó cai ou volta. */
   setDown(down: boolean) {
     this.down = down;
@@ -314,6 +344,52 @@ class Station extends SimNode {
   private history = new Map<number, { ts: number; v: number }[]>();
   /** db primário: contador de versões (version = ++seq a cada escrita concluída). */
   private seq = 0;
+  /** Spans dos pedidos atendidos aqui (tempo no nó e se deu certo), para o tracing. */
+  spans: { t: number; lat: number; ok: 0 | 1 }[] = [];
+  /** Gateway: conexões persistentes abertas (`origem#índice`). */
+  conns = new Set<string>();
+  /** Backup em andamento até este instante; último backup completo e último trecho de WAL arquivado. */
+  backupUntil = 0;
+  lastBackup = 0;
+  lastWal = 0;
+  start() {
+    const p = this.p;
+    if (this.spec.kind !== 'db') return;
+    if (p.backupEveryMs != null) {
+      // confere a cada 500 ms se já passou o intervalo (mudar o intervalo ao vivo vale na hora)
+      const bk = () => {
+        const every = this.p.backupEveryMs ?? 0;
+        if (every > 0 && !this.down && this.sim.now - this.lastBackup >= every) {
+          this.backupUntil = this.sim.now + (this.p.backupMs ?? 3000);
+          // o backup vale do instante em que começou (snapshot consistente)
+          this.lastBackup = this.sim.now;
+        }
+        this.sim.after(500, bk);
+      };
+      this.sim.after(500, bk);
+    }
+    if (p.walArchive != null) {
+      const ship = () => {
+        if (this.p.walArchive && !this.down) this.lastWal = this.sim.now;
+        this.sim.after(this.p.walShipMs ?? 1000, ship);
+      };
+      this.sim.after((this.p.walShipMs ?? 1000) * 0.63, ship);
+    }
+  }
+
+  /** Perda do disco: volta ao último ponto recuperável e fica fora enquanto restaura. Devolve { rpo, rto }. */
+  disaster() {
+    const now = this.sim.now;
+    const point = this.p.walArchive ? Math.max(this.lastWal, this.lastBackup) : this.lastBackup;
+    const rpo = now - point;
+    const rto = (this.p.restoreMs ?? 15_000) + (this.p.walArchive ? point - this.lastBackup : 0);
+    this.sim.setDown(this.id, true);
+    this.sim.after(rto, () => this.sim.setDown(this.id, false));
+    return { rpo, rto };
+  }
+
+  /** Pausa do nó inteiro (GC do líder): nada termina antes deste instante. */
+  pausedUntil = 0;
 
   busy() {
     return this.running.size;
@@ -340,7 +416,21 @@ class Station extends SimNode {
     // banco com limite de conexões: acima dele, recusa na hora ("too many connections")
     const maxConn = this.p.maxConnections;
     if (maxConn != null && this.running.size + this.waiting.length >= maxConn) return reply(false, 'full');
+    if (req.connect && this.p.connLimit != null && this.conns.size >= this.p.connLimit) return reply(false, 'full');
+    // load shedding por prioridade: com a fila acima do limite, pedidos pesados são recusados na hora
+    if (this.p.shedLowPriority && req.kind === 'heavy' && this.waiting.length >= (this.p.shedQueueAt ?? 8)) {
+      this.c.shed++;
+      return reply(false, '503');
+    }
     this.c.handled++;
+    // span (observabilidade): quanto o pedido levou neste nó, do chegar ao responder
+    const t0 = this.sim.now;
+    const inner = reply;
+    reply = (ok, code) => {
+      this.spans.push({ t: this.sim.now, lat: this.sim.now - t0, ok: ok ? 1 : 0 });
+      if (this.spans.length > 20_000) this.spans.splice(0, 10_000);
+      inner(ok, code);
+    };
     if (this.running.size < this.capacity()) this.run(req, reply);
     else if (this.waiting.length < (this.p.queueLimit ?? 0)) this.waiting.push({ req, reply });
     else reply(false, '503');
@@ -362,13 +452,21 @@ class Station extends SimNode {
             ? 0
             : (SCAN_US_PER_ROW * rows) / 1000
         : 0;
-    let dur = serviceTime(this.sim.rng, (p.serviceMs ?? 10) * factor + dataMs);
+    // paginação (roteiro 5): OFFSET lê e descarta as linhas de todas as páginas anteriores; cursor busca direto pelo índice
+    let pageMs = 0;
+    if (req.page != null && p.pagination && this.spec.kind === 'db' && req.kind !== 'write') {
+      const levels = INDEX_MS_PER_LEVEL * Math.log2(Math.max(2, p.rows ?? 1_000_000));
+      pageMs = p.pagination === 'offset' ? levels + (SCAN_US_PER_ROW * req.page * (p.pageSize ?? 50)) / 1000 : levels;
+    }
+    let dur = serviceTime(this.sim.rng, (p.serviceMs ?? 10) * factor + dataMs + pageMs);
     // recursos (ADR 0009): CPU gasta; contenção de CPU, swap e disco só com o recurso declarado
     const share = p.cpuShare ?? 1;
     this.c.cpuMs += dur * share;
     let stretch = 1;
     if (p.vcpu != null) stretch = Math.max(1, (this.running.size * share) / p.vcpu);
     if ((this.ramUsage() ?? 0) > 1) stretch *= 4;
+    // backup em andamento: o banco divide o disco com a cópia
+    if (this.backupUntil > this.sim.now) stretch *= 1.8;
     if (this.spec.kind === 'db') {
       const now = this.sim.now;
       this.io.add(now, 1);
@@ -388,17 +486,40 @@ class Station extends SimNode {
         ok = false;
         code = '503';
       }
+      // mensagem envenenada: o worker sempre falha ao processá-la
+      if (req.poison && ok && this.spec.kind === 'worker') {
+        ok = false;
+        code = '503';
+      }
+      // pedido ao líder: o banco só aceita se ainda se acha líder (e, com leases, se a lease vale)
+      if (ok && req.leaderOf && this.spec.kind === 'db' && !this.sim.leaderAccepts(req.leaderOf, this.id, req)) {
+        ok = false;
+        code = '503';
+      }
       this.touch();
       this.running.delete(job);
+      if (!ok) this.c.fails++;
+      if (this.spec.kind === 'server') this.sim.recordWork(req.deadline != null && this.sim.now > req.deadline);
+      if (ok && req.connect && !req.abandoned) {
+        req.gw = this.id;
+        this.conns.add(`${req.origin}#${req.conn}`);
+        if (p.oomKill && (this.ramUsage() ?? 0) > 1) this.oom();
+      }
       if (ok) this.afterWork(req);
       reply(ok, code);
       this.pump();
     };
+    if (this.spec.kind === 'db' && req.kind === 'write' && p.cc && !req.quorum) return this.ccWrite(req, job, dur, finish);
 
-    this.sim.after(dur, () => {
+    const go = () => {
       if (!this.running.has(job)) return;
+      if (this.pausedUntil > this.sim.now) return this.sim.after(this.pausedUntil - this.sim.now, go);
+      if (req.connect) return finish(true); // abertura de conexão termina no gateway
       if (p.fanout?.length) return this.fanoutCall(req, finish);
+      if (p.leaders?.length) return this.call(this.sim.leaderView(this), { ...req, leaderOf: p.leaders.join('|') }, finish);
       const steps = p.sagaOrder ? p.sagaOrder.split(',').map((x) => x.trim()).filter(Boolean) : p.pipeline;
+      // outbox: grava só no primeiro (o banco), que publica nas outras etapas depois, pelo relay
+      if (steps?.length && p.outbox) return this.call(steps[0], { ...req, outboxTo: steps.slice(1) }, finish);
       if (steps?.length) return this.saga(steps, req, finish);
       if (p.replicas?.length) return this.quorumCall(req, finish);
       if (p.shards?.length) return this.shardCall(req, finish);
@@ -413,7 +534,121 @@ class Station extends SimNode {
         this.call(next, req, one);
       };
       this.call(next, req, one);
+    };
+    this.sim.after(dur, go);
+  }
+
+  /** Sem memória: o processo morre (com as conexões) e volta depois de `crashMs`. */
+  private oom() {
+    this.sim.after(0, () => {
+      if (this.down) return;
+      this.sim.setDown(this.id, true);
+      this.sim.after(this.p.crashMs ?? 5000, () => this.sim.setDown(this.id, false));
     });
+  }
+
+  // ---- concorrência na mesma linha (roteiro 4) -----------------------------------------
+  /** Versão de cada linha (para detectar atualização perdida e conflito). */
+  private rowVer = new Map<number, number>();
+  /** Locks por linha: quem segura e a fila de espera. */
+  private locks = new Map<number, { q: { go: () => void; dead: boolean }[] }>();
+
+  /**
+   * Escrita com controle de concorrência. `none`: lê a versão no início e grava no fim; se outra
+   * escrita gravou no meio, uma das duas se perdeu. `optimistic`: nesse caso aborta. `lock`: espera a
+   * linha (segurando a conexão) até `lockWaitMs`, e a segura pelo trabalho + `lockHoldMs`.
+   */
+  private ccWrite(req: Req, job: { reply: Reply }, dur: number, finish: (ok: boolean, code?: ReplyCode) => void) {
+    const p = this.p;
+    const split = Math.round(p.keySplit ?? 1);
+    const k = split > 1 ? req.key * 1000 + Math.floor(this.sim.rng() * split) : req.key;
+    const hold = p.lockHoldMs ?? 0;
+    const alive = () => this.running.has(job);
+    if (p.cc === 'lock') {
+      const start = this.sim.now;
+      const acquire = () => {
+        if (!alive()) return this.release(k);
+        this.sim.recordCc('ok', this.sim.now - start);
+        this.sim.after(dur + hold, () => {
+          if (!alive()) return;
+          this.release(k);
+          finish(true);
+        });
+      };
+      const l = this.locks.get(k);
+      if (!l) {
+        this.locks.set(k, { q: [] });
+        return acquire();
+      }
+      const w = { go: acquire, dead: false };
+      l.q.push(w);
+      this.sim.after(p.lockWaitMs ?? 1000, () => {
+        if (w.dead) return;
+        w.dead = true;
+        if (!alive()) return;
+        this.sim.recordCc('timeout', this.sim.now - start);
+        finish(false, 'timeout');
+      });
+      return;
+    }
+    const v0 = this.rowVer.get(k) ?? 0;
+    this.sim.after(dur + hold, () => {
+      if (!alive()) return;
+      const v = this.rowVer.get(k) ?? 0;
+      if (v !== v0 && p.cc === 'optimistic') {
+        this.sim.recordCc('conflict');
+        return finish(false, '503');
+      }
+      this.rowVer.set(k, v + 1);
+      this.sim.recordCc(v !== v0 ? 'lost' : 'ok');
+      finish(true);
+    });
+  }
+
+  /** Passa a linha ao próximo da fila que ainda espera, ou a libera. */
+  private release(k: number) {
+    const l = this.locks.get(k);
+    if (!l) return;
+    while (l.q.length) {
+      const w = l.q.shift()!;
+      if (w.dead) continue;
+      w.dead = true;
+      return w.go();
+    }
+    this.locks.delete(k);
+  }
+
+  // ---- outbox (roteiro 4) ---------------------------------------------------------------
+  /** Eventos gravados na mesma transação da escrita, esperando o relay publicar. */
+  outboxList: { req: Req; to: string }[] = [];
+  private relayOn = false;
+
+  private pushOutbox(req: Req) {
+    for (const to of req.outboxTo!) this.outboxList.push({ req: { ...req, outboxTo: undefined }, to });
+    this.startRelay();
+  }
+
+  /** Relay: a cada `relayEveryMs`, publica o que está na outbox; o que falhar volta para a próxima volta. */
+  private startRelay() {
+    if (this.relayOn) return;
+    this.relayOn = true;
+    const tick = () => {
+      if (!this.outboxList.length) {
+        this.relayOn = false;
+        return;
+      }
+      if (!this.down) {
+        for (const e of this.outboxList.splice(0, 500)) {
+          this.sim.send(this.id, e.to, { ...e.req, id: this.sim.nextId() }, (ok) => {
+            if (ok) return;
+            this.outboxList.push(e);
+            this.startRelay();
+          });
+        }
+      }
+      this.sim.after(this.p.relayEveryMs ?? 200, tick);
+    };
+    this.sim.after(this.p.relayEveryMs ?? 200, tick);
   }
 
   /** Fan-out: chama os `fanoutCount` primeiros em paralelo, cada um com pedido de reserva opcional. */
@@ -738,12 +973,17 @@ class Station extends SimNode {
   private afterWork(req: Req) {
     // efeito: escrita concluída num db ou job concluído num worker (cópias de quórum não contam)
     if (!req.quorum && ((this.spec.kind === 'db' && req.kind === 'write') || this.spec.kind === 'worker')) {
+      if (this.spec.kind === 'worker') this.sim.trackEvent(req, 'd');
       if (this.alreadyApplied(req)) return;
-      this.sim.recordEffect(req);
+      this.sim.recordEffect(req, this.id);
     }
     if (this.spec.kind !== 'db') return;
     if (req.quorum) return this.quorumWork(req);
-    if (req.kind === 'write') return this.commit(req);
+    if (req.kind === 'write') {
+      if (!req.compensation) this.sim.trackEvent(req, 'c');
+      if (req.outboxTo?.length) this.pushOutbox(req);
+      return this.commit(req);
+    }
     this.c.reads++;
     const now = this.sim.now;
     const primary = this.p.replicaOf ? (this.sim.node(this.p.replicaOf) as Station | undefined) : undefined;
@@ -761,6 +1001,8 @@ class Station extends SimNode {
     if (req.kind === 'write' && p.writeTo) return p.writeTo;
     if (req.kind !== 'write' && p.readFrom?.length) return this.routeRead(req, p.readFrom);
     if (p.downstreamKinds && !p.downstreamKinds.includes(req.kind)) return undefined;
+    if (p.heavyBypass && req.kind === 'heavy') return undefined;
+    if (p.heavyTo && req.kind === 'heavy') return p.heavyTo;
     return p.downstream;
   }
 
@@ -868,6 +1110,15 @@ class Station extends SimNode {
   private pump() {
     while (this.running.size < this.capacity() && this.waiting.length) {
       const w = this.waiting.shift()!;
+      // prazo propagado: se o cliente já desistiu, não vale a pena começar
+      // (com folga: o tempo de serviço esperado e a volta da resposta também precisam caber)
+      const p = this.p;
+      const cost = (p.serviceMs ?? 10) * (w.req.kind === 'heavy' ? (p.heavyFactor ?? 1) : w.req.kind === 'write' ? (p.writeFactor ?? 1) : 1);
+      if (p.dropExpired && w.req.deadline != null && this.sim.now + 2 * cost + 50 >= w.req.deadline) {
+        this.c.shed++;
+        w.reply(false, 'timeout');
+        continue;
+      }
       this.run(w.req, w.reply);
     }
   }
@@ -878,7 +1129,13 @@ class Station extends SimNode {
       const dead = [...this.running, ...this.waiting];
       this.running.clear();
       this.waiting = [];
+      this.locks.clear();
       for (const j of dead) j.reply(false, 'down');
+      if (this.conns.size) {
+        const lost = [...this.conns];
+        this.conns.clear();
+        this.sim.connectionsLost(lost);
+      }
     }
     super.setDown(down);
   }
@@ -922,6 +1179,7 @@ class LoadBalancer extends SimNode {
       this.sim.after(this.p.checkEveryMs ?? 400, loop);
     };
     this.sim.after(0, loop);
+    if ((this.p.deployEveryMs ?? 0) > 0) this.sim.after(this.p.deployEveryMs!, () => this.deploy());
     if (this.p.autoscale) {
       this.on = Math.max(1, Math.min(this.p.targets?.length ?? 1, this.p.asMin ?? 1));
       const scale = () => {
@@ -932,10 +1190,132 @@ class LoadBalancer extends SimNode {
     }
   }
 
-  /** Servidores que o LB usa: todos, ou os `on` primeiros com autoscaling. */
+  /** Servidores que o LB usa: todos, ou os `on` primeiros com autoscaling (sem os de reserva do deploy fora dele). */
   pool(): string[] {
     const all = this.p.targets ?? [];
-    return this.p.autoscale ? all.slice(0, this.on) : all;
+    if (this.p.autoscale) return all.slice(0, this.on);
+    if (this.p.activeTargets != null) return all.slice(0, Math.max(1, Math.round(this.p.activeTargets)));
+    const surge = this.surgeIds();
+    return surge.length && !this.surgeOn ? all.slice(0, all.length - surge.length) : all;
+  }
+
+  // ---- deploy (roteiro 4) ------------------------------------------------------------
+  /** Servidores fora da rotação para terminar o que estão fazendo antes de reiniciar. */
+  draining = new Set<string>();
+  /** Capacidade extra do deploy ligada (só durante o deploy). */
+  surgeOn = false;
+  deploying = false;
+  /** Texto curto por servidor durante o deploy (canário, reiniciando, drenando). */
+  notes = new Map<string, string>();
+  /** Fase do deploy, para o card do LB. */
+  phase = '';
+
+  surgeIds(): string[] {
+    const all = this.p.targets ?? [];
+    const n = Math.max(0, Math.min(all.length - 1, Math.round(this.p.deploySurge ?? 0)));
+    return n ? all.slice(all.length - n) : [];
+  }
+
+  /**
+   * Um deploy: (reserva) → (canário) → ondas de `deployBatch` servidores. Cada servidor é drenado
+   * (com `drain`), cai, fica `deployBootMs` reiniciando e volta com a versão nova (`releaseFail`).
+   * O canário que erra mais de 1% em `canaryMs` volta à versão antiga e o deploy para.
+   */
+  private deploy() {
+    const p = this.p;
+    const all = p.targets ?? [];
+    const extra = this.surgeIds();
+    const main = all.slice(0, all.length - extra.length);
+    const fail = p.releaseFail ?? 0;
+    const boot = p.deployBootMs ?? 4000;
+    const batch = Math.max(1, Math.round(p.deployBatch ?? 1));
+    const todo = [...main];
+    this.deploying = true;
+    const done = () => {
+      this.surgeOn = false;
+      this.deploying = false;
+      this.phase = '';
+      this.notes.clear();
+      const every = this.p.deployEveryMs ?? 0;
+      if (every > 0) this.sim.after(every, () => this.deploy());
+      else this.sim.after(1000, () => this.idle());
+    };
+    const restart = (ids: string[], version: number, next: () => void) => {
+      const down = () => {
+        for (const id of ids) {
+          this.sim.setDown(id, true);
+          this.notes.set(id, 'reiniciando');
+        }
+        this.sim.after(boot, () => {
+          for (const id of ids) {
+            this.sim.setParam(id, 'failRatio', version);
+            this.sim.setDown(id, false);
+            this.draining.delete(id);
+            this.notes.delete(id);
+          }
+          next();
+        });
+      };
+      if (!this.p.drain) return down();
+      for (const id of ids) {
+        this.draining.add(id);
+        this.notes.set(id, 'drenando');
+      }
+      const t0 = this.sim.now;
+      const wait = () => {
+        const busy = ids.some((id) => (this.active.get(id) ?? 0) > 0);
+        if (busy && this.sim.now - t0 < 3000) return this.sim.after(50, wait);
+        down();
+      };
+      wait();
+    };
+    let wave = 0;
+    const waves = Math.ceil(todo.length / batch);
+    const nextWave = () => {
+      if (!todo.length) return done();
+      wave++;
+      this.phase = `deploy · onda ${wave}/${waves}`;
+      restart(todo.splice(0, batch), fail, nextWave);
+    };
+    const canary = () => {
+      if (!this.p.canary || !todo.length) return nextWave();
+      const c = todo.shift()!;
+      this.phase = 'deploy · canário';
+      restart([c], fail, () => {
+        const n = this.sim.node(c)!;
+        const f0 = n.c.fails;
+        const h0 = n.c.handled;
+        this.notes.set(c, 'canário');
+        this.sim.after(this.p.canaryMs ?? 4000, () => {
+          this.notes.delete(c);
+          const h = n.c.handled - h0;
+          const bad = h > 0 && (n.c.fails - f0) / h > 0.01;
+          if (!bad) {
+            if (this.surgeOn) for (const id of extra) this.sim.setParam(id, 'failRatio', fail);
+            return nextWave();
+          }
+          // a versão é ruim: volta o canário e qualquer outro servidor que já esteja nela, em ondas
+          this.phase = 'deploy · revertendo';
+          const back = [c, ...main.filter((id) => id !== c && (this.sim.node(id)?.p.failRatio ?? 0) > 0)];
+          const undo = () => (back.length ? restart(back.splice(0, batch), 0, undo) : done());
+          undo();
+        });
+      });
+    };
+    if (!extra.length || this.p.useSurge === false) return canary();
+    // a reserva sobe com a versão nova, mas com canário só a recebe depois que ele passa
+    for (const id of extra) this.sim.setParam(id, 'failRatio', this.p.canary ? 0 : fail);
+    this.phase = 'deploy · ligando reserva';
+    this.sim.after(boot, () => {
+      this.surgeOn = true;
+      canary();
+    });
+  }
+
+  /** Deploy desligado ao vivo: volta a conferir de tempos em tempos. */
+  private idle() {
+    if ((this.p.deployEveryMs ?? 0) > 0) return this.deploy();
+    this.sim.after(1000, () => this.idle());
   }
 
   /**
@@ -985,9 +1365,10 @@ class LoadBalancer extends SimNode {
   }
 
   private pick(): string | undefined {
-    const pool = this.pool().filter((t) => this.healthy.get(t) !== false);
+    const pool = this.pool().filter((t) => this.healthy.get(t) !== false && !this.draining.has(t));
     if (!pool.length) return undefined;
-    const act = (t: string) => this.active.get(t) ?? 0;
+    // conexões persistentes abertas contam como conexões do LB (least-conn de verdade)
+    const act = (t: string) => (this.active.get(t) ?? 0) + ((this.sim.node(t) as Station | undefined)?.conns?.size ?? 0);
     switch (this.p.strategy) {
       case 'failover':
         return pool[0];
@@ -1083,43 +1464,133 @@ class Cache extends SimNode {
   }
 }
 
+interface QItem {
+  req: Req;
+  enq: number;
+  /** Entregas que falharam (para a DLQ). */
+  tries: number;
+  /** Ordem da mensagem entre as da mesma chave (para medir entrega fora de ordem). */
+  seq: number;
+}
+
 class Queue extends SimNode {
-  private backlog: { req: Req; enq: number }[] = [];
+  private backlog: QItem[] = [];
   private inflight = 0;
+  // ---- log particionado (roteiro 4) ----
+  private parts: QItem[][] = [];
+  private inflightItems = new Set<QItem>();
+  private rrPart = 0;
+  private keySeq = new Map<number, number>();
+  private lastDone = new Map<number, number>();
+  /** Mensagens enviadas à DLQ desde o início. */
+  dlq = 0;
+
+  private nParts() {
+    return Math.max(0, Math.round(this.p.partitions ?? 0));
+  }
+  private partOf(key: number) {
+    return hashKey(key) % this.nParts();
+  }
 
   queueLen() {
-    return this.backlog.length;
+    return this.backlog.length + this.parts.reduce((a, q) => a + q.length, 0);
+  }
+
+  /** Mensagens na partição mais atrasada (o "lag" do pior consumidor). */
+  maxPartLag() {
+    return this.parts.reduce((a, q) => Math.max(a, q.length), 0);
   }
 
   handle(req: Req, reply: Reply) {
     if (this.down) return reply(false, 'down');
-    if (this.backlog.length >= (this.p.maxBacklog ?? Infinity)) return reply(false, 'full');
+    if (this.queueLen() >= (this.p.maxBacklog ?? Infinity)) return reply(false, 'full');
+    const enqMs = this.p.enqueueMs ?? 1;
+    // broker instável: parte das publicações é recusada (só sorteia quando configurado)
+    if ((this.p.failRatio ?? 0) > 0 && this.sim.rng() < this.p.failRatio!) return this.sim.after(enqMs, () => reply(false, '503'));
     this.c.handled++;
-    this.backlog.push({ req, enq: this.sim.now });
-    this.sim.after(this.p.enqueueMs ?? 1, () => reply(true));
+    const track = this.p.partitions != null;
+    const seq = track ? (this.keySeq.get(req.key) ?? 0) + 1 : 0;
+    if (track) this.keySeq.set(req.key, seq);
+    const item: QItem = { req, enq: this.sim.now, tries: 0, seq };
+    if (this.nParts() > 0) {
+      this.layout();
+      this.parts[this.partOf(req.key)].push(item);
+    } else this.backlog.push(item);
+    // confirmação perdida: a mensagem entrou, mas quem publicou acha que falhou
+    const lost = (this.p.ackLossRatio ?? 0) > 0 && this.sim.rng() < this.p.ackLossRatio!;
+    this.sim.after(enqMs, () => (lost ? reply(false, 'timeout') : reply(true)));
     this.dispatch();
+  }
+
+  /** Ajusta as partições ao `partitions` atual, redistribuindo o que está esperando (na ordem de chegada). */
+  private layout() {
+    const n = this.nParts();
+    if (this.parts.length === n) return;
+    const waiting = [...this.backlog, ...this.parts.flat()].sort((a, b) => a.enq - b.enq);
+    this.backlog = [];
+    this.parts = Array.from({ length: n }, () => []);
+    for (const it of waiting) {
+      if (n > 0) this.parts[this.partOf(it.req.key)].push(it);
+      else this.backlog.push(it);
+    }
+  }
+
+  private partBusy(pi: number) {
+    for (const it of this.inflightItems) if (this.partOf(it.req.key) === pi) return true;
+    return false;
   }
 
   private dispatch() {
     const w = this.sim.node(this.p.worker ?? '') as Station | undefined;
     if (!w) return;
-    while (this.backlog.length && !w.down && this.inflight < w.capacity()) {
-      const item = this.backlog.shift()!;
-      this.inflight++;
-      let settled = false;
-      const settle = (ok: boolean) => {
-        if (settled) return;
-        settled = true;
-        this.inflight--;
-        if (ok) this.sim.recordJob(this.sim.now - item.req.born, this.id);
-        else this.backlog.unshift(item); // at-least-once: volta para a fila
-        this.sim.after(ok ? 0 : 50, () => this.dispatch());
-      };
-      // visibility timeout: sem confirmação no prazo, o job volta para a fila (o worker original segue rodando)
-      const vis = this.p.visibilityMs;
-      if (vis != null) this.sim.after(vis, () => settle(false));
-      this.sim.send(this.id, w.id, { ...item.req, kind: item.req.kind }, settle);
+    const n = this.nParts();
+    if (n > 0 || this.parts.length) this.layout();
+    if (n > 0) {
+      // uma mensagem por partição de cada vez, na ordem; consumidores = vagas do worker
+      for (let i = 0; i < n && !w.down && this.inflight < w.capacity(); i++) {
+        const pi = (this.rrPart + i) % n;
+        if (!this.parts[pi].length || this.partBusy(pi)) continue;
+        this.deliver(w, this.parts[pi].shift()!);
+      }
+      this.rrPart = (this.rrPart + 1) % n;
+      return;
     }
+    while (this.backlog.length && !w.down && this.inflight < w.capacity()) this.deliver(w, this.backlog.shift()!);
+  }
+
+  private deliver(w: Station, item: QItem) {
+    this.inflight++;
+    this.inflightItems.add(item);
+    let settled = false;
+    const settle = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      this.inflight--;
+      this.inflightItems.delete(item);
+      if (ok) {
+        this.sim.recordJob(this.sim.now - item.req.born, this.id);
+        if (this.p.partitions != null) {
+          const last = this.lastDone.get(item.req.key) ?? 0;
+          this.sim.recordOrder(item.seq < last);
+          if (item.seq > last) this.lastDone.set(item.req.key, item.seq);
+        }
+      } else {
+        item.tries++;
+        const max = this.p.maxDeliveries;
+        if (max != null && max > 0 && item.tries >= max) {
+          this.dlq++;
+          this.sim.recordDlq();
+        } else if (this.nParts() > 0) {
+          this.layout();
+          this.parts[this.partOf(item.req.key)].unshift(item); // volta para a frente da partição: bloqueia as de trás
+        } else this.backlog.unshift(item); // at-least-once: volta para a fila
+      }
+      this.sim.after(ok ? 0 : 50, () => this.dispatch());
+    };
+    // visibility timeout: sem confirmação no prazo, o job volta para a fila (o worker original segue rodando)
+    const vis = this.p.visibilityMs;
+    if (vis != null) this.sim.after(vis, () => settle(false));
+    this.sim.send(this.id, w.id, { ...item.req, kind: item.req.kind }, settle);
   }
 
   start() {
@@ -1166,8 +1637,15 @@ class Client extends SimNode {
 
   start() {
     this.nextKey = zipfSampler(this.p.keys ?? 1000, this.p.zipf ?? 1, this.sim.rng);
+    if ((this.p.connections ?? 0) > 0) this.startConnections();
     const loop = () => {
-      const rps = this.p.rps ?? 0;
+      // dia comprimido: chegadas na taxa máxima, aceitas com probabilidade taxa atual ÷ máxima (thinning)
+      if (this.p.rpsPeak != null) {
+        const max = Math.max(1, this.p.rps ?? 0, this.p.rpsPeak);
+        if (!this.down && this.sim.rng() < this.currentRps() / max) this.fire();
+        return this.sim.after(expo(this.sim.rng, 1000 / max), loop);
+      }
+      const rps = this.currentRps();
       if (rps <= 0 || this.down) return this.sim.after(100, loop);
       this.fire();
       this.sim.after(expo(this.sim.rng, 1000 / rps), loop);
@@ -1177,6 +1655,16 @@ class Client extends SimNode {
 
   handle(_req: Req, reply: Reply) {
     reply(false, '503');
+  }
+
+  /** Taxa de agora: `rps` fixo, ou um dia comprimido entre `rps` (madrugada) e `rpsPeak` (pico), com período `dayMs`. */
+  currentRps() {
+    const p = this.p;
+    const base = p.rps ?? 0;
+    if (p.rpsPeak == null) return base;
+    const day = p.dayMs ?? 60_000;
+    const phase = (this.sim.now % day) / day;
+    return base + (p.rpsPeak - base) * (0.5 - 0.5 * Math.cos(2 * Math.PI * phase));
   }
 
   private fire() {
@@ -1191,6 +1679,15 @@ class Client extends SimNode {
     // tokens de saída: só sorteia quando configurado (não mexe no RNG das lições antigas)
     const tk = this.p.tokensOut;
     if (tk != null && tk > 0) req.tokens = Math.max(1, Math.round(serviceTime(this.sim.rng, tk)));
+    if ((this.p.poisonRatio ?? 0) > 0 && this.sim.rng() < this.p.poisonRatio!) req.poison = true;
+    // página pedida: a maioria das pessoas fica nas primeiras, robôs e exportações vão fundo (exponencial)
+    if ((this.p.pageDepth ?? 0) > 0 && kind !== 'write') req.page = Math.floor(expo(this.sim.rng, this.p.pageDepth!));
+    // conexões persistentes: a mensagem sai de uma conexão aberta, direto para o gateway dela
+    if (this.conns) {
+      const gw = this.pickConn();
+      if (!gw) return; // ninguém conectado para mandar
+      req.gw = gw;
+    }
     const sr = this.p.scatterRatio ?? 0;
     // a busca sem chave varre cada shard: custa como um pedido pesado em cada um
     if (sr > 0 && kind === 'read' && this.sim.rng() < sr) {
@@ -1257,10 +1754,106 @@ class Client extends SimNode {
       });
     };
     this.sim.recordAttempt();
-    const target = this.p.target;
+    const target = req.gw ?? this.p.target;
     if (!target) return settle(false);
-    this.sim.after(this.p.timeoutMs ?? 2000, () => settle(false));
+    const timeout = this.p.timeoutMs ?? 2000;
+    req.deadline = this.sim.now + timeout;
+    this.sim.after(timeout, () => settle(false));
+    // conexão nova (roteiro 5): DNS + idas e voltas de TCP/TLS antes do pedido, salvo quando reaproveita (keep-alive)
+    const setup = this.setupMs();
+    if (setup > 0) return this.sim.after(setup, () => this.sim.send(this.id, target, req, (ok, code) => settle(ok, code === 'degraded')));
     this.sim.send(this.id, target, req, (ok, code) => settle(ok, code === 'degraded'));
+  }
+
+  /** Custo de abrir conexão: `dnsMs` + `newConnRtts` × ida e volta. Com `keepAlive`, `reuseRatio` dos pedidos reaproveita. */
+  private setupMs() {
+    const p = this.p;
+    if (p.newConnRtts == null) return 0;
+    if (p.keepAlive && this.sim.rng() < (p.reuseRatio ?? 0.9)) return 0;
+    return (p.dnsMs ?? 0) + 2 * (p.netMs ?? 20) * p.newConnRtts;
+  }
+
+  // ---- conexões persistentes (roteiro 4) ---------------------------------------------
+  /** Gateway de cada conexão (null = desconectada) e falhas seguidas de cada uma. */
+  conns?: (string | null)[];
+  private connFails: number[] = [];
+  /** Conexões abertas agora. */
+  connected = 0;
+
+  private startConnections() {
+    const n = Math.round(this.p.connections!);
+    this.conns = Array.from({ length: n }, () => null);
+    this.connFails = Array.from({ length: n }, () => 0);
+    // os usuários entram ao longo dos primeiros 2 s
+    for (let i = 0; i < n; i++) this.sim.after(this.sim.rng() * 2000, () => this.connect(i));
+  }
+
+  /** Uma conexão aberta ao acaso (até 6 tentativas; usuários desconectados não mandam mensagem). */
+  private pickConn(): string | null {
+    const c = this.conns!;
+    for (let k = 0; k < 6; k++) {
+      const gw = c[Math.floor(this.sim.rng() * c.length)];
+      if (gw) return gw;
+    }
+    return null;
+  }
+
+  /** Abre a conexão `i`: handshake (pedido pesado) pelo LB até um gateway. */
+  private connect(i: number) {
+    if (!this.conns || this.conns[i]) return;
+    const req: Req = {
+      id: this.sim.nextId(),
+      logicalId: ++this.logical,
+      origin: this.id,
+      kind: 'heavy',
+      key: i,
+      born: this.sim.now,
+      attempt: 1,
+      connect: true,
+      conn: i,
+    };
+    let settled = false;
+    const settle = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      this.sim.recordFinal({ t: this.sim.now, lat: this.sim.now - req.born, ok, group: 'conexoes', attempts: 1 });
+      const gw = req.gw;
+      if (ok && gw && !this.sim.isDown(gw)) {
+        this.conns![i] = gw;
+        this.connected++;
+        this.connFails[i] = 0;
+        return;
+      }
+      req.abandoned = true;
+      this.connFails[i]++;
+      this.scheduleReconnect(i);
+    };
+    const target = this.p.target;
+    if (!target) return;
+    this.sim.recordAttempt();
+    const timeout = this.p.timeoutMs ?? 2000;
+    req.deadline = this.sim.now + timeout;
+    this.sim.after(timeout, () => settle(false));
+    this.sim.send(this.id, target, req, (ok) => settle(ok));
+  }
+
+  /** `immediate`: tenta de novo em 0,1–0,3 s; `jitter`: espera sorteada até `reconnectMs` × 2^(falhas − 1), no máximo 15 s. */
+  private scheduleReconnect(i: number) {
+    const f = Math.max(1, this.connFails[i]);
+    const delay =
+      this.p.reconnect === 'jitter'
+        ? this.sim.rng() * Math.min(15_000, (this.p.reconnectMs ?? 5000) * 2 ** (f - 1))
+        : 100 + this.sim.rng() * 200;
+    this.sim.after(delay, () => this.connect(i));
+  }
+
+  /** O gateway da conexão caiu: ela fecha e o app tenta reconectar. */
+  dropConn(i: number) {
+    if (!this.conns?.[i]) return;
+    this.conns[i] = null;
+    this.connected--;
+    this.connFails[i] = 1;
+    this.scheduleReconnect(i);
   }
 }
 
@@ -1281,6 +1874,146 @@ const KINDS: Record<NodeKind, new (sim: Sim, spec: NodeSpec) => SimNode> = {
   queue: Queue,
   limiter: Limiter,
 };
+
+/**
+ * Eleição de líder de um grupo de bancos (roteiro 4). Um coordenador implícito recebe heartbeats do
+ * líder a cada `heartbeatMs`; sem heartbeat por `electionTimeoutMs`, elege o próximo candidato
+ * alcançável (com leases, só depois que a lease do antigo expira) e avisa os servidores do lado dele.
+ * O líder antigo só descobre que foi deposto quando volta a falar com o coordenador; até lá, aceita o
+ * que chegar (split brain), a menos que a lease já tenha vencido.
+ */
+class Election {
+  leader: string;
+  epoch = 1;
+  private lastHb = 0;
+  private promotingUntil = 0;
+  /** Bancos que se acham líder (e de qual época). */
+  believes = new Map<string, number>();
+  private lease = new Map<string, number>();
+  private views = new Map<string, string>();
+  /** Lado isolado de uma partição (líder + `isolatedWith`). */
+  isolated = new Set<string>();
+  /** Instantes das eleições (para `failovers`). */
+  elected: number[] = [];
+
+  constructor(
+    readonly sim: Sim,
+    readonly cfg: SimNode,
+    readonly candidates: string[],
+  ) {
+    this.leader = candidates[0];
+    this.believes.set(this.leader, 1);
+  }
+  private get p() {
+    return this.cfg.p;
+  }
+  private apps() {
+    const key = this.candidates.join('|');
+    return [...this.sim.allNodes()].filter((n) => n.p.leaders?.join('|') === key).map((n) => n.id);
+  }
+  private member(id: string) {
+    return this.candidates.includes(id) || this.apps().includes(id);
+  }
+  cuts(from: string, to: string) {
+    return this.isolated.size > 0 && this.member(from) && this.member(to) && this.isolated.has(from) !== this.isolated.has(to);
+  }
+  private paused(id: string) {
+    const n = this.sim.node(id) as Station | undefined;
+    return !!n && n.pausedUntil > this.sim.now;
+  }
+  private reachable(id: string) {
+    return !this.sim.isDown(id) && !this.isolated.has(id) && !this.paused(id);
+  }
+  view(app: string) {
+    return this.views.get(app) ?? this.leader;
+  }
+
+  start() {
+    const now = this.sim.now;
+    this.lease.set(this.leader, now + (this.p.leaseMs ?? 1000));
+    const hb = () => {
+      this.tick();
+      this.sim.after(this.p.heartbeatMs ?? 100, hb);
+    };
+    this.sim.after(this.p.heartbeatMs ?? 100, hb);
+    if ((this.p.pauseEveryMs ?? 0) > 0) {
+      const pause = () => {
+        const n = this.sim.node(this.leader) as Station | undefined;
+        if (n && (this.p.pauseEveryMs ?? 0) > 0) n.pausedUntil = this.sim.now + (this.p.pauseMs ?? 800);
+        this.sim.after(Math.max(500, this.p.pauseEveryMs ?? 5000), pause);
+      };
+      this.sim.after(this.p.pauseEveryMs!, pause);
+    }
+    if ((this.p.isolateEveryMs ?? 0) > 0) {
+      const iso = () => {
+        if ((this.p.isolateEveryMs ?? 0) > 0) {
+          this.isolated = new Set([this.leader, ...(this.p.isolatedWith ?? [])]);
+          this.sim.after(this.p.isolateMs ?? 4000, () => (this.isolated = new Set()));
+        }
+        this.sim.after(Math.max(1000, this.p.isolateEveryMs ?? 10_000), iso);
+      };
+      this.sim.after(this.p.isolateEveryMs!, iso);
+    }
+  }
+
+  private tick() {
+    const p = this.p;
+    const now = this.sim.now;
+    const leaseMs = p.leaseMs ?? 1000;
+    if (this.reachable(this.leader)) {
+      this.lastHb = now;
+      this.lease.set(this.leader, now + leaseMs);
+    }
+    // quem se achava líder e voltou a falar com o coordenador descobre a época nova e desce
+    for (const db of [...this.believes.keys()]) if (db !== this.leader && this.reachable(db)) this.believes.delete(db);
+    for (const app of this.apps()) if (!this.isolated.has(app)) this.views.set(app, this.leader);
+    const to = p.electionTimeoutMs ?? 0;
+    if (to <= 0 || now - this.lastHb < to) return;
+    if (p.leases && now < (this.lease.get(this.leader) ?? 0)) return;
+    const next = this.candidates.find((id) => id !== this.leader && this.reachable(id));
+    if (!next) return;
+    this.leader = next;
+    this.epoch++;
+    this.believes.set(next, this.epoch);
+    this.lease.set(next, now + leaseMs);
+    this.lastHb = now;
+    this.promotingUntil = now + (p.promoteMs ?? 500);
+    this.elected.push(now);
+    if (this.elected.length > 1000) this.elected.shift();
+    for (const app of this.apps()) if (!this.isolated.has(app)) this.views.set(app, next);
+  }
+
+  /** `true` = líder aceita; `'split'` = deposto que ainda se acha líder aceitou; `false` = recusa. */
+  accept(db: string, req: Req): boolean | 'split' {
+    const now = this.sim.now;
+    const write = req.kind === 'write';
+    const leaseOk = !this.p.leases || now <= (this.lease.get(db) ?? 0);
+    if (db === this.leader) {
+      if (write && (now < this.promotingUntil || !leaseOk)) return false;
+      return true;
+    }
+    if (!this.believes.has(db)) return false;
+    if (!write) return true;
+    if (!leaseOk) return false;
+    return 'split';
+  }
+
+  /** Texto do card de um banco ou servidor do grupo. */
+  note(id: string): string | undefined {
+    if (this.candidates.includes(id)) {
+      if (this.sim.isDown(id)) return undefined;
+      const tags: string[] = [];
+      if (id === this.leader) tags.push(this.sim.now < this.promotingUntil ? 'assumindo' : `líder · época ${this.epoch}`);
+      else if (this.believes.has(id)) tags.push('deposto, acha que é líder');
+      else tags.push('reserva');
+      if (this.paused(id)) tags.push('pausado (GC)');
+      if (this.isolated.has(id)) tags.push('isolado');
+      return tags.join(' · ');
+    }
+    if (this.isolated.has(id)) return 'isolado com o líder antigo';
+    return undefined;
+  }
+}
 
 export class Sim {
   now = 0;
@@ -1311,8 +2044,36 @@ export class Sim {
       this.explicit.set(raw.id, new Set(Object.keys(raw.params)));
       this.nodes.set(spec.id, new KINDS[spec.kind](this, spec));
     }
+    this.trackEvents = scenario.nodes.some((n) => n.params.outbox != null);
+    // conexões persistentes: amostra a fração conectada a cada 250 ms (média na janela)
+    if (scenario.nodes.some((n) => (n.params.connections ?? 0) > 0)) {
+      const sample = () => {
+        const cs = [...this.nodes.values()].filter((n): n is Client => n instanceof Client && !!n.conns);
+        const total = cs.reduce((a, c) => a + c.conns!.length, 0);
+        if (total) this.connLog.push({ t: this.now, f: cs.reduce((a, c) => a + c.connected, 0) / total });
+        this.after(250, sample);
+      };
+      this.after(250, sample);
+    }
     for (const n of this.nodes.values()) n.start();
+    for (const n of this.nodes.values()) n.startChaos();
+    for (const n of this.nodes.values()) {
+      const c = n.p.leaders;
+      if (!c?.length || this.elections.has(c.join('|'))) continue;
+      const el = new Election(this, n, c);
+      this.elections.set(c.join('|'), el);
+      el.start();
+    }
   }
+  private connLog: { t: number; f: number }[] = [];
+  private lastDisaster: { rpo: number; rto: number } | null = null;
+  /** Desastre num banco (lição de backup): perde o disco e restaura do último ponto recuperável. */
+  disaster(id: string) {
+    const n = this.nodes.get(id);
+    if (n instanceof Station) this.lastDisaster = n.disaster();
+  }
+  /** Rastreia escritas e eventos (lição de outbox): ligado quando algum nó declara `outbox`. */
+  private trackEvents = false;
 
   node(id: string) {
     return this.nodes.get(id);
@@ -1352,6 +2113,8 @@ export class Sim {
     this.emit({ from, to, kind, dir: 'req', ok: true, t: this.now });
     this.after(leg, () => {
       if (!target) return this.after(leg, () => reply(false, 'down'));
+      // partição de rede: o pedido se perde; quem chamou desiste depois de 300 ms
+      if (this.elections.size && this.cut(from, to)) return this.after(300, () => reply(false, 'timeout'));
       target.handle(req, (ok, code) => {
         this.emit({ from: to, to: from, kind, dir: 'res', ok, t: this.now });
         // rede de saída do nó (ADR 0009): tempo de envio que cresce perto da banda cheia
@@ -1437,8 +2200,130 @@ export class Sim {
   /** Efeitos por operação lógica e a janela de primeiros efeitos e duplicados (para `duplicateRate`). */
   private effects = new Map<string, number>();
   private effectLog: { t: number; dup: 0 | 1 }[] = [];
-  recordEffect(req: Req) {
+  // ---- roteiro 4: registros (as métricas no snapshot ainda faltam) -------------------
+  private workLog: { t: number; wasted: 0 | 1 }[] = [];
+  recordWork(wasted: boolean) {
+    this.workLog.push({ t: this.now, wasted: wasted ? 1 : 0 });
+    if (this.workLog.length > 100_000) this.workLog = this.workLog.filter((e) => e.t > this.now - this.windowMs);
+  }
+  private eventMap = new Map<string, { t: number; c: 0 | 1; d: 0 | 1 }>();
+  trackEvent(req: Req, what: 'c' | 'd') {
     const k = `${req.origin}|${req.logicalId}`;
+    const e = this.eventMap.get(k) ?? { t: this.now, c: 0, d: 0 };
+    e[what] = 1;
+    this.eventMap.set(k, e);
+    if (this.eventMap.size > 100_000) this.eventMap.delete(this.eventMap.keys().next().value!);
+  }
+  private ccLog: { t: number; kind: 'ok' | 'lost' | 'conflict' | 'timeout'; wait?: number }[] = [];
+  recordCc(kind: 'ok' | 'lost' | 'conflict' | 'timeout', wait?: number) {
+    this.ccLog.push({ t: this.now, kind, wait });
+    if (this.ccLog.length > 100_000) this.ccLog = this.ccLog.filter((e) => e.t > this.now - this.windowMs);
+  }
+  private orderLog: { t: number; ooo: 0 | 1 }[] = [];
+  recordOrder(ooo: boolean) {
+    this.orderLog.push({ t: this.now, ooo: ooo ? 1 : 0 });
+    if (this.orderLog.length > 100_000) this.orderLog = this.orderLog.filter((e) => e.t > this.now - this.windowMs);
+  }
+  private dlqLog: number[] = [];
+  recordDlq() {
+    this.dlqLog.push(this.now);
+  }
+  /** Conexões (`origem#índice`) de um gateway que caiu: cada cliente tenta reconectar. */
+  connectionsLost(keys: string[]) {
+    for (const k of keys) {
+      const i = k.lastIndexOf('#');
+      const c = this.nodes.get(k.slice(0, i)) as Client | undefined;
+      c?.dropConn(Number(k.slice(i + 1)));
+    }
+  }
+  // ---- eleição de líder (roteiro 4) ----
+  private elections = new Map<string, Election>();
+  private leaderLog: { t: number; split: 0 | 1 }[] = [];
+  electionOf(group: string) {
+    return this.elections.get(group);
+  }
+  /** Banco que este servidor acha que é o líder. */
+  leaderView(app: SimNode): string {
+    const el = this.elections.get(app.p.leaders!.join('|'));
+    return el ? el.view(app.id) : app.p.leaders![0];
+  }
+  /** O banco aceita o pedido como líder? Escritas aceitas por um líder deposto contam como split brain. */
+  leaderAccepts(group: string, db: string, req: Req): boolean {
+    const el = this.elections.get(group);
+    if (!el) return true;
+    const v = el.accept(db, req);
+    if (v !== false && req.kind === 'write') {
+      this.leaderLog.push({ t: this.now, split: v === 'split' ? 1 : 0 });
+      if (this.leaderLog.length > 100_000) this.leaderLog = this.leaderLog.filter((e) => e.t > this.now - this.windowMs);
+    }
+    return v !== false;
+  }
+  /** Partição de rede: os dois lados de algum grupo isolado não se falam. */
+  private cut(from: string, to: string) {
+    for (const el of this.elections.values()) if (el.cuts(from, to)) return true;
+    return false;
+  }
+
+  /** Métricas do roteiro 4 (cada uma `null` quando o cenário não usa a mecânica). */
+  private round4Metrics(from: number, span: number) {
+    const now = this.now;
+    const nodes = [...this.nodes.values()];
+    this.workLog = this.workLog.filter((e) => e.t > from);
+    this.ccLog = this.ccLog.filter((e) => e.t > from);
+    this.orderLog = this.orderLog.filter((e) => e.t > from);
+    this.dlqLog = this.dlqLog.filter((t) => t > from);
+    this.leaderLog = this.leaderLog.filter((e) => e.t > from);
+    const frac = <T>(xs: T[], f: (x: T) => number) => (xs.length ? xs.reduce((a, x) => a + f(x), 0) / xs.length : null);
+
+    // eventos: escritas gravadas sem evento consumido (perdidos) e eventos sem escrita (fantasmas), com 5 s de tolerância
+    let lostEventRate: number | null = null;
+    let ghostEventRate: number | null = null;
+    if (this.trackEvents) {
+      const GRACE = 5000;
+      let committed = 0;
+      let lost = 0;
+      let delivered = 0;
+      let ghost = 0;
+      for (const [k, e] of this.eventMap) {
+        if (e.t < from - GRACE - 2000) {
+          this.eventMap.delete(k);
+          continue;
+        }
+        if (e.t <= from - GRACE || e.t > now - GRACE) continue;
+        committed += e.c;
+        delivered += e.d;
+        if (e.c && !e.d) lost++;
+        if (e.d && !e.c) ghost++;
+      }
+      lostEventRate = committed ? lost / committed : null;
+      ghostEventRate = delivered ? ghost / delivered : null;
+    }
+
+    const hasCc = nodes.some((n) => n.p.cc != null);
+    const committedCc = this.ccLog.filter((e) => e.kind === 'ok' || e.kind === 'lost');
+    const waits = this.ccLog.filter((e) => e.wait != null && e.wait > 0).map((e) => e.wait!).sort((a, b) => a - b);
+    const hasOrder = nodes.some((n) => n.p.partitions != null);
+    const hasDlq = nodes.some((n) => n.p.maxDeliveries != null);
+    this.connLog = this.connLog.filter((e) => e.t > from);
+    return {
+      wastedRate: frac(this.workLog, (e) => e.wasted),
+      lostEventRate,
+      ghostEventRate,
+      lostUpdateRate: hasCc ? (frac(committedCc, (e) => (e.kind === 'lost' ? 1 : 0)) ?? 0) : null,
+      conflictRate: hasCc ? (frac(this.ccLog, (e) => (e.kind === 'conflict' || e.kind === 'timeout' ? 1 : 0)) ?? 0) : null,
+      lockWaitP95: hasCc ? (percentile(waits, 95) ?? 0) : null,
+      outOfOrderRate: hasOrder ? (frac(this.orderLog, (e) => e.ooo) ?? 0) : null,
+      dlqRate: hasDlq ? this.dlqLog.length / span : null,
+      splitBrainRate: this.elections.size ? (frac(this.leaderLog, (e) => e.split) ?? 0) : null,
+      failovers: this.elections.size ? [...this.elections.values()].reduce((a, el) => a + el.elected.filter((t) => t > from).length, 0) : null,
+      rpoMs: this.lastDisaster?.rpo ?? null,
+      rtoMs: this.lastDisaster?.rto ?? null,
+      connectedRate: this.connLog.length ? this.connLog.reduce((a, e) => a + e.f, 0) / this.connLog.length : null,
+    };
+  }
+
+  recordEffect(req: Req, node = '') {
+    const k = `${node}|${req.origin}|${req.logicalId}`;
     const c = (this.effects.get(k) ?? 0) + 1;
     this.effects.set(k, c);
     if (this.effects.size > 200_000) this.effects.delete(this.effects.keys().next().value!);
@@ -1614,6 +2499,7 @@ export class Sim {
     let backlog: number | null = null;
     let dbRps = 0;
     let hasFallback = false;
+    const tracing = [...this.nodes.values()].some((n) => n.p.trace);
     // shards fora de uso: não custam e aparecem como "sem uso"
     const routers = [...this.nodes.values()].filter((n): n is Station => n instanceof Station && !!n.p.shards?.length);
     const inactive = new Set<string>();
@@ -1626,6 +2512,10 @@ export class Sim {
       if (!(n instanceof LoadBalancer) || !n.p.autoscale) continue;
       const all = n.p.targets ?? [];
       for (const id of all.slice(n.on + n.booting)) inactive.add(id);
+    }
+    for (const n of this.nodes.values()) {
+      if (!(n instanceof LoadBalancer) || n.p.autoscale || n.p.activeTargets == null) continue;
+      for (const id of (n.p.targets ?? []).slice(Math.max(1, Math.round(n.p.activeTargets)))) inactive.add(id);
     }
     // fan-out: alvos além do `fanoutCount` também ficam "sem uso" (e, se forem filas, os workers delas)
     for (const n of this.nodes.values()) {
@@ -1725,16 +2615,49 @@ export class Sim {
         m.breakerOpens = opens;
       }
       if (n.p.fallback) hasFallback = true;
+      // roteiro 4: descarte, conexões, outbox, partições, eleição e deploy
+      if (n.p.dropExpired != null || n.p.shedLowPriority != null) m.shed = (d('shed') / dt) * 1000;
+      if (n instanceof Station && n.conns.size) {
+        m.conns = n.conns.size;
+        m.note = `${fmtCount(n.conns.size)} conexões · ${Math.round(Math.min(1, util) * 100)}% ocupado`;
+      }
+      if (n instanceof Station && n.outboxList.length) m.note = `${Math.round(rps)}/s · outbox ${n.outboxList.length}`;
+      if (n instanceof Queue && (n.p.partitions ?? 0) > 0)
+        m.note = `${fmtCount(n.queueLen())} na fila · pior partição ${n.maxPartLag()}${n.dlq ? ` · DLQ ${n.dlq}` : ''}`;
+      else if (n instanceof Queue && n.dlq) m.note = `${fmtCount(n.queueLen())} na fila · DLQ ${n.dlq}`;
+      for (const el of this.elections.values()) {
+        const note = el.note(n.id);
+        if (note) m.note = note;
+      }
+      if (n instanceof LoadBalancer && n.deploying) m.note = n.phase;
+      // tracing ligado em algum nó: cada serviço mostra o p95 e os erros do próprio span
+      if (n instanceof Station) {
+        n.spans = n.spans.filter((e) => e.t > from);
+        if (tracing && n.spans.length) {
+          const lats = n.spans.map((e) => e.lat).sort((a, b) => a - b);
+          const err = 1 - n.spans.reduce((a, e) => a + e.ok, 0) / n.spans.length;
+          m.spanP95 = percentile(lats, 95) ?? undefined;
+          m.spanErrors = err;
+          m.note = `p95 ${Math.round(m.spanP95 ?? 0)} ms · erros ${Math.round(err * 1000) / 10}% · ${Math.round(Math.min(1, util) * 100)}% ocupado`;
+        }
+      }
       // custo do que está ligado: desligar um reserva economiza; ligar custa.
       if (inactive.has(n.id)) m.inactive = true;
       // GPUs com batching: o custo é por GPU (cada vaga é uma placa)
       const units = n instanceof Station && (n.p.batchMax ?? 0) > 0 ? n.capacity() : 1;
-      cost += n.spec.kind === 'client' || n.down || inactive.has(n.id) ? 0 : (n.p.costPerMonth ?? 0) * units;
+      const base = n instanceof Station && n.p.costPerSlot != null ? n.p.costPerSlot * n.capacity() : (n.p.costPerMonth ?? 0) * units;
+      cost += n.spec.kind === 'client' || n.down || inactive.has(n.id) ? 0 : base;
       nodes[n.id] = m;
     }
     for (const n of this.nodes.values()) {
       if (n instanceof LoadBalancer) {
         for (const [t, h] of n.healthy) if (nodes[t]) nodes[t].healthy = h;
+        for (const [t, note] of n.notes) if (nodes[t]) nodes[t].note = note;
+        // reserva do deploy fora de uso: não custa
+        if (!n.surgeOn) for (const id of n.surgeIds()) if (nodes[id] && !nodes[id].inactive) {
+          nodes[id].inactive = true;
+          cost -= nodes[id].down ? 0 : (this.nodes.get(id)?.p.costPerMonth ?? 0);
+        }
       }
     }
 
@@ -1783,6 +2706,7 @@ export class Sim {
       movedRate: routers.length ? (routers[0].checkReshard(), routers[0].movedFrac) : null,
       scatterP95: percentile(scatterLats, 95),
       degradedRate: hasFallback ? (okCount ? all.filter((f) => f.degraded).length / okCount : 0) : null,
+      ...this.round4Metrics(from, span),
       backlog,
       jobLatency: percentile(jobLats, 95),
       dbRps,
@@ -1792,7 +2716,9 @@ export class Sim {
   }
 }
 
-const EMPTY: Counters = { handled: 0, busyIntegral: 0, hits: 0, misses: 0, stale: 0, reads: 0, limited: 0, rejected: 0, cpuMs: 0 };
+const EMPTY: Counters = { handled: 0, busyIntegral: 0, hits: 0, misses: 0, stale: 0, reads: 0, limited: 0, rejected: 0, cpuMs: 0, done: 0, wasted: 0, shed: 0, fails: 0 };
+
+const fmtCount = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1).replace('.', ',')}k` : `${v}`);
 
 /** Arestas derivadas dos parâmetros — o autor não precisa declarar links à mão. */
 export interface Edge {
@@ -1816,11 +2742,13 @@ export function edgesOf(scn: Scenario): Edge[] {
     add(n.id, p.target);
     for (const t of p.targets ?? []) add(n.id, t);
     add(n.id, p.downstream);
+    add(n.id, p.heavyTo || undefined);
     for (const t of p.shards ?? []) add(n.id, t);
     for (const t of p.replicas ?? []) add(n.id, t);
     for (const t of p.fanout ?? []) add(n.id, t);
     for (const t of p.pipeline ?? []) add(n.id, t);
     for (const t of p.readFrom ?? []) add(n.id, t);
+    for (const t of p.leaders ?? []) add(n.id, t);
     add(n.id, p.writeTo);
     add(n.id, p.worker, 'async');
     if (p.replicaOf) add(p.replicaOf, n.id, 'repl');

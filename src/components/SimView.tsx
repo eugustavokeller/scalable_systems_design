@@ -128,6 +128,7 @@ function edgePath(a: NodeSpec, b: NodeSpec): string {
 function subtitle(n: NodeSpec, snap: Snapshot | null, sim: Sim | null): string {
   const m = snap?.nodes[n.id];
   if (!m) return '';
+  if (m.note) return m.note;
   if (m.down) return 'fora do ar';
   if (m.inactive) return 'sem uso';
   if (m.bottleneck) return `gargalo: ${RESOURCE_LABEL[m.bottleneck]}`;

@@ -127,7 +127,7 @@ export interface Lesson {
   quizCount?: number;
 }
 
-export type ChapterId = 'fundamentos' | 'escala' | 'dados' | 'comunicacao' | 'confiabilidade' | 'ia' | 'casos';
+export type ChapterId = 'fundamentos' | 'escala' | 'dados' | 'comunicacao' | 'arquitetura' | 'confiabilidade' | 'ia' | 'casos';
 
 export interface Chapter {
   id: ChapterId;
