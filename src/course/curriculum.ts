@@ -34,6 +34,7 @@ export const ORDER = [
   'sharding',
   'quorum',
   'lider',
+  'relogios',
   'pool-de-conexoes',
   'concorrencia',
   'busca',

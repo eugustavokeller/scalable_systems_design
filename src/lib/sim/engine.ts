@@ -458,7 +458,13 @@ class Station extends SimNode {
       const levels = INDEX_MS_PER_LEVEL * Math.log2(Math.max(2, p.rows ?? 1_000_000));
       pageMs = p.pagination === 'offset' ? levels + (SCAN_US_PER_ROW * req.page * (p.pageSize ?? 50)) / 1000 : levels;
     }
-    let dur = serviceTime(this.sim.rng, (p.serviceMs ?? 10) * factor + dataMs + pageMs);
+    // relógios: a máquina carimba a escrita com o próprio relógio; ordenar por versão custa uma ida ao contador
+    if (p.clockSkewMs != null && req.kind === 'write' && req.ts == null) {
+      req.ts = this.sim.now + p.clockSkewMs;
+      req.tsReal = this.sim.now;
+    }
+    const orderMs = this.spec.kind === 'db' && req.kind === 'write' && p.ordering === 'logical' ? 15 : 0;
+    let dur = serviceTime(this.sim.rng, (p.serviceMs ?? 10) * factor + dataMs + pageMs + orderMs);
     // recursos (ADR 0009): CPU gasta; contenção de CPU, swap e disco só com o recurso declarado
     const share = p.cpuShare ?? 1;
     this.c.cpuMs += dur * share;
@@ -548,6 +554,8 @@ class Station extends SimNode {
   }
 
   // ---- concorrência na mesma linha (roteiro 4) -----------------------------------------
+  /** Maior carimbo de relógio gravado por chave (ordenação por relógio). */
+  private wallTs = new Map<number, { ts: number; real: number }>();
   /** Versão de cada linha (para detectar atualização perdida e conflito). */
   private rowVer = new Map<number, number>();
   /** Locks por linha: quem segura e a fila de espera. */
@@ -980,6 +988,15 @@ class Station extends SimNode {
     if (this.spec.kind !== 'db') return;
     if (req.quorum) return this.quorumWork(req);
     if (req.kind === 'write') {
+      // última escrita vence pelo relógio: um carimbo mais velho que o guardado é descartado (sem erro)
+      if (this.p.ordering === 'wall' && req.ts != null) {
+        const prev = this.wallTs.get(req.key);
+        const older = prev != null && req.ts < prev.ts;
+        if (!older) this.wallTs.set(req.key, { ts: req.ts, real: req.tsReal ?? this.sim.now });
+        // perdida de verdade: descartada, mas aconteceu depois da que ficou
+        this.sim.recordCc(older && (req.tsReal ?? 0) > prev!.real ? 'lost' : 'ok');
+        if (older) return;
+      } else if (this.p.ordering === 'logical') this.sim.recordCc('ok');
       if (!req.compensation) this.sim.trackEvent(req, 'c');
       if (req.outboxTo?.length) this.pushOutbox(req);
       return this.commit(req);
@@ -2299,7 +2316,7 @@ export class Sim {
       ghostEventRate = delivered ? ghost / delivered : null;
     }
 
-    const hasCc = nodes.some((n) => n.p.cc != null);
+    const hasCc = nodes.some((n) => n.p.cc != null || n.p.ordering != null);
     const committedCc = this.ccLog.filter((e) => e.kind === 'ok' || e.kind === 'lost');
     const waits = this.ccLog.filter((e) => e.wait != null && e.wait > 0).map((e) => e.wait!).sort((a, b) => a - b);
     const hasOrder = nodes.some((n) => n.p.partitions != null);

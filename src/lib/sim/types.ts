@@ -295,6 +295,11 @@ export interface NodeParams {
   walShipMs?: number;
   /** db: tempo para restaurar o backup completo (ms, padrão 15 s); com WAL, soma o replay do log desde o backup. */
   restoreMs?: number;
+  // --- relógios (roteiro 5) ---
+  /** server: quanto o relógio desta máquina está adiantado (+) ou atrasado (−), em ms. Carimba as escritas que passam por ela. */
+  clockSkewMs?: number;
+  /** db: como decidir a última escrita de uma chave. `wall`: maior carimbo de relógio vence (o atrasado se perde); `logical`: versão de um contador único (+15 ms por escrita). */
+  ordering?: 'wall' | 'logical';
   // --- falhas periódicas (qualquer nó) ---
   /** De quanto em quanto tempo o nó cai (ms), e por quanto tempo fica fora (`crashMs`, padrão 5000). */
   crashEveryMs?: number;
@@ -418,6 +423,10 @@ export interface Req {
   deadline?: number;
   /** Página pedida numa listagem (0 = primeira). */
   page?: number;
+  /** Carimbo de relógio da escrita (instante segundo a máquina que a carimbou). */
+  ts?: number;
+  /** Instante real em que a escrita foi carimbada. */
+  tsReal?: number;
   /** Mensagem envenenada: sempre falha no worker. */
   poison?: boolean;
   /** Outbox: filas para onde o banco publica o evento depois de gravar. */
