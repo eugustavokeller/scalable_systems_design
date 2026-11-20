@@ -4,6 +4,8 @@ Comparação do curso com o mapa de assuntos de system design que o Gustavo mand
 
 Legenda: ✅ coberto por uma lição · ➕ coberto pelas oito lições do roteiro 4 · ◐ só citado (callout, passo ou quiz) · ⬜ falta.
 
+**Atualização (2026-11-20, fim do roteiro 5):** todas as lições marcadas com → nas tabelas abaixo foram feitas, exceto "API gateway e BFF", que ficou distribuída entre `apis`, `monolito` e `requisicao` (ver ADR 0015). O que segue ⬜ sem seta continua fora.
+
 ## 1. Fundamentos
 
 | Assunto | Situação | Onde |
@@ -120,7 +122,7 @@ Legenda: ✅ coberto por uma lição · ➕ coberto pelas oito lições do rotei
 | Streaming de vídeo | ⬜ → **Projeto: streaming de vídeo** |
 | E-commerce, transporte, arquivos, editor colaborativo, busca, analytics | ⬜ depois |
 
-## Roteiro 5 (decidido em 2026-11-20)
+## Roteiro 5 (decidido e concluído em 2026-11-20)
 
 Ordem de implementação, das bases para os projetos. Cada lição segue o processo de sempre (ADR, motor, lição, Laboratório, testes).
 
