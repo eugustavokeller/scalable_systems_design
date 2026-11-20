@@ -57,6 +57,7 @@ export const ORDER = [
   'circuit-breaker',
   'bulkhead',
   'celulas',
+  'testes-de-carga',
   'multi-regiao',
   'servindo-modelos',
   'rag',

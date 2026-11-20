@@ -262,8 +262,9 @@ abstract class SimNode {
     const reqs = this.busy() + (this instanceof Cache ? 0 : this.queueLen());
     const items = this instanceof Cache ? this.queueLen() : 0;
     const conns = this instanceof Station ? this.conns.size : 0;
+    const leak = p.leakMbPerS ? (p.leakMbPerS * (this.sim.now - this.upSince)) / 1000 : 0;
     const gb =
-      (p.baseRamGb ?? 0.5) + (reqs * (p.memPerReqMb ?? 2)) / 1024 + (items * (p.itemKb ?? 4)) / 1048576 + (conns * (p.memPerConnMb ?? 0.5)) / 1024;
+      (p.baseRamGb ?? 0.5) + (reqs * (p.memPerReqMb ?? 2)) / 1024 + (items * (p.itemKb ?? 4)) / 1048576 + (conns * (p.memPerConnMb ?? 0.5)) / 1024 + leak / 1024;
     return gb / p.ramGb;
   }
 
@@ -306,8 +307,11 @@ abstract class SimNode {
     };
     cycle();
   }
+  /** Desde quando o processo está no ar (o vazamento de memória recomeça ao reiniciar). */
+  upSince = 0;
   /** Chamado quando o nó cai ou volta. */
   setDown(down: boolean) {
+    if (!down && this.down) this.upSince = this.sim.now;
     this.down = down;
   }
   start() {}

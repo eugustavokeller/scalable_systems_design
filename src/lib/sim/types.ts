@@ -300,6 +300,8 @@ export interface NodeParams {
   clockSkewMs?: number;
   /** db: como decidir a última escrita de uma chave. `wall`: maior carimbo de relógio vence (o atrasado se perde); `logical`: versão de um contador único (+15 ms por escrita). */
   ordering?: 'wall' | 'logical';
+  /** Vazamento de memória: o processo cresce tanto por segundo (MB) desde que subiu. Só conta com `ramGb`. */
+  leakMbPerS?: number;
   // --- falhas periódicas (qualquer nó) ---
   /** De quanto em quanto tempo o nó cai (ms), e por quanto tempo fica fora (`crashMs`, padrão 5000). */
   crashEveryMs?: number;
