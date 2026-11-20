@@ -68,6 +68,7 @@ export const ORDER = [
   'chat',
   'pagamentos',
   'reservas',
+  'notificacoes',
   'assistente',
 ] as const;
 

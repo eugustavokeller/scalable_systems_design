@@ -269,6 +269,8 @@ const GROUP_LABEL: Record<string, string> = {
   relatorios: 'relatórios',
   carrinho: 'carrinho',
   busca: 'busca',
+  otp: 'OTP',
+  campanha: 'campanha',
   tenant_a: 'inquilino A',
   tenant_b: 'inquilino B',
   tenant_c: 'inquilino C',
