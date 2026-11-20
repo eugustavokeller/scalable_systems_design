@@ -46,6 +46,15 @@ export function stripePayments(o: { secretKey: string; webhookSecret: string; pr
           const id = typeof pi === 'string' ? pi : pi?.id;
           return id && ev.data.object.refunded ? { eventId: ev.id, type: 'refunded', paymentIntent: id } : { type: 'ignored' };
         }
+        // contestação (chargeback): suspende ao abrir, devolve se o Stripe ganhar a disputa
+        case 'charge.dispute.created':
+        case 'charge.dispute.closed': {
+          const d = ev.data.object;
+          const id = typeof d.payment_intent === 'string' ? d.payment_intent : d.payment_intent?.id;
+          if (!id) return { type: 'ignored' };
+          if (ev.type === 'charge.dispute.created') return { eventId: ev.id, type: 'disputed', paymentIntent: id };
+          return d.status === 'won' ? { eventId: ev.id, type: 'dispute_won', paymentIntent: id } : { type: 'ignored' };
+        }
         default:
           return { type: 'ignored' };
       }

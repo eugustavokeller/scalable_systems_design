@@ -4,13 +4,16 @@ import type { DB } from './db.ts';
 import { memoryCache, type Cache } from './cache.ts';
 import { pkce, type OAuthProvider } from './google.ts';
 import {
-  consumeLoginToken,
-  createLoginToken,
+  accountWasUsed,
+  consumeLoginLink,
+  createLoginLink,
   createSession,
   deleteAccount,
+  deleteAllSessions,
   deleteSession,
   forgetUser,
   hasAccess,
+  markEmailVerified,
   normalizeEmail,
   publicProfile,
   sessionUser,
@@ -37,6 +40,10 @@ export interface CheckoutInfo {
 export type PaymentEvent = { eventId?: string } & (
   | { type: 'paid'; checkout: CheckoutInfo }
   | { type: 'refunded'; paymentIntent: string }
+  /** contestação (chargeback) aberta: o acesso sai enquanto o banco decide */
+  | { type: 'disputed'; paymentIntent: string }
+  /** contestação encerrada a favor do vendedor: o acesso volta */
+  | { type: 'dispute_won'; paymentIntent: string }
   | { type: 'ignored' }
 );
 export const PRODUCT = 'curso-completo';
@@ -71,6 +78,8 @@ export interface Deps {
 }
 
 const COOKIE = 'sqe_session';
+/** O link do e-mail de boas-vindas vale mais que o de login comum: a pessoa pode só abrir o e-mail no dia seguinte. */
+const WELCOME_LINK_TTL = 3 * 24 * 3600_000;
 const OAUTH_COOKIE = 'sqe_oauth';
 const PROGRESS_LIMIT = 64 * 1024;
 /** Só caminhos do próprio site: `/x`, nunca `//outro.site` (redirecionamento aberto). */
@@ -145,6 +154,10 @@ export function createApp(deps: Deps) {
   const loginLimit = limiter(cache, 'login', 5, 15 * 60);
   const suggestLimit = limiter(cache, 'sugestao', 10, 15 * 60);
   const progressLimit = limiter(cache, 'progresso', 120, 15 * 60);
+  // por e-mail, além do limite por IP: um bot com muitos IPs não usa o SMTP do site para mandar e-mails a alguém
+  const loginEmailLimit = limiter(cache, 'login-email', 3, 60 * 60);
+  /** O link de login aponta para uma página com um botão "Entrar" (POST): scanners de e-mail que abrem links não o gastam. */
+  const loginUrl = (t: string) => `${baseUrl}/entrar#t=${t}`;
 
   const addCookie = (res: ServerResponse, c: string) => {
     const prev = res.getHeader('Set-Cookie');
@@ -170,7 +183,6 @@ export function createApp(deps: Deps) {
   };
   const ip = (req: IncomingMessage) => String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() || req.socket.remoteAddress || '?';
 
-  /** Libera o curso para o e-mail do checkout e registra a compra (idempotente: webhook e retorno podem chegar os dois). */
   /**
    * Libera o curso para o e-mail do checkout e registra a compra. Idempotente: o retorno do checkout
    * e o webhook chegam os dois, e o Stripe reenvia webhooks. Uma compra já reembolsada nunca volta
@@ -179,16 +191,18 @@ export function createApp(deps: Deps) {
   const grant = async (c: CheckoutInfo): Promise<User | null> => {
     const email = normalizeEmail(c.email);
     if (!c.paid || !validEmail(email) || c.product !== PRODUCT) return null;
-    const refunded =
-      (await db.get("select 1 as x from purchases where stripe_session = ? and status = 'reembolsada'", c.id)) ??
+    const blocked =
+      (await db.get("select 1 as x from purchases where stripe_session = ? and status in ('reembolsada', 'contestada')", c.id)) ??
       (c.paymentIntent ? await db.get("select 1 as x from stripe_events where type = 'refunded' and payment_intent = ?", c.paymentIntent) : undefined);
-    if (refunded) return null;
+    if (blocked) return null;
     const t = new Date(now()).toISOString();
-    const u = await upsertUser(db, email, new Date(now()));
-    await db.run('update users set paid_at = coalesce(paid_at, ?), revoked_at = null where id = ?', t, u.id);
+    // conta nova criada por esta compra: guarda o checkout, para o retorno saber que pode entrar nela (veja /api/checkout/sucesso)
+    await db.run('insert into users (email, created_at, origin_checkout) values (?, ?, ?) on conflict(email) do nothing', email, t, c.id);
+    const u = (await db.get<User>('select id, email, paid_at, origin_checkout, email_verified_at from users where email = ?', email))!;
+    await db.run("update users set paid_at = coalesce(paid_at, ?), revoked_at = null, access_source = 'stripe' where id = ?", t, u.id);
     await db.run(
-      `insert into purchases (stripe_session, user_id, amount, currency, payment_intent, status, created_at) values (?, ?, ?, ?, ?, 'paga', ?)
-       on conflict(stripe_session) do update set status = 'paga'`,
+      `insert into purchases (stripe_session, user_id, amount, currency, payment_intent, status, created_at, welcome_sent) values (?, ?, ?, ?, ?, 'paga', ?, 0)
+       on conflict(stripe_session) do nothing`,
       c.id,
       u.id,
       c.amount,
@@ -197,7 +211,36 @@ export function createApp(deps: Deps) {
       t,
     );
     await forgetUser(cache, u.id);
-    return { ...u, paid_at: u.paid_at ?? t, revoked_at: null };
+    // e-mail de boas-vindas, uma vez por compra: é o que diz a quem pagou com Pix, ou fechou a aba, como entrar
+    if (await db.get('update purchases set welcome_sent = 1 where stripe_session = ? and welcome_sent = 0 returning user_id', c.id)) {
+      try {
+        const link = loginUrl(await createLoginLink(db, email, '/conta?bemvindo=1', now(), WELCOME_LINK_TTL));
+        await mailer.send({
+          to: email,
+          subject: 'Compra confirmada: Sistemas que Escalam',
+          text:
+            `Obrigado pela compra! O curso completo já está liberado para ${email}.\n\n` +
+            `Para entrar, abra este link (vale por 3 dias e só uma vez):\n\n${link}\n\n` +
+            `Depois disso, entre quando quiser em ${baseUrl}/conta com este e-mail (pedindo um novo link) ou com uma conta Google deste mesmo e-mail.\n\n` +
+            `Você tem 7 dias de garantia: se não gostar, responda este e-mail e devolvemos o valor (${baseUrl}/reembolso).`,
+        });
+      } catch (e) {
+        // o acesso já está liberado; o e-mail falhar não pode desfazer a compra nem fazer o Stripe reenviar
+        log(`e-mail de boas-vindas para ${email} falhou: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    return { ...u, paid_at: u.paid_at ?? t, revoked_at: null } as User;
+  };
+
+  /** Contestação ou reembolso: tira o acesso se não sobrou outra compra paga dessa pessoa. */
+  const revokeFor = async (paymentIntent: string, status: 'reembolsada' | 'contestada') => {
+    const p = await db.get<{ user_id: number }>('select user_id from purchases where payment_intent = ?', paymentIntent);
+    if (!p) return null;
+    await db.run("update purchases set status = ? where payment_intent = ? and status <> 'reembolsada'", status, paymentIntent);
+    const other = await db.get("select 1 as x from purchases where user_id = ? and status = 'paga'", p.user_id);
+    if (!other) await db.run('update users set revoked_at = coalesce(revoked_at, ?) where id = ?', new Date(now()).toISOString(), p.user_id);
+    await forgetUser(cache, p.user_id);
+    return { other: !!other };
   };
 
   /** Admin é quem entrou com um e-mail de ADMIN_EMAILS; scripts podem usar o ADMIN_TOKEN no cabeçalho. */
@@ -273,6 +316,7 @@ export function createApp(deps: Deps) {
       }
       if (g.nonce !== nonce || !g.emailVerified || !validEmail(normalizeEmail(g.email))) return redirect(res, '/conta?erro=google');
       const u = await upsertGoogleUser(db, g, new Date(now()));
+      await markEmailVerified(db, cache, u, new Date(now()));
       await forgetUser(cache, u.id);
       setSession(res, await createSession(db, u.id, now()));
       return redirect(res, safeBack(Buffer.from(back ?? '', 'base64url').toString('utf8')) ?? '/conta?ok=1');
@@ -324,29 +368,48 @@ export function createApp(deps: Deps) {
 
     if (m === 'POST' && path === '/api/login') {
       await loginLimit(ip(req));
-      const email = normalizeEmail((await readJson(req)).email);
+      const b = await readJson(req);
+      const email = normalizeEmail(b.email);
       if (!validEmail(email)) throw new HttpError(400, 'E-mail inválido.');
-      const u = await upsertUser(db, email, new Date(now()));
-      const t = await createLoginToken(db, u.id, now());
+      await loginEmailLimit(email);
+      // a conta só nasce quando o link for usado (consumeLoginLink)
+      const t = await createLoginLink(db, email, safeBack(b.volta), now());
       await mailer.send({
         to: email,
         subject: 'Seu link de acesso: Sistemas que Escalam',
-        text: `Para entrar, abra este link (vale por 30 minutos e só uma vez):\n\n${baseUrl}/api/login/verificar?token=${t}\n\nSe não foi você quem pediu, ignore este e-mail.`,
+        text: `Para entrar, abra este link e clique em "Entrar" (vale por 30 minutos e só uma vez):\n\n${loginUrl(t)}\n\nSe não foi você quem pediu, ignore este e-mail.`,
       });
       // mesma resposta exista a conta ou não
-      return json(res, 200, deps.exposeLoginLink ? { ok: true, devLink: `/api/login/verificar?token=${t}` } : { ok: true });
+      return json(res, 200, deps.exposeLoginLink ? { ok: true, devLink: `/entrar#t=${t}` } : { ok: true });
     }
 
+    // o clique no botão da página /entrar: só um POST gasta o link (um GET de scanner de e-mail não)
+    if (m === 'POST' && path === '/api/login/verificar') {
+      const b = await readJson(req);
+      const link = await consumeLoginLink(db, typeof b.token === 'string' ? b.token : '', now());
+      if (!link) throw new HttpError(400, 'Este link de acesso não vale mais. Peça um novo.');
+      const u = await upsertUser(db, link.email, new Date(now()));
+      await markEmailVerified(db, cache, u, new Date(now()));
+      setSession(res, await createSession(db, u.id, now()));
+      return json(res, 200, { ok: true, volta: safeBack(link.back) ?? '/conta?ok=1' });
+    }
+    // links antigos (/api/login/verificar?token=...) vão para a página com o botão
     if (m === 'GET' && path === '/api/login/verificar') {
-      const id = await consumeLoginToken(db, url.searchParams.get('token') ?? '', now());
-      if (!id) return redirect(res, '/conta?erro=link');
-      setSession(res, await createSession(db, id, now()));
-      return redirect(res, '/conta?ok=1');
+      const t = url.searchParams.get('token') ?? '';
+      return redirect(res, /^[\w-]{20,100}$/.test(t) ? `/entrar#t=${t}` : '/conta?erro=link');
     }
 
     if (m === 'POST' && path === '/api/logout') {
       await readJson(req);
       if (token) await deleteSession(db, cache, token);
+      setSession(res, null);
+      return json(res, 200, { ok: true });
+    }
+
+    if (m === 'POST' && path === '/api/logout/todos') {
+      await readJson(req);
+      const u = await requireUser(user());
+      await deleteAllSessions(db, cache, u.id);
       setSession(res, null);
       return json(res, 200, { ok: true });
     }
@@ -375,8 +438,18 @@ export function createApp(deps: Deps) {
       // o retorno entra na conta UMA vez: o session_id fica no histórico do navegador e não pode virar senha
       const first = await db.get('update purchases set return_used = 1 where stripe_session = ? and return_used = 0 returning user_id', c.id);
       if (!first) return redirect(res, '/conta?bemvindo=1');
-      setSession(res, await createSession(db, u.id, now()));
-      return redirect(res, '/conta?bemvindo=1');
+      const current = await user();
+      if (current?.id === u.id) return redirect(res, '/conta?bemvindo=1');
+      /*
+       * O e-mail do checkout é digitado no Stripe, que não confere se ele é de quem paga. Só entra direto
+       * quando a conta nasceu desta compra e nunca foi usada. Se o e-mail já tinha conta, quem pagou
+       * poderia ser outra pessoa: aí a entrada é pelo link que o e-mail de boas-vindas levou.
+       */
+      if (u.origin_checkout === c.id && !(await accountWasUsed(db, u))) {
+        setSession(res, await createSession(db, u.id, now()));
+        return redirect(res, '/conta?bemvindo=1');
+      }
+      return redirect(res, '/conta?bemvindo=1&link=1');
     }
 
     if (m === 'POST' && path === '/api/stripe/webhook') {
@@ -389,32 +462,43 @@ export function createApp(deps: Deps) {
         throw new HttpError(400, 'Assinatura inválida.');
       }
       // idempotência: cada evento do Stripe é aplicado uma vez só, mesmo reenviado
-      if (ev.eventId && ev.type !== 'ignored') {
-        const fresh = await db.get(
-          'insert into stripe_events (id, type, payment_intent, received_at) values (?, ?, ?, ?) on conflict(id) do nothing returning id',
-          ev.eventId,
-          ev.type,
-          ev.type === 'refunded' ? ev.paymentIntent : ev.checkout.paymentIntent,
-          new Date(now()).toISOString(),
-        );
-        if (!fresh) return json(res, 200, { received: true, duplicate: true });
+      if (ev.type === 'ignored') return json(res, 200, { received: true });
+      // idempotência: cada evento do Stripe é aplicado uma vez só, mesmo reenviado. O evento só é
+      // registrado DEPOIS de aplicado: se algo falhar no meio, a API responde 500, o Stripe reenvia
+      // e o reenvio aplica de novo (tudo abaixo é idempotente). Registrar antes perdia o pagamento.
+      if (ev.eventId && (await db.get('select 1 as x from stripe_events where id = ?', ev.eventId))) {
+        return json(res, 200, { received: true, duplicate: true });
       }
+      const pi = ev.type === 'paid' ? ev.checkout.paymentIntent : ev.paymentIntent;
       if (ev.type === 'paid') {
         const u = await grant(ev.checkout);
         log(`stripe: compra ${ev.checkout.id} ${u ? `liberada para ${u.email}` : 'ainda não paga'}`);
       } else if (ev.type === 'refunded') {
-        const p = await db.get<{ user_id: number }>('select user_id from purchases where payment_intent = ?', ev.paymentIntent);
+        const r = await revokeFor(ev.paymentIntent, 'reembolsada');
+        // reembolso antes do pagamento (fora de ordem): fica em stripe_events e o grant recusa depois
+        log(`stripe: reembolso ${ev.paymentIntent}${!r ? ' sem compra registrada ainda' : r.other ? ' (outra compra continua paga)' : ', acesso revogado'}`);
+      } else if (ev.type === 'disputed') {
+        const r = await revokeFor(ev.paymentIntent, 'contestada');
+        log(`stripe: contestação aberta em ${ev.paymentIntent}${r && !r.other ? ', acesso suspenso' : ''}`);
+      } else if (ev.type === 'dispute_won') {
+        const p = await db.get<{ user_id: number }>(
+          "update purchases set status = 'paga' where payment_intent = ? and status = 'contestada' returning user_id",
+          ev.paymentIntent,
+        );
         if (p) {
-          await db.run("update purchases set status = 'reembolsada' where payment_intent = ?", ev.paymentIntent);
-          // revoga só se não sobrou outra compra paga dessa pessoa
-          const other = await db.get("select 1 as x from purchases where user_id = ? and status = 'paga'", p.user_id);
-          if (!other) await db.run('update users set revoked_at = ? where id = ?', new Date(now()).toISOString(), p.user_id);
+          await db.run('update users set revoked_at = null where id = ?', p.user_id);
           await forgetUser(cache, p.user_id);
-          log(`stripe: reembolso ${ev.paymentIntent}${other ? ' (outra compra continua paga)' : ', acesso revogado'}`);
-        } else {
-          // reembolso antes do pagamento (fora de ordem): fica em stripe_events e o grant recusa depois
-          log(`stripe: reembolso ${ev.paymentIntent} sem compra registrada ainda`);
         }
+        log(`stripe: contestação de ${ev.paymentIntent} ganha${p ? ', acesso devolvido' : ''}`);
+      }
+      if (ev.eventId) {
+        await db.run(
+          'insert into stripe_events (id, type, payment_intent, received_at) values (?, ?, ?, ?) on conflict(id) do nothing',
+          ev.eventId,
+          ev.type,
+          pi,
+          new Date(now()).toISOString(),
+        );
       }
       return json(res, 200, { received: true });
     }
@@ -448,7 +532,9 @@ export function createApp(deps: Deps) {
       const one = async (sql: string) => Number((await db.get<{ n: number }>(sql))?.n ?? 0);
       return json(res, 200, {
         users: await one('select count(*) as n from users'),
-        paying: await one('select count(*) as n from users where paid_at is not null and revoked_at is null'),
+        // só quem comprou: cortesias do painel ficam em `courtesy`, para não inflar a receita
+        paying: await one("select count(*) as n from users where paid_at is not null and revoked_at is null and access_source = 'stripe'"),
+        courtesy: await one("select count(*) as n from users where paid_at is not null and revoked_at is null and access_source = 'manual'"),
         revenue: await db.all("select currency, sum(amount) as total, count(*) as n from purchases where status = 'paga' group by currency"),
         suggestionsOpen: await one("select count(*) as n from suggestions where status in ('nova', 'aceita')"),
         suggestions: await db.all('select * from suggestions order by id desc limit 300'),
@@ -465,7 +551,14 @@ export function createApp(deps: Deps) {
       if (!validEmail(email)) throw new HttpError(400, 'E-mail inválido.');
       const u = await upsertUser(db, email, new Date(now()));
       const t = new Date(now()).toISOString();
-      if (b.access === true) await db.run('update users set paid_at = coalesce(paid_at, ?), revoked_at = null where id = ?', t, u.id);
+      if (b.access === true)
+        await db.run(
+          `update users set paid_at = coalesce(paid_at, ?), revoked_at = null,
+             access_source = case when exists (select 1 from purchases p where p.user_id = users.id and p.status = 'paga') then 'stripe' else 'manual' end
+           where id = ?`,
+          t,
+          u.id,
+        );
       else await db.run('update users set revoked_at = ? where id = ?', t, u.id);
       await forgetUser(cache, u.id);
       log(`admin: acesso de ${email} ${b.access === true ? 'liberado' : 'revogado'} manualmente`);

@@ -1,0 +1,14 @@
+---
+import Base from '../layouts/Base.astro';
+import { EnterPage } from '../components/AccountPages.tsx';
+---
+
+<Base title="Entrar" description="Entre na sua conta com o link enviado por e-mail." noindex>
+  <header class="page-head">
+    <p class="eyebrow">Conta</p>
+    <h1 class="h2">Entrar</h1>
+  </header>
+  <div class="account">
+    <EnterPage client:load />
+  </div>
+</Base>

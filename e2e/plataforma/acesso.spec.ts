@@ -25,7 +25,8 @@ async function loginLink(req: APIRequestContext, to: string): Promise<string> {
     const list = await (await req.get(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json();
     if (list.messages?.length) {
       const msg = await (await req.get(`${MAILPIT}/api/v1/message/${list.messages[0].ID}`)).json();
-      return new URL(msg.Text.match(/http\S+/)[0]).pathname + new URL(msg.Text.match(/http\S+/)[0]).search;
+      const u = new URL(msg.Text.match(/http\S+/)[0]);
+      return u.pathname + u.search + u.hash;
     }
     await new Promise((r) => setTimeout(r, 200));
   }
@@ -36,6 +37,8 @@ async function loginLink(req: APIRequestContext, to: string): Promise<string> {
 async function login(page: Page, to: string) {
   expect((await page.request.post('/api/login', { data: { email: to } })).status()).toBe(200);
   await page.goto(await loginLink(page.request, to));
+  // o link abre /entrar; só o clique gasta o token (scanners de e-mail que abrem o link não)
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page).toHaveURL(/\/conta/);
 }
 
@@ -87,10 +90,13 @@ test('login por link: entra, o link vale uma vez, sai; o limite por IP segura te
   expect((await page.request.post('/api/login', { data: { email: to } })).status()).toBe(200);
   const link = await loginLink(page.request, to);
   await page.goto(link);
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.getByText('Você entrou.')).toBeVisible();
   expect((await me(page)).email).toBe(to);
   await page.goto(link);
-  await expect(page.getByText('expirou ou já foi usado')).toBeVisible();
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await expect(page.getByText('não vale mais')).toBeVisible();
+  await page.goto('/conta');
   await page.getByRole('button', { name: 'Sair' }).click();
   await expect(page.getByRole('button', { name: 'Receber link de acesso' })).toBeVisible();
   expect((await me(page)).email).toBeNull();

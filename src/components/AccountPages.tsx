@@ -5,8 +5,10 @@ import '@/styles/profile.css';
 import { PREVIEW_STEPS, PRICE_LABEL } from '@/lib/paywall';
 
 const param = (k: string) => (typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(k));
+/** Só caminhos do próprio site (a API confere de novo). */
+const safeBack = (v: string | null) => (v && /^\/(?![\/\\])/.test(v) ? v : null);
 
-function LoginForm({ title = 'Entrar' }: { title?: string }) {
+function LoginForm({ title = 'Entrar', back }: { title?: string; back?: string | null }) {
   const [sent, setSent] = useState<string | null>(null);
   const [devLink, setDevLink] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +37,7 @@ function LoginForm({ title = 'Entrar' }: { title?: string }) {
         setBusy(true);
         setError(null);
         try {
-          const r = await api<{ devLink?: string }>('/api/login', { email });
+          const r = await api<{ devLink?: string }>('/api/login', { email, volta: back ?? undefined });
           setDevLink(r.devLink ?? null);
           setSent(email);
         } catch (err) {
@@ -64,14 +66,14 @@ function LoginForm({ title = 'Entrar' }: { title?: string }) {
 }
 
 /** Entrar: Google (quando configurado) e, como alternativa, o link por e-mail. */
-function SignIn({ a }: { a: Account }) {
-  if (!a.googleLogin) return <LoginForm />;
+function SignIn({ a, back }: { a: Account; back: string | null }) {
+  if (!a.googleLogin) return <LoginForm back={back} />;
   return (
     <div className="signin">
       <div className="form">
         <h2>Entrar</h2>
         <p>Use a conta Google do mesmo e-mail da compra. Seu progresso passa a ficar salvo na conta, em qualquer aparelho.</p>
-        <a className="btn btn--lg btn-google" href={googleLoginUrl('/conta?ok=1')}>
+        <a className="btn btn--lg btn-google" href={googleLoginUrl(back ?? '/conta?ok=1')}>
           <svg aria-hidden="true" viewBox="0 0 48 48" width="20" height="20">
             <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z" />
             <path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z" />
@@ -83,7 +85,7 @@ function SignIn({ a }: { a: Account }) {
       </div>
       <details className="signin__alt">
         <summary>Prefere receber um link por e-mail?</summary>
-        <LoginForm title="Link por e-mail" />
+        <LoginForm title="Link por e-mail" back={back} />
       </details>
     </div>
   );
@@ -188,8 +190,15 @@ function DeleteAccount({ email }: { email: string }) {
 export function AccountPage() {
   const a = useAccount();
   const [notice, setNotice] = useState<{ kind: 'good' | 'bad'; text: string } | null>(null);
+  // para onde voltar depois de entrar (ex.: a lição em que a pessoa clicou em "Já comprei: entrar")
+  const [back] = useState(() => safeBack(param('volta')));
   useEffect(() => {
-    if (param('bemvindo')) setNotice({ kind: 'good', text: 'Pagamento confirmado. O curso completo está liberado. Bons estudos!' });
+    if (param('bemvindo') && param('link'))
+      setNotice({
+        kind: 'good',
+        text: 'Pagamento confirmado e curso liberado. Como este e-mail já tinha uma conta, enviamos para ele um link de acesso: abra o e-mail da compra para entrar.',
+      });
+    else if (param('bemvindo')) setNotice({ kind: 'good', text: 'Pagamento confirmado. O curso completo está liberado. Bons estudos!' });
     else if (param('ok')) setNotice({ kind: 'good', text: 'Você entrou.' });
     else if (param('excluida')) setNotice({ kind: 'good', text: 'Conta excluída.' });
     else if (param('erro') === 'google') setNotice({ kind: 'bad', text: 'Não deu para entrar com o Google. Tente de novo ou peça um link por e-mail.' });
@@ -253,6 +262,19 @@ export function AccountPage() {
               >
                 Sair
               </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={async () => {
+                  await flushProgress();
+                  await api('/api/logout/todos', {});
+                  stopProgressSync();
+                  await refreshAccount();
+                  setNotice({ kind: 'good', text: 'Você saiu de todos os aparelhos.' });
+                }}
+              >
+                Sair de todos os aparelhos
+              </button>
             </div>
             <p className="muted">Seu progresso nas lições fica salvo na conta e aparece em qualquer aparelho em que você entrar.</p>
           </div>
@@ -260,7 +282,7 @@ export function AccountPage() {
           <DeleteAccount email={a.email} />
         </>
       ) : (
-        <SignIn a={a} />
+        <SignIn a={a} back={back} />
       )}
     </div>
   );
@@ -332,6 +354,59 @@ export function BuyPage({ lessons, paidLessons, hours }: { lessons: number; paid
       <p className="muted buy__free">
         Grátis, sem conta: a primeira lição inteira, o Laboratório e {PREVIEW_STEPS === 1 ? 'o primeiro passo' : `os ${PREVIEW_STEPS} primeiros passos`} de todas as outras.
       </p>
+    </div>
+  );
+}
+
+/** /entrar#t=...: o link do e-mail abre esta página, e só o clique em "Entrar" (um POST) gasta o link. */
+export function EnterPage() {
+  const [token] = useState(() => (typeof location === 'undefined' ? '' : new URLSearchParams(location.hash.slice(1)).get('t') ?? ''));
+  const [state, setState] = useState<'idle' | 'busy' | 'error'>('idle');
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    // o token sai da barra de endereço e do histórico; ele fica só na memória desta página
+    if (location.hash) history.replaceState(null, '', location.pathname);
+  }, []);
+  if (!token) {
+    return (
+      <div className="form">
+        <h2>Link incompleto</h2>
+        <p>Abra o link direto do e-mail, ou peça um novo.</p>
+        <a className="btn btn--primary" href="/conta">
+          Pedir um novo link
+        </a>
+      </div>
+    );
+  }
+  return (
+    <div className="form">
+      <h2>Entrar no Sistemas que Escalam</h2>
+      <p>Clique no botão para entrar com o link que enviamos para o seu e-mail.</p>
+      {error && (
+        <p className="form-error" role="alert">
+          {error} <a href="/conta">Pedir um novo link</a>.
+        </p>
+      )}
+      <div className="suggest__actions">
+        <button
+          type="button"
+          className="btn btn--primary btn--lg"
+          disabled={state === 'busy'}
+          onClick={async () => {
+            setState('busy');
+            setError(null);
+            try {
+              const r = await api<{ volta: string }>('/api/login/verificar', { token });
+              location.replace(safeBack(r.volta) ?? '/conta?ok=1');
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Não consegui entrar.');
+              setState('error');
+            }
+          }}
+        >
+          {state === 'busy' ? 'Entrando…' : 'Entrar'}
+        </button>
+      </div>
     </div>
   );
 }

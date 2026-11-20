@@ -19,10 +19,16 @@ export interface User {
   headline: string | null;
   avatar_url: string | null;
   show_avatar: number;
+  /** 'stripe' (comprou) ou 'manual' (liberado no painel); null sem acesso */
+  access_source: string | null;
+  /** checkout que criou esta conta (compra sem conta antes) */
+  origin_checkout: string | null;
+  /** quando a pessoa provou que o e-mail é dela (link do e-mail ou Google). null: conta criada por um checkout */
+  email_verified_at: string | null;
 }
 
 /** Colunas do usuário, com o prefixo da tabela quando há join. */
-const cols = (t = '') => ['id', 'email', 'paid_at', 'revoked_at', 'google_sub', 'name', 'headline', 'avatar_url', 'show_avatar'].map((c) => t + c).join(', ');
+const cols = (t = '') => ['id', 'email', 'paid_at', 'revoked_at', 'google_sub', 'name', 'headline', 'avatar_url', 'show_avatar', 'access_source', 'origin_checkout', 'email_verified_at'].map((c) => t + c).join(', ');
 
 export const normalizeEmail = (e: unknown) => (typeof e === 'string' ? e.trim().toLowerCase() : '');
 export const validEmail = (e: string) => e.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
@@ -34,23 +40,45 @@ export async function upsertUser(db: DB, email: string, now: Date): Promise<User
 
 export const hasAccess = (u: User | null) => !!u && !!u.paid_at && !u.revoked_at;
 
-export async function createLoginToken(db: DB, userId: number, now: number): Promise<string> {
+/**
+ * Link de login por e-mail. Guarda o e-mail, não o usuário: a conta só é criada quando o link é usado,
+ * então pedir links para e-mails aleatórios não enche a tabela de usuários. `back` é para onde voltar.
+ */
+export async function createLoginLink(db: DB, email: string, back: string | null, now: number, ttl = LOGIN_TTL): Promise<string> {
   const t = newToken();
-  await db.run('insert into login_tokens (hash, user_id, expires_at) values (?, ?, ?)', hash(t), userId, now + LOGIN_TTL);
+  await db.run('insert into login_links (hash, email, back, expires_at) values (?, ?, ?, ?)', hash(t), email, back, now + ttl);
   return t;
 }
 
 /**
- * Consome um link de login (uso único). Devolve o usuário ou null.
+ * Consome um link de login (uso único) e devolve o e-mail e o destino, ou null.
  * Um update condicional só: com duas instâncias da API, dois cliques no mesmo link não viram duas sessões.
  */
-export async function consumeLoginToken(db: DB, token: string, now: number): Promise<number | null> {
-  const row = await db.get<{ user_id: number }>(
-    'update login_tokens set used = 1 where hash = ? and used = 0 and expires_at >= ? returning user_id',
+export async function consumeLoginLink(db: DB, token: string, now: number): Promise<{ email: string; back: string | null } | null> {
+  if (!token) return null;
+  const row = await db.get<{ email: string; back: string | null }>(
+    'update login_links set used = 1 where hash = ? and used = 0 and expires_at >= ? returning email, back',
     hash(token),
     now,
   );
-  return row?.user_id ?? null;
+  return row ?? null;
+}
+
+/** A conta já foi usada por alguém (e-mail confirmado ou alguma sessão)? */
+export async function accountWasUsed(db: DB, u: Pick<User, 'id' | 'email_verified_at'>): Promise<boolean> {
+  return !!u.email_verified_at || !!(await db.get('select 1 as x from sessions where user_id = ?', u.id));
+}
+
+/**
+ * Primeira vez que a pessoa prova que o e-mail é dela. Se a conta nasceu de um checkout (o e-mail foi
+ * digitado no Stripe, sem prova), as sessões abertas até aqui podem ser de quem digitou o e-mail de
+ * outra pessoa: elas são apagadas e só fica a sessão de quem acabou de provar.
+ */
+export async function markEmailVerified(db: DB, cache: Cache, u: Pick<User, 'id' | 'email_verified_at'>, now: Date) {
+  if (u.email_verified_at) return;
+  await db.run('delete from sessions where user_id = ?', u.id);
+  await db.run('update users set email_verified_at = coalesce(email_verified_at, ?) where id = ?', now.toISOString(), u.id);
+  await forgetUser(cache, u.id);
 }
 
 export async function createSession(db: DB, userId: number, now: number): Promise<string> {
@@ -98,6 +126,15 @@ export const forgetUser = (cache: Cache, userId: number) => cache.del(uKey(userI
 export async function deleteSession(db: DB, cache: Cache, token: string) {
   await db.run('delete from sessions where hash = ?', hash(token));
   await cache.del(sKey(token));
+}
+
+/**
+ * Sair de todos os aparelhos. Basta apagar as sessões e o usuário do cache: as chaves s:<hash> que
+ * sobrarem no cache não acham mais o usuário em u:<id> e a consulta ao banco não encontra a sessão.
+ */
+export async function deleteAllSessions(db: DB, cache: Cache, userId: number) {
+  await db.run('delete from sessions where user_id = ?', userId);
+  await forgetUser(cache, userId);
 }
 
 /**
@@ -158,6 +195,7 @@ export const publicProfile = (u: User) => ({
 export async function deleteAccount(db: DB, cache: Cache, userId: number, now: Date) {
   await db.run('delete from sessions where user_id = ?', userId);
   await db.run('delete from login_tokens where user_id = ?', userId);
+  await db.run('delete from login_links where email = (select email from users where id = ?)', userId);
   await db.run('delete from progress where user_id = ?', userId);
   await db.run('update suggestions set email = null, user_id = null where user_id = ?', userId);
   await db.run(

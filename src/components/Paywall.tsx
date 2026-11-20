@@ -21,7 +21,14 @@ export function Paywall({ remaining, email, loading }: { remaining: number; emai
         {email ? (
           <span className="muted">Entrou como {email}, ainda sem o curso completo.</span>
         ) : (
-          <a className="btn btn--lg" href="/conta">
+          <a
+            className="btn btn--lg"
+            href="/conta"
+            onClick={(e) => {
+              // volta para este ponto da lição depois de entrar
+              e.currentTarget.href = `/conta?volta=${encodeURIComponent(location.pathname + location.hash)}`;
+            }}
+          >
             Já comprei: entrar
           </a>
         )}

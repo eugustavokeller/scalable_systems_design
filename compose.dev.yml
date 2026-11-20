@@ -96,7 +96,7 @@ services:
     command:
       - >-
         exec stripe listen --api-key "$$STRIPE_SECRET_KEY"
-        --events checkout.session.completed,checkout.session.async_payment_succeeded,charge.refunded
+        --events checkout.session.completed,checkout.session.async_payment_succeeded,charge.refunded,charge.dispute.created,charge.dispute.closed
         --forward-to http://api:8787/api/stripe/webhook
     depends_on:
       - api

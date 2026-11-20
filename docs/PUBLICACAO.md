@@ -53,7 +53,7 @@ Libere as portas 80 e 443 no firewall da VPS (painel da Hostinger e `ufw`, se at
 
 1. Crie um **produto** com um **preço único** (pagamento avulso, não recorrente) e copie o `price_...` para `STRIPE_PRICE_ID`.
 2. Em Configurações > Métodos de pagamento, ative **cartão** e **Pix**.
-3. Em Desenvolvedores > Webhooks, crie um endpoint `https://SEU_DOMINIO/api/stripe/webhook` com os eventos `checkout.session.completed`, `checkout.session.async_payment_succeeded` e `charge.refunded`. Copie o `whsec_...` para `STRIPE_WEBHOOK_SECRET`.
+3. Em Desenvolvedores > Webhooks, crie um endpoint `https://SEU_DOMINIO/api/stripe/webhook` com os eventos `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`, `charge.dispute.created` e `charge.dispute.closed`. Copie o `whsec_...` para `STRIPE_WEBHOOK_SECRET`.
 4. Teste antes com as chaves de teste (`sk_test_...`) e o cartão `4242 4242 4242 4242`.
 
 ## Backup

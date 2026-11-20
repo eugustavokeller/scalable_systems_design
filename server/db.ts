@@ -82,6 +82,22 @@ const SQLITE_MIGRATIONS = [
    );
    create index stripe_events_pi on stripe_events(payment_intent);
    alter table purchases add column return_used integer not null default 0;`,
+  // v4: link de login que só cria a conta quando é usado (com destino), origem do acesso e e-mail de boas-vindas
+  `create table login_links (
+     hash text primary key,
+     email text not null,
+     back text,
+     expires_at integer not null,
+     used integer not null default 0
+   );
+   create index login_links_email on login_links(email);
+   alter table users add column access_source text;
+   alter table users add column origin_checkout text;
+   alter table users add column email_verified_at text;
+   update users set email_verified_at = created_at;
+   alter table purchases add column welcome_sent integer not null default 1;
+   update users set access_source = case when exists (select 1 from purchases p where p.user_id = users.id) then 'stripe' else 'manual' end
+     where paid_at is not null;`,
 ];
 
 // Mesmo esquema. Datas continuam em texto ISO e prazos em milissegundos (bigint), como no SQLite,
@@ -147,6 +163,23 @@ const POSTGRES_MIGRATIONS = [
    );
    create index stripe_events_pi on stripe_events(payment_intent);
    alter table purchases add column return_used integer not null default 0;`,
+  // v4: link de login que só cria a conta quando é usado (com destino), origem do acesso e e-mail de boas-vindas
+  `create table login_links (
+     hash text primary key,
+     email text not null,
+     back text,
+     expires_at bigint not null,
+     used integer not null default 0
+   );
+   create index login_links_email on login_links(email);
+   alter table users
+     add column access_source text,
+     add column origin_checkout text,
+     add column email_verified_at text;
+   update users set email_verified_at = created_at;
+   alter table purchases add column welcome_sent integer not null default 1;
+   update users set access_source = case when exists (select 1 from purchases p where p.user_id = users.id) then 'stripe' else 'manual' end
+     where paid_at is not null;`,
 ];
 
 /** `DATABASE_URL` com postgres:// usa o Postgres; qualquer outra coisa é o caminho de um arquivo SQLite. */
