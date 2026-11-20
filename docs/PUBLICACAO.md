@@ -37,8 +37,12 @@ Libere as portas 80 e 443 no firewall da VPS (painel da Hostinger e `ufw`, se at
 |---|---|---|
 | `DOMAIN` | `.env` | domínio principal; o build usa `https://$DOMAIN` como `SITE_URL` |
 | `SITE_URL` | build e API | link canônico, sitemap, links do e-mail e retorno do Stripe |
-| `PUBLIC_PRICE_LABEL` | build | preço mostrado na página de compra (ex.: `R$ 197`); o valor cobrado é o do Stripe |
-| `PUBLIC_PAYWALL` | build | `1` liga o bloqueio das lições pagas (o Dockerfile já liga) |
+| `PUBLIC_PRICE_LABEL` | build | **obrigatório**: preço mostrado na home, no paywall e na página de compra (ex.: `'R$ 197'`, com aspas simples no `.env`); o valor cobrado é o do Stripe |
+| `PUBLIC_SUPPORT_EMAIL` | build | **obrigatório**: e-mail de suporte no rodapé, nas políticas e no e-mail de compra; é por ele que chegam os pedidos de reembolso |
+| `PUBLIC_SELLER_NAME`, `PUBLIC_SELLER_DOC` | build | **obrigatórios**: quem vende e o CPF/CNPJ, exigidos pelo Decreto 7.962/2013 e mostrados no rodapé e nas políticas |
+| `PUBLIC_AUTHOR_NAME`, `PUBLIC_AUTHOR_BIO`, `PUBLIC_AUTHOR_URL` | build | opcionais: a seção "Quem fez" da home (padrão em `src/lib/site.ts`) |
+| `PUBLIC_ANALYTICS_SRC`, `PUBLIC_ANALYTICS_SITE`, `ANALYTICS_ORIGIN` | build e Caddy | opcionais: analytics sem cookie (Plausible ou Umami) com os eventos `paywall visto`, `checkout aberto` e `compra`; `ANALYTICS_ORIGIN` libera o domínio na CSP |
+| `PUBLIC_PAYWALL` | build | `1` liga o bloqueio das lições pagas (o Dockerfile já liga). Com ele, o build **falha** sem os quatro dados públicos obrigatórios |
 | `ADMIN_EMAILS` | API | e-mails que abrem o painel `/admin` (vírgula entre eles); a pessoa entra com Google ou link, sem senha |
 | `ADMIN_TOKEN` | API | opcional, só para scripts (`Authorization: Bearer`, mínimo 24 caracteres) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | API | login com Google; sem os dois, só o link por e-mail |
@@ -58,14 +62,24 @@ Libere as portas 80 e 443 no firewall da VPS (painel da Hostinger e `ufw`, se at
 
 ## Backup
 
-O Postgres é a fonte da verdade (o Redis é só cache e pode ser perdido). Um backup diário pela crontab da VPS:
+O Postgres é a fonte da verdade (o Redis é só cache e pode ser perdido). Backup no mesmo disco da VPS não protege contra a perda da VPS: use `deploy/backup.sh`, que faz o `pg_dump` e envia para um bucket S3/B2/R2 com o `rclone`, apagando cópias com mais de 30 dias. Configure o remoto com `rclone config` e agende na crontab (o comando está no topo do script).
+
+Antes do lançamento, teste uma restauração de verdade num Postgres descartável:
 
 ```bash
-docker compose exec -T postgres pg_dump -U sqe -Fc sqe > backup-$(date +%F).dump
+docker compose exec -T postgres pg_restore -U sqe -d sqe --clean < sqe-AAAA-MM-DD-HHMM.dump
 ```
 
-Restaurar: `docker compose exec -T postgres pg_restore -U sqe -d sqe --clean < backup-AAAA-MM-DD.dump`. Guarde as cópias fora da VPS.
+## Monitoramento
+
+- **Uptime:** um monitor externo (UptimeRobot, Better Stack ou similar) em `https://SEU_DOMINIO/api/health`, com alerta por e-mail. A rota responde 503 sem banco e 200 com `"cache":"redis:fora"` quando só o Redis caiu.
+- **Webhooks:** no painel do Stripe, ligue os avisos de falha de entrega do endpoint. Um webhook que falha é reenviado pelo Stripe por até 3 dias e a API só registra o evento depois de aplicá-lo, então nada se perde enquanto você corrige.
+- **Logs:** `docker compose logs api --since 1h | grep erro`.
+
+## Imagens de compartilhamento
+
+As imagens `og:image` ficam em `public/og/` (uma por lição) e são commitadas. Quando entrar ou mudar uma lição, gere de novo: `npm run build && npm run og`.
 
 ## CI
 
-`.github/workflows/ci.yml` roda `npm test` e `npm run build` em todo push na `main` e em pull requests.
+`.github/workflows/ci.yml` roda, em todo push na `main` e em pull requests: `npm test`, o build aberto, o build de produção (com acesso pago e os dados públicos obrigatórios) e os testes da API contra Postgres e Redis de verdade (`services` do GitHub Actions).

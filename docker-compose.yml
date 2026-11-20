@@ -6,6 +6,16 @@ services:
       target: web
       args:
         SITE_URL: https://${DOMAIN}
+        # obrigatórios no build (o build falha sem eles); veja deploy/env.example
+        PUBLIC_PRICE_LABEL: ${PUBLIC_PRICE_LABEL:?defina PUBLIC_PRICE_LABEL no .env}
+        PUBLIC_SUPPORT_EMAIL: ${PUBLIC_SUPPORT_EMAIL:?defina PUBLIC_SUPPORT_EMAIL no .env}
+        PUBLIC_SELLER_NAME: ${PUBLIC_SELLER_NAME:?defina PUBLIC_SELLER_NAME no .env}
+        PUBLIC_SELLER_DOC: ${PUBLIC_SELLER_DOC:?defina PUBLIC_SELLER_DOC no .env}
+        PUBLIC_AUTHOR_NAME: ${PUBLIC_AUTHOR_NAME:-}
+        PUBLIC_AUTHOR_BIO: ${PUBLIC_AUTHOR_BIO:-}
+        PUBLIC_AUTHOR_URL: ${PUBLIC_AUTHOR_URL:-}
+        PUBLIC_ANALYTICS_SRC: ${PUBLIC_ANALYTICS_SRC:-}
+        PUBLIC_ANALYTICS_SITE: ${PUBLIC_ANALYTICS_SITE:-}
     restart: unless-stopped
     ports:
       - '80:80'
@@ -13,6 +23,8 @@ services:
       - '443:443/udp'
     environment:
       DOMAIN: ${DOMAIN}
+      # liberado na Content-Security-Policy (site.caddy) só se houver analytics
+      ANALYTICS_ORIGIN: ${ANALYTICS_ORIGIN:-}
     volumes:
       - caddy_data:/data
       - caddy_config:/config

@@ -1,0 +1,77 @@
+---
+import Base from '../layouts/Base.astro';
+import { ANALYTICS_SRC, POLICIES_UPDATED, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../lib/site';
+---
+
+<Base title="Política de privacidade" description="Quais dados o Sistemas que Escalam coleta, para quê, com quem compartilha e como você exerce seus direitos pela LGPD.">
+  <header class="page-head">
+    <p class="eyebrow">Políticas</p>
+    <h1 class="h2">Política de privacidade</h1>
+  </header>
+  <article class="legal">
+    <p class="legal__updated">Atualizada em {POLICIES_UPDATED}.</p>
+    <p class="legal__box">
+      <b>Resumo:</b> coletamos o mínimo para você entrar, guardar o progresso e comprar. Não vendemos dados, não usamos cookies de publicidade e você
+      pode excluir a conta quando quiser, em <a href="/conta">Minha conta</a>.
+    </p>
+
+    <h2>Quem é o controlador</h2>
+    <p>
+      {SELLER_NAME}{SELLER_DOC ? `, ${SELLER_DOC}` : ''}, responsável pelo tratamento dos dados nos termos da Lei Geral de Proteção de Dados (Lei
+      13.709/2018). Encarregado e contato para assuntos de privacidade: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+    </p>
+
+    <h2>Que dados coletamos e para quê</h2>
+    <ul>
+      <li><b>E-mail:</b> para criar a conta, enviar o link de acesso e ligar a compra a você. Base legal: execução de contrato.</li>
+      <li><b>Nome, foto e identificador da conta Google</b> (só se você entrar com o Google): para mostrar o perfil e o nome no certificado. A foto pode ser escondida no perfil. Base legal: execução de contrato.</li>
+      <li><b>O que você escreve no perfil</b> (nome e “o que você faz”): para o certificado.</li>
+      <li><b>Progresso nas lições</b> (passos vistos, desafios, quizzes): para continuar de onde parou em qualquer aparelho. Sem conta, ele fica só no seu navegador.</li>
+      <li><b>Dados da compra:</b> valor, data, situação e o identificador do pagamento no Stripe. Base legal: execução de contrato e obrigação legal (registro fiscal).</li>
+      <li><b>Sugestões</b> que você envia nas lições, com o e-mail se você informar: para corrigir e melhorar o conteúdo.</li>
+      <li><b>Endereço IP</b>, de forma temporária: para limitar tentativas de login e evitar abuso. Base legal: legítimo interesse (segurança).</li>
+    </ul>
+
+    <h2>Cookies e armazenamento no navegador</h2>
+    <ul>
+      <li>Um cookie de sessão (<code>sqe_session</code>), necessário para manter você conectado, e um cookie temporário durante o login com o Google.</li>
+      <li>O navegador guarda localmente o tema escolhido e o progresso das lições.</li>
+      <li>
+        {
+          ANALYTICS_SRC
+            ? 'Usamos uma ferramenta de estatística de visitas que não usa cookies e não identifica você: ela só conta páginas vistas e etapas como "abriu o pagamento".'
+            : 'Não usamos ferramentas de estatística de visitas nem cookies de publicidade.'
+        }
+      </li>
+    </ul>
+
+    <h2>Com quem compartilhamos</h2>
+    <ul>
+      <li><b>Stripe:</b> processa o pagamento. Os dados do cartão ou do Pix vão direto para o Stripe; nós recebemos só o e-mail, o valor e a situação do pagamento.</li>
+      <li><b>Google:</b> só se você escolher entrar com o Google.</li>
+      <li><b>Provedor de e-mail e de hospedagem:</b> para enviar os e-mails de acesso e manter o site no ar.</li>
+    </ul>
+    <p>Alguns desses fornecedores podem tratar dados fora do Brasil, com as garantias previstas na LGPD. Não vendemos nem alugamos dados pessoais.</p>
+
+    <h2>Por quanto tempo guardamos</h2>
+    <ul>
+      <li>Conta, perfil e progresso: enquanto a conta existir.</li>
+      <li>Registros de compra: pelo prazo exigido pela legislação fiscal (em geral, 5 anos), mesmo depois da exclusão da conta, sem o seu e-mail.</li>
+      <li>Links de acesso e sessões: até expirarem (30 minutos para links comuns e 180 dias para sessões), ou até você sair.</li>
+    </ul>
+
+    <h2>Seus direitos</h2>
+    <p>
+      Pela LGPD você pode confirmar se tratamos seus dados, acessá-los, corrigi-los, pedir a portabilidade, revogar o consentimento e pedir a
+      exclusão. O perfil se corrige em <a href="/conta">Minha conta</a>, onde também está o botão para excluir a conta. Para o resto, escreva para
+      <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>: respondemos em até 15 dias. Você também pode reclamar à Autoridade Nacional de Proteção
+      de Dados (ANPD).
+    </p>
+
+    <h2>Segurança</h2>
+    <p>
+      O site usa HTTPS, os links de acesso e as sessões são guardados só como hash e o acesso ao banco de dados é restrito. Se houver um incidente
+      que afete seus dados, avisaremos você e a ANPD.
+    </p>
+  </article>
+</Base>

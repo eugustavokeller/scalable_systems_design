@@ -5,14 +5,15 @@
   "private": true,
   "scripts": {
     "dev": "astro dev",
-    "build": "node scripts/split-lessons.mjs && astro check && astro build && node scripts/split-lessons.mjs --bundle",
+    "build": "node scripts/split-lessons.mjs && astro check && astro build && node scripts/split-lessons.mjs --bundle && node scripts/csp-meta.mjs",
     "preview": "astro preview",
     "test": "vitest run",
     "typecheck": "astro check",
     "test:e2e": "playwright test --trace off",
     "api": "node --watch server/main.ts",
     "test:api:docker": "TEST_DATABASE_URL=postgres://sqe:sqe@localhost:5432/sqe_test TEST_REDIS_URL=redis://localhost:6379/1 vitest run server",
-    "test:plataforma": "docker compose -f compose.dev.yml -f deploy/compose.e2e.yml up -d --build --wait && playwright test -c playwright.plataforma.config.ts --trace off"
+    "test:plataforma": "docker compose -f compose.dev.yml -f deploy/compose.e2e.yml up -d --build --wait && playwright test -c playwright.plataforma.config.ts --trace off",
+    "og": "node scripts/og-images.mjs"
   },
   "dependencies": {
     "@astrojs/react": "4.4.2",

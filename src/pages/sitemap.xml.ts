@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 import { LESSONS } from '@/course/curriculum';
 
 /** Sitemap gerado no build a partir do currículo: lição nova entra sozinha. */
-const PAGES = ['/', '/lab', '/progresso', '/assinar', ...LESSONS.map((l) => `/licoes/${l.slug}`)];
+const PAGES = ['/', '/lab', '/glossario', '/progresso', '/assinar', '/termos', '/privacidade', '/reembolso', ...LESSONS.map((l) => `/licoes/${l.slug}`)];
 
 export const GET: APIRoute = ({ site }) => {
   const base = site!.href.replace(/\/$/, '');

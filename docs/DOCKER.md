@@ -28,7 +28,7 @@ Parar: `docker compose -f compose.dev.yml down`. Zerar o banco local: `docker co
 ## Testar o login
 
 1. Abra http://localhost:8080/conta e peça o link com qualquer e-mail (sem o Google configurado, só aparece o link).
-2. Abra http://localhost:8025: o e-mail está lá. Clique no link e você volta logado em `/conta`, onde dá para editar o perfil.
+2. Abra http://localhost:8025: o e-mail está lá. O link abre a página `/entrar`; clique em **Entrar** e você volta logado em `/conta`, onde dá para editar o perfil. (Só o clique gasta o link: scanners de e-mail que abrem links não o invalidam.)
 3. Entre com `admin@teste.dev` para ver o botão **Painel** e abrir http://localhost:8080/admin. Quem é admin vem de `ADMIN_EMAILS` (padrão em `deploy/dev.env`; ponha o seu no `.env.dev`).
 
 O progresso das lições de quem entrou fica salvo na conta: apague o `localStorage` do navegador, entre de novo e ele volta.

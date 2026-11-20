@@ -18,3 +18,37 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # o build de produção (acesso pago) também precisa passar, com os dados públicos obrigatórios
+      - run: npm run build
+        env:
+          PUBLIC_PAYWALL: '1'
+          PUBLIC_PRICE_LABEL: 'R$ 197'
+          PUBLIC_SUPPORT_EMAIL: suporte@example.com
+          PUBLIC_SELLER_NAME: CI
+          PUBLIC_SELLER_DOC: 'CNPJ 00.000.000/0001-00'
+
+  # os mesmos testes da API contra Postgres e Redis de verdade, como na produção
+  api-postgres-redis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: sqe
+          POSTGRES_PASSWORD: sqe
+          POSTGRES_DB: sqe_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U sqe -d sqe_test" --health-interval 3s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:8-alpine
+        ports: ['6379:6379']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:api:docker
