@@ -216,6 +216,12 @@ export const METRICS: Record<MetricKey, MetricDef> = {
     fmt: (v) => (v == null ? '—' : `${Math.round(v)}`),
     level: (v) => (v == null ? 'none' : v === 0 ? 'good' : v < 2 ? 'warn' : 'bad'),
   },
+  coldStartRate: {
+    label: 'Cold starts',
+    hint: 'Fração das invocações que esperaram uma instância nova da função subir.',
+    fmt: (v) => pct(v == null ? null : v * 100),
+    level: (v) => (v == null ? 'none' : v < 0.01 ? 'good' : v < 0.05 ? 'warn' : 'bad'),
+  },
   rpoMs: {
     label: 'Dados perdidos (RPO)',
     hint: 'No último desastre: quanto tempo de escritas se perdeu, do último ponto recuperável até a falha.',

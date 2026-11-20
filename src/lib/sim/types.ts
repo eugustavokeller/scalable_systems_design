@@ -92,6 +92,8 @@ export interface NodeParams {
   targets?: string[];
   lbMs?: number;
   healthChecks?: boolean;
+  /** Sem tráfego, o LB e os alvos contam como desligados (não custam). */
+  idleOff?: boolean;
   /** Usa só os N primeiros `targets` (os outros ficam desligados e não custam). */
   activeTargets?: number;
   /** Autoscaling (roteiro 2): o LB liga e desliga servidores de `targets` pela utilização média. */
@@ -302,6 +304,16 @@ export interface NodeParams {
   ordering?: 'wall' | 'logical';
   /** Vazamento de memória: o processo cresce tanto por segundo (MB) desde que subiu. Só conta com `ramGb`. */
   leakMbPerS?: number;
+  // --- serverless (roteiro 5) ---
+  /** server como função: sobe instâncias sob demanda (até `maxInstances`), cada instância nova paga `coldStartMs`, e as ociosas somem depois de `idleMs`. O custo é por invocação. */
+  serverless?: boolean;
+  maxInstances?: number;
+  coldStartMs?: number;
+  idleMs?: number;
+  /** Instâncias sempre quentes (provisionadas); cada uma custa como um servidor pequeno ligado (US$ 15/mês). */
+  minInstances?: number;
+  /** Preço por milhão de invocações (US$). Padrão 1 (inclui o tempo de execução). */
+  costPerMillion?: number;
   // --- falhas periódicas (qualquer nó) ---
   /** De quanto em quanto tempo o nó cai (ms), e por quanto tempo fica fora (`crashMs`, padrão 5000). */
   crashEveryMs?: number;
@@ -576,6 +588,8 @@ export interface Snapshot {
   splitBrainRate: number | null;
   /** Eleições de líder na janela. `null` sem `leaders`. */
   failovers: number | null;
+  /** Fração (0..1) das invocações de função que pagaram cold start. `null` sem `serverless`. */
+  coldStartRate: number | null;
   /** Último desastre: dados perdidos (ms de escritas desde o último ponto recuperável) e tempo fora do ar (ms). `null` sem desastre. */
   rpoMs: number | null;
   rtoMs: number | null;

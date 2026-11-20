@@ -348,6 +348,16 @@ class Station extends SimNode {
   private history = new Map<number, { ts: number; v: number }[]>();
   /** db primário: contador de versões (version = ++seq a cada escrita concluída). */
   private seq = 0;
+  /** Serverless: picos de instâncias em uso (para saber quantas continuam quentes). */
+  usage: { t: number; n: number }[] = [];
+  /** Instâncias quentes: o maior uso nos últimos `idleMs`, nunca menos que `minInstances`. */
+  warmInstances() {
+    const from = this.sim.now - (this.p.idleMs ?? 10_000);
+    while (this.usage.length && this.usage[0].t < from) this.usage.shift();
+    let m = this.p.minInstances ?? 0;
+    for (const u of this.usage) if (u.n > m) m = u.n;
+    return m;
+  }
   /** Spans dos pedidos atendidos aqui (tempo no nó e se deu certo), para o tracing. */
   spans: { t: number; lat: number; ok: 0 | 1 }[] = [];
   /** Gateway: conexões persistentes abertas (`origem#índice`). */
@@ -399,6 +409,7 @@ class Station extends SimNode {
     return this.running.size;
   }
   capacity() {
+    if (this.p.serverless) return Math.max(1, Math.round(this.p.maxInstances ?? 1000));
     return this.p.concurrency ?? 1;
   }
   queueLen() {
@@ -445,6 +456,16 @@ class Station extends SimNode {
     const job = { reply };
     this.running.add(job);
     const p = this.p;
+    // serverless: sem instância quente livre, a invocação espera uma instância nova subir (cold start)
+    let cold = 0;
+    if (p.serverless) {
+      const warm = this.warmInstances();
+      if (this.running.size > warm) {
+        cold = p.coldStartMs ?? 800;
+        this.sim.recordCold(true);
+      } else this.sim.recordCold(false);
+      this.usage.push({ t: this.sim.now, n: this.running.size });
+    }
     const factor = req.kind === 'heavy' ? (p.heavyFactor ?? 1) : req.kind === 'write' ? (p.writeFactor ?? 1) : 1;
     // custo da consulta pelo tamanho da tabela: varredura O(n) ou índice O(log n); escritas com índice também o atualizam
     const rows = p.rows;
@@ -468,7 +489,7 @@ class Station extends SimNode {
       req.tsReal = this.sim.now;
     }
     const orderMs = this.spec.kind === 'db' && req.kind === 'write' && p.ordering === 'logical' ? 15 : 0;
-    let dur = serviceTime(this.sim.rng, (p.serviceMs ?? 10) * factor + dataMs + pageMs + orderMs);
+    let dur = serviceTime(this.sim.rng, (p.serviceMs ?? 10) * factor + dataMs + pageMs + orderMs) + cold;
     // recursos (ADR 0009): CPU gasta; contenção de CPU, swap e disco só com o recurso declarado
     const share = p.cpuShare ?? 1;
     this.c.cpuMs += dur * share;
@@ -905,6 +926,12 @@ class Station extends SimNode {
 
   private callNow(next: string, req: Req, finish: (ok: boolean, code?: ReplyCode) => void) {
     const p = this.p;
+    // serverless sem proxy: cada instância quente segura uma conexão; acima do limite do banco, as excedentes falham
+    if (p.serverless && !(p.poolSize ?? 0)) {
+      const max = this.sim.node(next)?.p.maxConnections;
+      const warm = this.warmInstances();
+      if (max != null && warm > max && this.sim.rng() < (warm - max) / warm) return this.sim.after(2, () => finish(false, 'full'));
+    }
     if (p.callTimeoutMs == null && !p.breaker && !p.fallback && p.callConcurrency == null) return this.sim.send(this.id, next, req, finish);
     const fail = (code: ReplyCode) => {
       if (!p.fallback) return finish(false, code);
@@ -2087,6 +2114,11 @@ export class Sim {
     }
   }
   private connLog: { t: number; f: number }[] = [];
+  private coldLog: { t: number; c: 0 | 1 }[] = [];
+  recordCold(c: boolean) {
+    this.coldLog.push({ t: this.now, c: c ? 1 : 0 });
+    if (this.coldLog.length > 100_000) this.coldLog = this.coldLog.filter((e) => e.t > this.now - this.windowMs);
+  }
   private lastDisaster: { rpo: number; rto: number } | null = null;
   /** Desastre num banco (lição de backup): perde o disco e restaura do último ponto recuperável. */
   disaster(id: string) {
@@ -2337,6 +2369,7 @@ export class Sim {
       dlqRate: hasDlq ? this.dlqLog.length / span : null,
       splitBrainRate: this.elections.size ? (frac(this.leaderLog, (e) => e.split) ?? 0) : null,
       failovers: this.elections.size ? [...this.elections.values()].reduce((a, el) => a + el.elected.filter((t) => t > from).length, 0) : null,
+      coldStartRate: (this.coldLog = this.coldLog.filter((e) => e.t > from)).length ? this.coldLog.reduce((a, e) => a + e.c, 0) / this.coldLog.length : nodes.some((n) => n.p.serverless) ? 0 : null,
       rpoMs: this.lastDisaster?.rpo ?? null,
       rtoMs: this.lastDisaster?.rto ?? null,
       connectedRate: this.connLog.length ? this.connLog.reduce((a, e) => a + e.f, 0) / this.connLog.length : null,
@@ -2534,6 +2567,11 @@ export class Sim {
       const all = n.p.targets ?? [];
       for (const id of all.slice(n.on + n.booting)) inactive.add(id);
     }
+    // LB com `idleOff` sem tráfego: ele e os alvos estão desligados (não custam)
+    for (const n of this.nodes.values()) {
+      if (!(n instanceof LoadBalancer) || !n.p.idleOff) continue;
+      if ((this.prev.get(n.id)?.rps ?? 0) < 0.5) for (const id of [n.id, ...(n.p.targets ?? [])]) inactive.add(id);
+    }
     for (const n of this.nodes.values()) {
       if (!(n instanceof LoadBalancer) || n.p.autoscale || n.p.activeTargets == null) continue;
       for (const id of (n.p.targets ?? []).slice(Math.max(1, Math.round(n.p.activeTargets)))) inactive.add(id);
@@ -2651,6 +2689,7 @@ export class Sim {
         if (note) m.note = note;
       }
       if (n instanceof LoadBalancer && n.deploying) m.note = n.phase;
+      if (n instanceof Station && n.p.serverless) m.note = `${n.warmInstances()} instâncias quentes · ${n.busy()} em uso`;
       // tracing ligado em algum nó: cada serviço mostra o p95 e os erros do próprio span
       if (n instanceof Station) {
         n.spans = n.spans.filter((e) => e.t > from);
@@ -2666,7 +2705,12 @@ export class Sim {
       if (inactive.has(n.id)) m.inactive = true;
       // GPUs com batching: o custo é por GPU (cada vaga é uma placa)
       const units = n instanceof Station && (n.p.batchMax ?? 0) > 0 ? n.capacity() : 1;
-      const base = n instanceof Station && n.p.costPerSlot != null ? n.p.costPerSlot * n.capacity() : (n.p.costPerMonth ?? 0) * units;
+      const base =
+        n instanceof Station && n.p.serverless
+          ? ((n.spans.filter((e) => e.t > from).length / span) * 30 * 24 * 3600 * (n.p.costPerMillion ?? 1)) / 1e6 + (n.p.minInstances ?? 0) * 15
+          : n instanceof Station && n.p.costPerSlot != null
+            ? n.p.costPerSlot * n.capacity()
+            : (n.p.costPerMonth ?? 0) * units;
       cost += n.spec.kind === 'client' || n.down || inactive.has(n.id) ? 0 : base;
       nodes[n.id] = m;
     }

@@ -47,6 +47,7 @@ export const ORDER = [
   'sagas',
   'monolito',
   'cqrs',
+  'serverless',
   'slo',
   'observabilidade',
   'deploy',
