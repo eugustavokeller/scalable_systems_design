@@ -1,0 +1,81 @@
+{
+  "source": "67c524ce",
+  "title": "Bulkhead",
+  "summary": "When the timeout cannot be short: separating each dependency’s resources so the slow one does not sink the rest, and how to size the separation.",
+  "goals": [
+    "Why a long timeout does not prevent the cascade",
+    "Bulkhead: a slot limit per dependency",
+    "Sizing the slots by Little’s Law and the tail",
+    "Combining bulkhead and fallback"
+  ],
+  "steps": [
+    {
+      "title": "Long timeout, cascade again",
+      "body": [
+        "It is the same store as in the circuit breaker lesson. Except now shipping sometimes really takes 1.5 s (international delivery), so the call timeout is 2 s: anything less would fail good requests.",
+        "Shipping hangs. Each checkout holds one of the store’s 16 slots for 2 whole seconds before giving up, and 15 checkouts arrive per second. The slots run out and the catalog goes down again. The timeout limits **how long** each call waits, but not **how many** wait at the same time."
+      ],
+      "callout": "Stuck slots ≈ calls per second × time each one takes (Little’s Law). 15/s × 2 s = 30 slots, and the store has 16."
+    },
+    {
+      "title": "The bulkhead",
+      "body": [
+        "Ships have [[bulkhead]]s: walls that divide the hull into compartments, so a hole floods only one. Here, the wall is a limit: at most K of the store’s slots can be waiting for shipping at the same time. A call that would exceed the limit is rejected immediately.",
+        "Shipping is hung. Lower the shipping slots to 4. The catalog is back to zero errors: it always has 12 slots just for itself. Checkout keeps failing, but the failure stays **contained** in shipping’s compartment. The store’s inspector shows the rejections per second."
+      ],
+      "callout": "In code, a bulkhead is usually a thread pool or a semaphore per dependency, or a separate connection pool for each service called."
+    },
+    {
+      "title": "A bulkhead too small",
+      "body": [
+        "Shipping is healthy, but slow by nature: ~400 ms on average, sometimes much more. With only 4 slots, more than half of the checkouts are rejected, on a day with no problems at all.",
+        "By Little’s Law, 15 checkouts/s × ~0.45 s ≈ 7 slots on average. Set 8 and rejections remain: the average is not enough, because shipping’s tail holds slots longer. Raise it until rejections disappear (near 12) and notice that is well above the average."
+      ],
+      "callout": "A bulkhead that is too tight is an outage you configured yourself, just like a poorly calibrated rate limiter. Size it by the tail, not the average."
+    },
+    {
+      "title": "Rejecting gracefully",
+      "body": [
+        "The bulkhead’s rejection is a fast failure, like the open circuit’s. So it can also become a degraded response: an estimated shipping price instead of an error.",
+        "Shipping hung, 4 slots. Turn on the [[fallback]]. Checkout errors drop from over 90% to under 10%, and degraded responses appear. The remaining errors are from the checkouts that got a slot and waited the 2 s timeout: the store does answer with the fallback, but the customer’s app gave up at that very instant."
+      ],
+      "callout": "Timeout, circuit breaker and bulkhead complement each other: the timeout limits one call’s wait, the bulkhead limits how many wait together, and the breaker stops calling when almost all of them fail."
+    },
+    {
+      "title": "Size the bulkhead",
+      "body": [
+        "Peak day: 24 checkouts per second, and shipping is slow but working (~0.8 s per quote). Without a limit, checkouts want ~20 of the store’s 16 slots, and the catalog has nowhere to go.",
+        "Choose how many slots shipping may use: the catalog has to answer fast and without errors, and checkout needs to complete more than 10 orders per second."
+      ],
+      "callout": "How many slots does the catalog need? 50/s × ~0.03 s. The rest can go to shipping, with some headroom.",
+      "goal": "Catalog with errors under 1% and p95 under 150 ms, and checkout goodput above 10 orders/s."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "The call timeout to shipping is 2 s and 15 checkouts arrive per second. With shipping hung, how many store slots get stuck?",
+      "options": ["2", "15", "~30", "16, never more than that"],
+      "why": "Little’s Law: 15 calls/s × 2 s of waiting ≈ 30 slots. Since the store only has 16, all of them get stuck and the rest of the store stops."
+    },
+    {
+      "q": "What does a bulkhead limit?",
+      "options": [
+        "How long each call may wait",
+        "How many calls to a dependency can be in flight at the same time",
+        "How many requests per second each client can make",
+        "How many times a call is repeated"
+      ],
+      "why": "Time is the timeout; per-client rate is the rate limiter; repetition is the retry. The bulkhead limits concurrency per dependency."
+    },
+    {
+      "q": "A healthy dependency answers in 400 ms on average and receives 15 calls/s. What is the risk of giving it exactly 6 slots?",
+      "options": [
+        "None, Little’s Law gives exactly 6",
+        "Rejecting normal calls, because the tail holds slots longer than the average",
+        "Taking down the other dependencies",
+        "Using more memory"
+      ],
+      "why": "The average gives ~6 slots, but occupancy fluctuates and the tail holds slots longer. Without headroom, the bulkhead rejects good traffic."
+    }
+  ]
+}

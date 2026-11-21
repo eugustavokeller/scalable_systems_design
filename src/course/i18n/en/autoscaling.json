@@ -1,0 +1,76 @@
+{
+  "source": "db6c92c7",
+  "title": "Autoscaling",
+  "summary": "Turning servers on and off with the load: how much you save, why a sudden spike arrives before the new machines and how much headroom to keep.",
+  "goals": [
+    "Why fixed capacity is always wrong one way or the other",
+    "How an autoscaler decides: target utilization, minimum and maximum",
+    "Boot time: a sudden spike arrives before the new machines",
+    "Headroom as insurance: lower target utilization and a higher minimum"
+  ],
+  "steps": [
+    {
+      "title": "For the peak or for the average?",
+      "body": [
+        "A sped-up day of traffic: 150 requests/s at night, climbing to ~500 at peak hours, and back. With fixed capacity, you choose how many servers stay on all the time.",
+        "With 2, the night is cheap ($300/month) and the peak turns into errors. With 7, the peak passes, but you also pay $1,000 a month at 4 a.m., with the machines at 20% utilization. Drag the slider and find the dilemma."
+      ],
+      "callout": "Fixed capacity is always wrong: either it falls short at the peak or it is left over in the valley. Systems with highly variable traffic pay dearly for the leftover."
+    },
+    {
+      "title": "Following the load",
+      "body": [
+        "An [[autoscaler]] measures the average utilization of the servers that are on and computes how many would be needed to hit a target, here 60%. If load rises, it turns more on; if it drops, it turns them off, after a waiting period (cooldown) so it does not keep flapping.",
+        "The same day, now with autoscaling: the load balancer shows how many servers are on. On a gradual climb, the new machines arrive in time and there are no errors. Watch the **cost**: it rises and falls with the load."
+      ],
+      "callout": "Servers needed ≈ load ÷ (one server’s capacity × target utilization). With 500/s, 100/s per server and a 60% target: ~9."
+    },
+    {
+      "title": "The spike arrives before the machines",
+      "body": [
+        "Now the spike is sudden: a campaign goes live and traffic triples at once. The autoscaler notices within a second and asks for more servers, but each one takes 20 s to boot, load the code and pass the health check.",
+        "The spike lasts 15 s. The 3 servers that are on receive triple what they can handle, and by the time the new ones are ready the spike is over: the system paid for the machines and the users saw the errors anyway. Lower the boot time and watch the errors shrink. Smaller images, containers and pre-warmed machines exist because of this."
+      ],
+      "callout": "Autoscaling reacts; it does not predict. For sudden spikes, what holds the first seconds is the headroom that was already on."
+    },
+    {
+      "title": "Headroom as insurance",
+      "body": [
+        "Two levers buy time for the boot. A higher **minimum** keeps servers on even in the valley. A lower **target utilization** leaves each server with more headroom, so the sudden spike finds spare capacity.",
+        "Both cost money all the time. Set the minimum to 5: the spike passes without errors, and the valley costs $720 instead of $440. That is the price of insurance."
+      ],
+      "callout": "When the peak is scheduled (Black Friday, a game, a livestream), scale up ahead of time on a schedule and let the autoscaler handle the rest."
+    },
+    {
+      "title": "Spikes without errors or waste",
+      "body": [
+        "Sudden spikes from 150 to 450 requests/s, 15 s each, and servers that take 20 s to boot: the new ones arrive when the spike is already over. Tune the minimum and the target utilization.",
+        "Users must not see errors during the spikes, and the bill cannot exceed $1,000 a month even at the peak (8 servers on already cost $1,140)."
+      ],
+      "callout": "How many servers can hold 450/s on their own while the new ones boot? And with what target does the autoscaler not turn on all 10?",
+      "goal": "During a spike: errors under 1%, p95 under 400 ms and a cost of up to $1,000/month."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Each server handles 100 requests/s and the target utilization is 50%. With 600 requests/s, how many servers does the autoscaler want?",
+      "options": ["6", "12", "3", "50"],
+      "why": "600 ÷ (100 × 0.5) = 12. A lower target means more headroom and more servers."
+    },
+    {
+      "q": "Traffic triples at once and new servers take 30 s to boot. What holds those 30 s?",
+      "options": ["The autoscaler", "The headroom that was already on (minimum or low target)", "The cooldown", "The health check"],
+      "why": "The autoscaler only reacts. While the new machines boot, whatever was already on does the serving."
+    },
+    {
+      "q": "What is the cooldown before turning servers off for?",
+      "options": [
+        "To save money faster",
+        "To avoid turning off and on with every load fluctuation",
+        "To let the servers cool down",
+        "To give the health check time"
+      ],
+      "why": "Without a cooldown, a short drop in load turns off machines that will soon be needed again, and every restart pays the boot time."
+    }
+  ]
+}

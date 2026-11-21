@@ -1,20 +1,29 @@
 ---
 import Base from '../../layouts/Base.astro';
 import LessonPlayer from '../../components/LessonPlayer.tsx';
-import { CHAPTERS, LESSONS, neighbors } from '../../course/curriculum';
+import { LESSONS, chaptersIn, getLesson, lessonsIn, neighbors } from '../../course/curriculum';
 import { plain } from '../../components/RichText';
-import type { Lesson } from '../../course/types';
 import SuggestionBox from '../../components/SuggestionBox.tsx';
 import { PAYWALL, PREVIEW_STEPS, isFreeLesson } from '../../lib/paywall';
+import { dict, langOf, lessonPath, path } from '../../i18n';
 
+/** Também serve /en/lessons/[slug] (src/pages/en/lessons/[slug].astro só reexporta os caminhos). */
 export function getStaticPaths() {
-  return LESSONS.map((lesson) => ({ params: { slug: lesson.slug }, props: { lesson } }));
+  return LESSONS.map((lesson) => ({ params: { slug: lesson.slug } }));
 }
 
-const { lesson } = Astro.props as { lesson: Lesson };
-const chapter = CHAPTERS.find((c) => c.id === lesson.chapter)!;
-const { prev, next } = neighbors(lesson.slug);
-const num = LESSONS.indexOf(lesson) + 1;
+interface Props {
+  /** Passado pela página em inglês, que reaproveita esta. */
+  slug?: string;
+}
+const lang = langOf(Astro.url.pathname);
+const t = dict(lang);
+const lesson = getLesson(Astro.props.slug ?? Astro.params.slug!, lang)!;
+const all = lessonsIn(lang);
+const chapter = chaptersIn(lang).find((c) => c.id === lesson.chapter)!;
+const { prev, next } = neighbors(lesson.slug, lang);
+const num = all.findIndex((l) => l.slug === lesson.slug) + 1;
+const app = path(lang, 'app');
 // lição paga: o roteiro em texto (HTML público, indexável) mostra só a prévia; dos outros passos, só o título
 const openSteps = PAYWALL && !isFreeLesson(lesson.slug) ? PREVIEW_STEPS : lesson.steps.length;
 ---
@@ -24,11 +33,11 @@ const openSteps = PAYWALL && !isFreeLesson(lesson.slug) ? PREVIEW_STEPS : lesson
   description={lesson.summary}
   image={`/og/${lesson.slug}.jpg`}
   wide
-  crumbs={[{ label: 'Curso', href: '/app#curso' }, { label: `${chapter.num} · ${chapter.title}`, href: `/app#cap-${chapter.id}` }, { label: lesson.title }]}
+  crumbs={[{ label: t.lesson.crumbsCourse, href: `${app}#curso` }, { label: `${chapter.num} · ${chapter.title}`, href: `${app}#cap-${chapter.id}` }, { label: lesson.title }]}
 >
   <header class="lesson-head" style={`--chapter:${chapter.hue}`}>
     <p class="eyebrow">
-      Capítulo {chapter.num} · Lição {String(num).padStart(2, '0')} de {String(LESSONS.length).padStart(2, '0')}
+      {t.lesson.eyebrow({ chapter: chapter.num, n: String(num).padStart(2, '0'), total: String(all.length).padStart(2, '0') })}
     </p>
     <div class="lesson-head__row">
       <div>
@@ -36,23 +45,24 @@ const openSteps = PAYWALL && !isFreeLesson(lesson.slug) ? PREVIEW_STEPS : lesson
         <p class="lesson-head__summary">{lesson.summary}</p>
       </div>
       <div class="lesson-head__meta">
-        <span class="chip">{lesson.level}</span>
-        <span class="chip">{lesson.minutes} min</span>
-        <span class="chip">{lesson.steps.length} passos</span>
+        <span class="chip">{t.level[lesson.level]}</span>
+        <span class="chip">{t.minutes(lesson.minutes)}</span>
+        <span class="chip">{t.stepsCount(lesson.steps.length)}</span>
       </div>
     </div>
+    {lesson.untranslated && <p class="muted lesson-head__note">{t.untranslated}</p>}
   </header>
 
-  <LessonPlayer client:load slug={lesson.slug} />
+  <LessonPlayer client:load slug={lesson.slug} lang={lang} />
 
-  <section class="outline">
+  <section class="outline" lang={lesson.untranslated ? 'pt-BR' : undefined}>
     <details>
       <summary>
-        <span>Roteiro completo e objetivos</span>
-        <small>versão em texto, útil para revisar, imprimir ou usar leitor de tela</small>
+        <span>{t.lesson.outline}</span>
+        <small>{t.lesson.outlineSub}</small>
       </summary>
       <div class="outline__body">
-        <h2>Ao final você vai saber</h2>
+        <h2>{t.lesson.goals}</h2>
         <ul>{lesson.goals.map((g) => <li>{g}</li>)}</ul>
         <ol>
           {
@@ -68,20 +78,20 @@ const openSteps = PAYWALL && !isFreeLesson(lesson.slug) ? PREVIEW_STEPS : lesson
         </ol>
         {openSteps < lesson.steps.length && (
           <p>
-            <a href="/assinar">O texto dos outros passos faz parte do curso completo.</a>
+            <a href={path(lang, 'buy')}>{t.lesson.outlineLocked}</a>
           </p>
         )}
       </div>
     </details>
   </section>
 
-  <SuggestionBox client:idle slug={lesson.slug} />
+  <SuggestionBox client:idle slug={lesson.slug} lang={lang} />
 
-  <nav class="pager" aria-label="Outras lições">
+  <nav class="pager" aria-label={t.lesson.otherLessons}>
     {
       prev ? (
-        <a href={`/licoes/${prev.slug}`} class="pager__link">
-          <small>← Anterior</small>
+        <a href={lessonPath(lang, prev.slug)} class="pager__link">
+          <small>{t.lesson.prev}</small>
           <b>{prev.title}</b>
         </a>
       ) : (
@@ -90,8 +100,8 @@ const openSteps = PAYWALL && !isFreeLesson(lesson.slug) ? PREVIEW_STEPS : lesson
     }
     {
       next && (
-        <a href={`/licoes/${next.slug}`} class="pager__link pager__link--next">
-          <small>Próxima →</small>
+        <a href={lessonPath(lang, next.slug)} class="pager__link pager__link--next">
+          <small>{t.lesson.next}</small>
           <b>{next.title}</b>
         </a>
       )

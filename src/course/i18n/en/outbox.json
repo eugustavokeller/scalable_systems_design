@@ -1,0 +1,86 @@
+{
+  "source": "7bd15375",
+  "title": "Dual writes and the outbox",
+  "summary": "Saving to the database and publishing the event are two writes, and one can fail without the other. Why no ordering fixes it, and how the outbox joins the two into a single transaction.",
+  "goals": [
+    "Why saving and publishing in sequence loses events",
+    "Reversing the order just swaps the problem",
+    "Outbox: the event in the same transaction, published by a relay",
+    "At-least-once delivery requires an idempotent consumer"
+  ],
+  "steps": [
+    {
+      "title": "Saved, but did not tell anyone",
+      "body": [
+        "The orders API does two things: it saves the order to the database and publishes \"order created\" to the broker, from which the inventory service consumes. The database and the broker are different systems; there is no transaction that covers both.",
+        "The broker is flaky: 3% of publishes fail. In those cases the order is already saved, but inventory never finds out. Look at **Orders without an event**: ~3%. And the customer got an error for an order that exists; if they retry, it becomes a double order."
+      ],
+      "callout": "This happens with no bug at all in the code: all it takes is the process dying, the network blinking or the broker refusing between the first write and the second."
+    },
+    {
+      "title": "What if you publish first?",
+      "body": [
+        "Reverse the order: publish the event and only then save the order. Now the database also fails now and then (2% of writes time out).",
+        "Orders without an event disappear, but **Ghost events** show up: inventory reserves items for orders that were never saved. No ordering fixes it, because the problem is not the order, it is the two separate writes."
+      ],
+      "callout": "Distributed transactions (two-phase commit) between database and broker exist, but few brokers support them, and they lock both when the coordinator goes down."
+    },
+    {
+      "title": "A single write",
+      "body": [
+        "The [[outbox]] trick is to make a single write. In the same transaction that saves the order, the API writes the event to an `outbox` table in the database itself. Either both go in, or neither does. A separate process, the relay, reads that table and publishes to the broker; if the broker refuses, it retries on the next pass.",
+        "Turn on the outbox. Orders without an event and ghost events go to zero, even with the broker and the database failing. The price shows up in **Job time**: the event now waits for the relay to pass. Raise the relay interval and watch the delay grow with it. Going too low costs too: each relay pass is one more query on the database."
+      ],
+      "callout": "Instead of a relay that polls the table, you can read the database’s replication log (CDC, change data capture), as Debezium does: less delay and no extra queries."
+    },
+    {
+      "title": "At least once",
+      "body": [
+        "The relay only deletes an event from the outbox when the broker acknowledges. Sometimes the broker accepts the message and the acknowledgment gets lost on the way: the relay thinks it failed and publishes again. The outbox delivers **at least once**, never \"exactly once\".",
+        "Here 5% of acknowledgments get lost. Look at **Duplicate effects**: inventory reserves twice. Turn on idempotency in inventory: with the event id as the [[idempotency key]], the second delivery is ignored."
+      ],
+      "callout": "An outbox without an idempotent consumer trades a lost event for a repeated event. The two pieces come together."
+    },
+    {
+      "title": "No order forgotten",
+      "body": [
+        "The broker refuses 3% of publishes and loses 3% of acknowledgments, and the relay was configured to pass every 2.5 s.",
+        "Make every saved order reach inventory exactly once in effect, with inventory learning about the order in under 1 s at p95."
+      ],
+      "callout": "There are three adjustments: where the event comes from, how inventory handles repeats and how often the relay passes.",
+      "goal": "No orders without an event, no duplicate effects and job time (p95) under 1 s."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "The API saves the order and then publishes the event. The process dies between the two lines. What happens?",
+      "options": [
+        "The database rolls back the order on its own",
+        "The order stays saved and nobody is notified",
+        "The broker publishes the event when the process comes back",
+        "Nothing, the two operations are atomic"
+      ],
+      "why": "They are two writes in different systems, with no transaction between them. The first one stuck, the second never happened."
+    },
+    {
+      "q": "Why does the outbox solve the dual write?",
+      "options": [
+        "Because it publishes to the broker before saving",
+        "Because it saves the order and the event in the same database transaction, and a relay publishes later",
+        "Because it uses two-phase commit with the broker",
+        "Because the broker becomes the database"
+      ],
+      "why": "There is only one atomic write. Publishing becomes a task that can be retried until it succeeds."
+    },
+    {
+      "q": "With an outbox, does the event consumer need to be idempotent?",
+      "options": [
+        "No, the outbox guarantees exactly once",
+        "Yes: if the broker’s acknowledgment is lost, the relay publishes the same event again",
+        "Only if there is more than one consumer",
+        "Only if the relay uses CDC"
+      ],
+      "why": "The outbox guarantees at least once. \"Exactly once\" in effect comes from the consumer ignoring repeats."
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "source": "c5cc9cf8",
+  "title": "Load shedding",
+  "summary": "When more arrives than fits, rejecting early is what keeps the rest working. Long queues, expired deadlines and what to drop first.",
+  "goals": [
+    "Why a big queue kills useful throughput under overload",
+    "Wasted work: answering people who already gave up",
+    "Dropping expired requests with a propagated deadline",
+    "Dropping first what matters least"
+  ],
+  "steps": [
+    {
+      "title": "Busy, and nobody gets anything",
+      "body": [
+        "The API serves ~100 requests per second and is receiving 150. Its queue accepts up to 500 waiting requests, to \"not lose anyone\". The app gives up after 1 s.",
+        "Look at the API: 100% busy. Now look at **goodput**: almost zero. With 500 ahead, each request waits ~5 s to start, and when the response goes out the app is already gone. **Wasted work** shows it: the whole CPU is working for nobody."
+      ],
+      "callout": "Queue wait ≈ queue length ÷ throughput (Little’s Law). 500 ÷ 100/s = 5 s, five times the client’s timeout."
+    },
+    {
+      "title": "A short queue",
+      "body": [
+        "A queue only helps when the wait in it fits within the caller’s deadline. Beyond that, every accepted request is a request that will fail later, after spending work.",
+        "Lower the queue limit to about 40. The API starts rejecting immediately what does not fit: errors stay at ~33% (the excess of 50 per second), but goodput is back to ~100/s and p95 drops to hundreds of ms. This is [[load shedding]]: losing a third on purpose so you do not lose everything."
+      ],
+      "callout": "A fast rejection (503) is better for the client too: it can try another server or show a message right away, instead of waiting 1 s for nothing."
+    },
+    {
+      "title": "The deadline travels with the request",
+      "body": [
+        "Sometimes the long queue is on purpose, to absorb short bursts. Then the server needs to know when a request is no longer worth anything. If the client sends its own deadline along (the [[deadline]]), whoever takes the request off the queue can throw it away without starting.",
+        "The queue is back to 500. Turn on **Drop expired**: wasted work drops close to zero and goodput comes back. But look at p95: it stays near 1 s, because whoever gets served waited almost the whole deadline. Dropping saves the CPU; only a short queue saves latency."
+      ],
+      "callout": "gRPC propagates the deadline between services for free. In HTTP, a header with the cutoff instant plays the same role, and each hop subtracts the time that has already passed."
+    },
+    {
+      "title": "Not every request is worth the same",
+      "body": [
+        "Now the API receives two kinds of request: checkouts (fast, and that is where the money is) and reports (6× more expensive, nobody dies if they wait). Together they exceed capacity, and both suffer equally.",
+        "Turn on **Shed low priority**: when the queue goes past 8 requests, reports are rejected immediately. Checkout errors go to almost zero, and reports pay the bill for the overload."
+      ],
+      "callout": "Priority must be decided before the crisis and marked on the request (header, route, client type). Deciding in the middle of the fire who gets dropped never works."
+    },
+    {
+      "title": "Survive Black Friday",
+      "body": [
+        "Sales peak: 85 checkouts and 12 reports per second, on an API that serves ~100 light requests per second with a queue of 500. Everything is failing.",
+        "Use whichever of the three tools you want so checkout works: few errors, a fast response and almost no wasted work."
+      ],
+      "callout": "Start with what weighs the most: how long can a checkout wait in the queue? And who can be rejected first?",
+      "goal": "Checkout with errors under 2% and p95 under 400 ms, and less than 5% wasted work."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "A server serves 200 requests/s and has 2,000 requests in the queue. The client gives up after 2 s. What happens to whoever arrives now?",
+      "options": [
+        "It is served in ~2 s, right at the limit",
+        "It waits ~10 s and is served after the client gave up",
+        "It is rejected immediately",
+        "It jumps ahead for being newer"
+      ],
+      "why": "2,000 ÷ 200/s = 10 s of waiting, five times the client’s deadline. The server will spend work on a response nobody reads."
+    },
+    {
+      "q": "What is the difference between dropping expired requests and limiting the queue size?",
+      "options": [
+        "None, both cut latency",
+        "Dropping expired saves work, but whoever is served still waited almost the whole deadline; a short queue also cuts latency",
+        "The short queue saves work; dropping expired cuts latency",
+        "Dropping expired only works without retries"
+      ],
+      "why": "With a long queue and dropping, only those who still have time left remain, but near the end of it. A short queue keeps the wait small for everyone."
+    },
+    {
+      "q": "During an overload, what is usually right to drop first?",
+      "options": [
+        "The requests that arrived first",
+        "The requests marked as low priority, such as reports and background tasks",
+        "The requests from the customers who pay the most",
+        "Every other request, at random"
+      ],
+      "why": "Dropping what can wait protects the critical flow. For that, priority has to be marked on the request before the crisis."
+    }
+  ]
+}

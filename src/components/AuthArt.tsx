@@ -1,43 +1,45 @@
 import { Icon } from './Icon';
+import { dict, type Lang } from '@/i18n';
 
 /** Lado ilustrado das telas de entrada: a proposta do curso e um fluxo de pedidos animado (só CSS). */
-export function AuthArt() {
+export function AuthArt({ lang = 'pt' }: { lang?: Lang }) {
+  const t = dict(lang).auth;
   return (
     <div className="auth__art" aria-hidden="true">
-      <p className="eyebrow">Aprenda construindo</p>
+      <p className="eyebrow">{t.eyebrow}</p>
       <p className="auth__headline">
-        Entenda sistemas.
+        {t.headline1}
         <br />
-        <span>Projete para escalar.</span>
+        <span>{t.headline2}</span>
       </p>
-      <p className="auth__sub">Cada lição é uma simulação ao vivo: você mexe nos parâmetros, derruba servidores e vê o p95, os erros e o custo reagirem.</p>
+      <p className="auth__sub">{t.sub}</p>
       <div className="auth__flow">
         <div className="auth__flow-head">
-          <span>Arquitetura em execução</span>
-          <span className="live-badge">operando</span>
+          <span>{t.flow}</span>
+          <span className="live-badge">{t.running}</span>
         </div>
         <div className="auth__nodes">
           <span className="auth__node">
             <Icon name="users" size={18} />
-            <b>Usuários</b>
+            <b>{t.users}</b>
           </span>
           <span className="auth__wire">
             <i />
           </span>
           <span className="auth__node">
             <Icon name="lb" size={18} />
-            <b>Balanceador</b>
+            <b>{t.lb}</b>
           </span>
           <span className="auth__wire">
             <i />
           </span>
           <span className="auth__node">
             <Icon name="server" size={18} />
-            <b>API + cache</b>
+            <b>{t.api}</b>
           </span>
         </div>
       </div>
-      <p className="auth__foot">Aprenda no seu ritmo · Experimente sem medo · Entenda cada trade-off</p>
+      <p className="auth__foot">{t.foot}</p>
     </div>
   );
 }

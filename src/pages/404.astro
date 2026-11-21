@@ -1,12 +1,16 @@
 ---
 import Site from '../layouts/Site.astro';
+import { dict, langOf, path } from '../i18n';
+
+const lang = langOf(Astro.url.pathname);
+const t = dict(lang).notFound;
 ---
 
-<Site title="Página não encontrada" description="Esta página não existe." noindex>
+<Site title={t.title} description={t.description} noindex>
   <section class="notfound">
-    <p class="eyebrow">Erro 404</p>
-    <h1 class="h1">Este nó está <span class="grad">fora do pool</span>.</h1>
-    <p class="lead">O health check falhou: a página que você procurou não existe.</p>
-    <a class="btn btn--primary" href="/">Voltar ao início</a>
+    <p class="eyebrow">{t.eyebrow}</p>
+    <h1 class="h1">{t.h1a}<span class="grad">{t.h1b}</span>.</h1>
+    <p class="lead">{t.lead}</p>
+    <a class="btn btn--primary" href={path(lang, 'home')}>{t.back}</a>
   </section>
 </Site>

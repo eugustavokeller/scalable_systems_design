@@ -15,6 +15,8 @@ import Head from '../components/Head.astro';
 import { LESSONS } from '../course/curriculum';
 import { PAYWALL } from '../lib/paywall';
 import { SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../lib/site';
+import LangSwitch from '../components/LangSwitch.astro';
+import { HTML_LANG, ROUTES, dict, langOf, path as route } from '../i18n';
 
 export interface Crumb {
   label: string;
@@ -39,33 +41,38 @@ interface Props {
 }
 const { title, description, wide = false, bare = false, guard = true, image = '/og/home.jpg', crumbs } = Astro.props;
 const path = Astro.url.pathname;
-const isHome = path === '/app';
+const lang = langOf(path);
+const t = dict(lang);
+const R = (k: keyof typeof ROUTES) => route(lang, k);
+const at = (k: keyof typeof ROUTES) => path.startsWith(R(k));
+const isHome = path.replace(/\/$/, '') === R('app');
 const learn = [
-  { href: '/app', label: 'Visão geral', short: 'Início', icon: 'dashboard', on: isHome },
-  { href: '/app#curso', label: 'Trilha do curso', short: 'Curso', icon: 'map', on: path.startsWith('/licoes'), count: String(LESSONS.length) },
-  { href: '/lab', label: 'Laboratório', short: 'Lab', icon: 'flask', on: path.startsWith('/lab') },
-  { href: '/glossario', label: 'Glossário', short: 'Glossário', icon: 'book', on: path.startsWith('/glossario') },
+  { href: R('app'), label: t.nav.overview, short: t.nav.overviewShort, icon: 'dashboard', on: isHome },
+  { href: `${R('app')}#curso`, label: t.nav.track, short: t.nav.trackShort, icon: 'map', on: at('lessons'), count: String(LESSONS.length) },
+  { href: R('lab'), label: t.nav.lab, short: t.nav.labShort, icon: 'flask', on: at('lab') },
+  { href: R('glossary'), label: t.nav.glossary, short: t.nav.glossary, icon: 'book', on: at('glossary') },
 ];
 const mine = [
-  { href: '/progresso', label: 'Progresso e conquistas', short: 'Progresso', icon: 'trophy', on: path.startsWith('/progresso') || path.startsWith('/certificado') },
-  ...(PAYWALL ? [{ href: '/assinar', label: 'Curso completo', short: 'Assinar', icon: 'gem', on: path.startsWith('/assinar'), buy: true }] : []),
+  { href: R('progress'), label: t.nav.progress, short: t.nav.progressShort, icon: 'trophy', on: at('progress') || at('certificate') },
+  ...(PAYWALL ? [{ href: R('buy'), label: t.nav.fullCourse, short: t.nav.buyShort, icon: 'gem', on: at('buy'), buy: true }] : []),
 ];
-const accountOn = path.startsWith('/conta') || path.startsWith('/entrar') || path.startsWith('/admin');
-const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: 'Visão geral' }] : [{ label: 'Seu espaço', href: '/app' }, { label: title }]);
+const accountOn = at('account') || at('signin') || path.startsWith('/admin');
+const trail: Crumb[] =
+  crumbs ?? (isHome ? [{ label: t.nav.yourSpace }, { label: t.nav.overview }] : [{ label: t.nav.yourSpace, href: R('app') }, { label: title }]);
 ---
 
 <!doctype html>
-<html lang="pt-BR">
+<html lang={HTML_LANG[lang]}>
   <head>
     <Head title={title} description={description} noindex image={image} guard={guard} />
   </head>
-  <body class:list={['app', { 'app--wide': wide, 'app--bare': bare }]} data-guard={guard ? '' : undefined}>
-    <a class="skip" href="#main">Pular para o conteúdo</a>
+  <body class:list={['app', { 'app--wide': wide, 'app--bare': bare }]} data-guard={guard ? '' : undefined} data-label-account={t.nav.myAccount} data-label-signin={t.nav.signIn}>
+    <a class="skip" href="#main">{t.skip}</a>
 
     {
       !bare && (
-        <aside class="sidebar" aria-label="Navegação do site">
-          <a class="brand" href="/app" aria-label="Sistemas que Escalam: visão geral">
+        <aside class="sidebar" aria-label={t.nav.siteNav}>
+          <a class="brand" href={R('app')} aria-label={t.brandApp}>
             <span class="brand__mark" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 32 32">
                 <circle cx="8" cy="16" r="3.6" fill="currentColor" />
@@ -75,13 +82,13 @@ const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: '
               </svg>
             </span>
             <span class="brand__text">
-              Sistemas que Escalam
-              <small>SYSTEM DESIGN</small>
+              {t.brand}
+              <small>{t.brandTag}</small>
             </span>
           </a>
 
-          <nav class="sidenav" aria-label="Principal">
-            <p class="sidenav__label">Aprender</p>
+          <nav class="sidenav" aria-label={t.nav.main}>
+            <p class="sidenav__label">{t.nav.learn}</p>
             {
               learn.map((n) => (
                 <a href={n.href} aria-current={n.on ? 'page' : undefined} title={n.label}>
@@ -91,7 +98,7 @@ const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: '
                 </a>
               ))
             }
-            <p class="sidenav__label">Seu espaço</p>
+            <p class="sidenav__label">{t.nav.yourSpace}</p>
             {
               mine.map((n) => (
                 <a href={n.href} aria-current={n.on ? 'page' : undefined} title={n.label} class:list={{ 'sidenav__buy': 'buy' in n }}>
@@ -100,18 +107,18 @@ const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: '
                 </a>
               ))
             }
-            <a href="/conta" aria-current={accountOn ? 'page' : undefined} title="Minha conta" data-account-link>
+            <a href={R('account')} aria-current={accountOn ? 'page' : undefined} title={t.nav.myAccount} data-account-link>
               <Ico name="user" />
-              <span class="sidenav__text" data-account-label>Entrar</span>
+              <span class="sidenav__text" data-account-label>{t.nav.signIn}</span>
             </a>
           </nav>
 
           <div class="sidebar__bottom">
-            <StudyCard client:idle total={LESSONS.length} />
-            <nav class="sidebar__legal" aria-label="Políticas e contato">
-              <a href="/termos">Termos</a>
-              <a href="/privacidade">Privacidade</a>
-              <a href="/reembolso">Reembolso</a>
+            <StudyCard client:idle total={LESSONS.length} lang={lang} />
+            <nav class="sidebar__legal" aria-label={t.nav.policies}>
+              <a href={R('terms')}>{t.nav.termsShort}</a>
+              <a href={R('privacy')}>{t.nav.privacy}</a>
+              <a href={R('refund')}>{t.nav.refund}</a>
             </nav>
           </div>
         </aside>
@@ -122,7 +129,7 @@ const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: '
       {
         !bare && (
           <header class="topbar">
-            <a class="topbar__brand" href="/app" aria-label="Sistemas que Escalam: visão geral">
+            <a class="topbar__brand" href={R('app')} aria-label={t.brandApp}>
               <span class="brand__mark" aria-hidden="true">
                 <svg width="16" height="16" viewBox="0 0 32 32">
                   <circle cx="8" cy="16" r="3.6" fill="currentColor" />
@@ -132,7 +139,7 @@ const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: '
                 </svg>
               </span>
             </a>
-            <nav class="crumbs topbar__crumbs" aria-label="Você está em">
+            <nav class="crumbs topbar__crumbs" aria-label={t.nav.youAreHere}>
               {
                 trail.map((c, i) => (
                   <>
@@ -143,16 +150,17 @@ const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: '
               }
             </nav>
             <div class="topbar__right">
-              <button class="searchbtn" type="button" id="open-search" aria-label="Buscar (⌘K)">
+              <button class="searchbtn" type="button" id="open-search" aria-label={t.nav.searchAria}>
                 <Ico name="search" size={16} />
-                <span>Buscar</span>
+                <span>{t.nav.search}</span>
                 <kbd>⌘K</kbd>
               </button>
-              <button class="iconbtn iconbtn--framed themebtn" type="button" id="theme" aria-label="Alternar tema claro/escuro">
+              <LangSwitch />
+              <button class="iconbtn iconbtn--framed themebtn" type="button" id="theme" aria-label={t.themeToggle}>
                 <Ico name="sun" size={17} class="i-sun" />
                 <Ico name="moon" size={17} class="i-moon" />
               </button>
-              <a class="avatar" href="/conta" id="nav-account" aria-label="Entrar" data-account-avatar>
+              <a class="avatar" href={R('account')} id="nav-account" aria-label={t.nav.signIn} data-account-avatar>
                 <Ico name="user" size={17} />
               </a>
             </div>
@@ -168,18 +176,18 @@ const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: '
         !bare && (
           <footer class="footer">
             <div class="footer__inner">
-              <span>Sistemas que Escalam: cada número é calculado por uma simulação, nenhum é escrito à mão.</span>
+              <span>{t.tagline}</span>
               <span class="footer__keys">
-                <kbd>/</kbd> buscar · <kbd>←</kbd>
-                <kbd>→</kbd> passos · <kbd>espaço</kbd> pausar · <kbd>R</kbd> reiniciar
+                <kbd>/</kbd> {t.nav.keys.search} · <kbd>←</kbd>
+                <kbd>→</kbd> {t.nav.keys.steps} · <kbd>{t.nav.keys.space}</kbd> {t.nav.keys.pause} · <kbd>R</kbd> {t.nav.keys.restart}
               </span>
             </div>
             <div class="footer__inner footer__legal">
-              <nav aria-label="Políticas e contato">
-                <a href="/assinar">Curso completo</a>
-                <a href="/termos">Termos de uso</a>
-                <a href="/privacidade">Privacidade</a>
-                <a href="/reembolso">Reembolso</a>
+              <nav aria-label={t.nav.policies}>
+                <a href={R('buy')}>{t.nav.fullCourse}</a>
+                <a href={R('terms')}>{t.nav.terms}</a>
+                <a href={R('privacy')}>{t.nav.privacy}</a>
+                <a href={R('refund')}>{t.nav.refund}</a>
                 <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
               </nav>
               <span>
@@ -194,8 +202,8 @@ const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: '
 
     {
       !bare && (
-        <nav class="tabbar" aria-label="Atalhos">
-          {[...learn.filter((n) => n.href !== '/glossario'), mine[0]].map((n) => (
+        <nav class="tabbar" aria-label={t.nav.shortcuts}>
+          {[...learn.filter((n) => n.href !== R('glossary')), mine[0]].map((n) => (
             <a href={n.href} aria-current={n.on ? 'page' : undefined}>
               <Ico name={n.icon} size={20} />
               <span>{n.short}</span>
@@ -205,7 +213,7 @@ const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: '
       )
     }
 
-    <CommandPalette client:idle />
+    <CommandPalette client:idle lang={lang} />
 
     <script>
       import { loadAccount, loginUrl } from '../lib/account';
@@ -223,6 +231,14 @@ const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: '
         if (document.body.hasAttribute('data-guard') && a.status === 'ok' && !a.email) location.replace(loginUrl());
       });
       document.getElementById('open-search')?.addEventListener('click', () => window.dispatchEvent(new Event('dss:search')));
+      // troca de idioma: fixa a escolha (veja LangSwitch.astro)
+      document.querySelectorAll<HTMLAnchorElement>('[data-lang-link]').forEach((el) =>
+        el.addEventListener('click', () => {
+          try {
+            localStorage.setItem('dss:lang', el.dataset.langLink!);
+          } catch {}
+        }),
+      );
 
       // Conta na casca: "Entrar" vira "Minha conta" e o avatar mostra as iniciais (ou a foto) de quem entrou.
       // O estado da conta fica em sessionStorage (lib/account.ts); aqui só lemos, sem hidratar React.
@@ -238,10 +254,11 @@ const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: '
           const a = JSON.parse(sessionStorage.getItem('dss:account') ?? 'null');
           const signed = a?.status === 'ok' && !!a.email;
           const name: string = a?.profile?.name || a?.email || '';
-          document.querySelectorAll<HTMLElement>('[data-account-label]').forEach((el) => (el.textContent = signed ? 'Minha conta' : 'Entrar'));
+          const { labelAccount = '', labelSignin = '' } = document.body.dataset;
+          document.querySelectorAll<HTMLElement>('[data-account-label]').forEach((el) => (el.textContent = signed ? labelAccount : labelSignin));
           const av = document.querySelector<HTMLAnchorElement>('[data-account-avatar]');
           if (!av) return;
-          av.setAttribute('aria-label', signed ? `Minha conta (${name})` : 'Entrar');
+          av.setAttribute('aria-label', signed ? `${labelAccount} (${name})` : labelSignin);
           av.classList.toggle('avatar--on', signed);
           if (!signed) return;
           const url: string | null = a?.profile?.avatarUrl ?? null;

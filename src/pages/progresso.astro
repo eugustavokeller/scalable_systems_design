@@ -1,18 +1,21 @@
 ---
 import Base from '../layouts/Base.astro';
 import ProgressDashboard from '../components/ProgressDashboard.tsx';
-import { CHAPTERS, LESSONS } from '../course/curriculum';
+import { chaptersIn, lessonsIn } from '../course/curriculum';
 import { MISSIONS } from '../course/missions';
 import { toLessonInfo } from '../lib/lessonInfo';
+import { dict, langOf } from '../i18n';
 
-const chapters = CHAPTERS.map(({ id, num, title, hue }) => ({ id, num, title, hue }));
-const lessons = LESSONS.map(toLessonInfo);
+const lang = langOf(Astro.url.pathname);
+const t = dict(lang).dash;
+const chapters = chaptersIn(lang).map(({ id, num, title, hue }) => ({ id, num, title, hue }));
+const lessons = lessonsIn(lang).map(toLessonInfo);
 ---
 
-<Base title="Meu progresso" description="Seu progresso no curso: lições, desafios, quiz, missões e backup para continuar em outro aparelho.">
+<Base title={t.title} description={t.description}>
   <header class="page-head">
-    <p class="eyebrow">Painel</p>
-    <h1 class="h2">Meu progresso</h1>
+    <p class="eyebrow">{t.eyebrow}</p>
+    <h1 class="h2">{t.title}</h1>
   </header>
-  <ProgressDashboard client:load chapters={chapters} lessons={lessons} missionIds={MISSIONS.map((m) => m.id)} />
+  <ProgressDashboard client:load lang={lang} chapters={chapters} lessons={lessons} missionIds={MISSIONS.map((m) => m.id)} />
 </Base>

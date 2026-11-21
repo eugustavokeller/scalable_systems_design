@@ -1,0 +1,11 @@
+---
+// Versão em inglês (ADR 0017): a mesma página das lições; o idioma vem do caminho (/en/lessons/...).
+import Page from '../../licoes/[slug].astro';
+import { LESSONS } from '../../../course/curriculum';
+
+export function getStaticPaths() {
+  return LESSONS.map((lesson) => ({ params: { slug: lesson.slug } }));
+}
+---
+
+<Page slug={Astro.params.slug!} />

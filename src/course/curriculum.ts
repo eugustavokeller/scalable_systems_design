@@ -1,5 +1,7 @@
 // lições completas ou, no site com acesso pago, as versões com prévia (alias em astro.config.mjs)
-import { modules } from '@lesson-modules';
+import { modules, textsEn } from '@lesson-modules';
+import type { Lang } from '@/i18n';
+import { CHAPTER_TEXT, localizeLesson, type LessonText } from './localize';
 import type { Chapter, Lesson } from './types';
 
 export const CHAPTERS: Chapter[] = [
@@ -79,11 +81,31 @@ for (const m of Object.values(modules)) bySlug.set(m.lesson.slug, m.lesson);
 
 export const LESSONS: Lesson[] = ORDER.map((s) => bySlug.get(s)).filter((l): l is Lesson => !!l);
 
-export const getLesson = (slug: string) => bySlug.get(slug);
+/** Traduções por idioma e slug (o nome do arquivo é o slug). */
+const TEXTS: Record<Exclude<Lang, 'pt'>, Map<string, LessonText>> = {
+  en: new Map(Object.entries(textsEn).map(([f, t]) => [f.replace(/^.*\/|\.json$/g, ''), t])),
+};
 
-export const lessonsOf = (chapter: Chapter['id']) => LESSONS.filter((l) => l.chapter === chapter);
+export const lessonText = (slug: string, lang: Lang) => (lang === 'pt' ? undefined : TEXTS[lang].get(slug));
 
-export function neighbors(slug: string) {
-  const i = LESSONS.findIndex((l) => l.slug === slug);
-  return { prev: LESSONS[i - 1], next: LESSONS[i + 1] };
+const localized = new Map<string, Lesson[]>();
+/** As lições no idioma da página (português: as originais). */
+export function lessonsIn(lang: Lang): Lesson[] {
+  if (lang === 'pt') return LESSONS;
+  let ls = localized.get(lang);
+  if (!ls) localized.set(lang, (ls = LESSONS.map((l) => localizeLesson(l, lessonText(l.slug, lang), lang))));
+  return ls;
+}
+
+export const getLesson = (slug: string, lang: Lang = 'pt') => (lang === 'pt' ? bySlug.get(slug) : lessonsIn(lang).find((l) => l.slug === slug));
+
+/** Capítulos com título e descrição no idioma. */
+export const chaptersIn = (lang: Lang): Chapter[] => (lang === 'pt' ? CHAPTERS : CHAPTERS.map((c) => ({ ...c, ...CHAPTER_TEXT[lang][c.id] })));
+
+export const lessonsOf = (chapter: Chapter['id'], lang: Lang = 'pt') => lessonsIn(lang).filter((l) => l.chapter === chapter);
+
+export function neighbors(slug: string, lang: Lang = 'pt') {
+  const ls = lessonsIn(lang);
+  const i = ls.findIndex((l) => l.slug === slug);
+  return { prev: ls[i - 1], next: ls[i + 1] };
 }

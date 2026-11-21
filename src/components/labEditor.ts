@@ -2,6 +2,7 @@ import { COL, spread } from '@/course/builders';
 import { DEFAULTS } from '@/lib/sim/engine';
 import { machineParams } from '@/lib/sim/machines';
 import type { NodeKind, NodeParams, NodeSpec, Scenario } from '@/lib/sim/types';
+import { pt } from '@/i18n/pt';
 
 /**
  * Edição livre de topologias no Laboratório (roteiro, item 6). Funções puras sobre `Scenario`:
@@ -88,11 +89,11 @@ export function layout(s: Scenario): Scenario {
 }
 
 /** Id e rótulo livres para um nó novo do tipo `kind`. */
-function nextName(s: Scenario, kind: NodeKind) {
+function nextName(s: Scenario, kind: NodeKind, kinds: Record<string, string>) {
   const used = new Set(s.nodes.map((n) => n.id));
   for (let i = 1; ; i++) {
     const id = `${kind}-${i}`;
-    if (!used.has(id)) return { id, label: `${KIND_LABEL[kind]} ${i}` };
+    if (!used.has(id)) return { id, label: `${kinds[kind] ?? KIND_LABEL[kind]} ${i}` };
   }
 }
 
@@ -108,8 +109,9 @@ const STARTER: Record<NodeKind, NodeParams> = {
   worker: {},
 };
 
-export function addNode(s: Scenario, kind: NodeKind): { scenario: Scenario; id: string } {
-  const { id, label } = nextName(s, kind);
+/** `kinds`: nome de cada tipo no idioma da página (o rótulo do nó novo: "Servidor 4", "Server 4"). */
+export function addNode(s: Scenario, kind: NodeKind, kinds: Record<string, string> = KIND_LABEL): { scenario: Scenario; id: string } {
+  const { id, label } = nextName(s, kind, kinds);
   const node: NodeSpec = { id, kind, label, x: COLUMN[kind], y: 280, params: { ...STARTER[kind] } };
   return { scenario: layout({ ...s, nodes: [...s.nodes, node] }), id };
 }
@@ -142,7 +144,7 @@ export function candidates(s: Scenario, id: string, f: LinkField) {
 }
 
 /** Avisos sobre a topologia: nós soltos que não recebem nem mandam nada útil. */
-export function warnings(s: Scenario): string[] {
+export function warnings(s: Scenario, w: typeof pt.lab.warn = pt.lab.warn, name: (n: NodeSpec) => string = (n) => n.label): string[] {
   const out: string[] = [];
   const pointed = new Set<string>();
   for (const n of s.nodes) {
@@ -150,13 +152,13 @@ export function warnings(s: Scenario): string[] {
     for (const k of REF_SINGLE) if (typeof p[k] === 'string') pointed.add(p[k] as string);
     for (const k of REF_MULTI) for (const t of (p[k] as string[] | undefined) ?? []) pointed.add(t);
   }
-  if (!s.nodes.some((n) => n.kind === 'client')) out.push('Sem usuários, ninguém manda pedidos.');
+  if (!s.nodes.some((n) => n.kind === 'client')) out.push(w.noUsers);
   for (const n of s.nodes) {
-    if (n.kind === 'client' && !n.params.target) out.push(`${n.label} não envia para ninguém.`);
-    if (n.kind === 'lb' && !(n.params.targets ?? []).length) out.push(`${n.label} não tem para quem distribuir.`);
-    if ((n.kind === 'cache' || n.kind === 'limiter') && !n.params.downstream) out.push(`${n.label} não encaminha para ninguém: tudo vira erro.`);
-    if (n.kind === 'queue' && !n.params.worker) out.push(`${n.label} não tem workers: as mensagens só acumulam.`);
-    if (n.kind !== 'client' && !pointed.has(n.id) && !n.params.replicaOf) out.push(`${n.label} não recebe tráfego.`);
+    if (n.kind === 'client' && !n.params.target) out.push(w.noTarget(name(n)));
+    if (n.kind === 'lb' && !(n.params.targets ?? []).length) out.push(w.noTargets(name(n)));
+    if ((n.kind === 'cache' || n.kind === 'limiter') && !n.params.downstream) out.push(w.noDownstream(name(n)));
+    if (n.kind === 'queue' && !n.params.worker) out.push(w.noWorker(name(n)));
+    if (n.kind !== 'client' && !pointed.has(n.id) && !n.params.replicaOf) out.push(w.noTraffic(name(n)));
   }
   return out;
 }

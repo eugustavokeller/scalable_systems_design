@@ -1,0 +1,68 @@
+{
+  "source": "75aa6d91",
+  "title": "Serving language models",
+  "summary": "A GPU generating tokens for one request at a time runs far below what it can handle. Batches multiply throughput; the price is latency, and the cost per token decides the bill.",
+  "goals": [
+    "Why a model’s latency is measured in seconds and in tokens",
+    "Batching: many requests per GPU step",
+    "Waiting for the batch to fill costs latency when traffic is low",
+    "Cost per million tokens as a capacity metric"
+  ],
+  "steps": [
+    {
+      "title": "One request at a time",
+      "body": [
+        "A model generates the answer token by token: ~150 tokens at ~5 ms each, plus ~50 ms to read the prompt. Each request takes ~800 ms of GPU. Serving one at a time, a $1,800-per-month GPU does a little more than one request per second.",
+        "4 arrive per second. The queue grows nonstop, and requests hit the 30 s timeout. The GPU is \"100% busy\", but most of the chip sits idle: generating a token for one request uses a small fraction of what it can compute at once."
+      ],
+      "callout": "In models, latency has two parts: the time to first token (reading the prompt) and the time per token (generating the answer). Long answers are slow by nature."
+    },
+    {
+      "title": "Batches",
+      "body": [
+        "[[batching]] groups several requests and generates one token for **all** of them on each GPU step. The step gets only a little slower (~4% per extra request in the batch), and throughput multiplies.",
+        "Increase the batch. With 8, the queue disappears and tokens per second go from almost nothing to ~650; the cost per million tokens drops with it. Notice p95: each batch only finishes when its **longest** answer finishes, so nobody leaves before the slowest one."
+      ],
+      "callout": "Modern servers do continuous batching: a request joins and leaves the batch at every token, without waiting for the longest one. It is the same idea, without the fixed batch’s tail."
+    },
+    {
+      "title": "Waiting for the batch to fill",
+      "body": [
+        "At night one request arrives every 2 seconds. A batch of 16 never fills up. If the GPU waits for the batch to fill, the first request sits there waiting for company.",
+        "Increase the max wait for a batch: every millisecond of waiting goes straight into latency, and throughput barely changes, because there is no one to group. With low traffic, the right move is to run whatever is there; waiting only pays off with high traffic."
+      ],
+      "callout": "Batching trades latency for throughput. The trade is only worth it when there is a queue; without one, it is wasted latency."
+    },
+    {
+      "title": "Chat at peak hours",
+      "body": [
+        "8 requests per second at peak. Choose how many GPUs to turn on and the batch size.",
+        "Answers have to arrive fast enough, and the bill per million tokens cannot exceed $1.50. Each GPU costs $1,800 per month."
+      ],
+      "callout": "Too big a batch on a single GPU only creates a queue of batches; too many GPUs with small batches pay a lot for the same token.",
+      "goal": "p95 under 6.5 s, errors under 1% and up to $1.50 per million tokens."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Why does a GPU serving one request at a time waste capacity?",
+      "options": [
+        "Because the GPU cools down between requests",
+        "Because generating one request’s token uses a small fraction of what it computes at once",
+        "Because the prompt is read twice",
+        "Because the GPU memory fills up"
+      ],
+      "why": "The generation step is limited by reading the model weights, not by computation. Doing the step for several requests at the same time costs almost the same."
+    },
+    {
+      "q": "With a fixed batch, when does a short request finish?",
+      "options": ["As soon as it generates its tokens", "When the longest request in the batch finishes", "At the end of the timeout", "After the next batch"],
+      "why": "A fixed batch only returns everyone together. Continuous batching fixes that by letting each request leave when it is done."
+    },
+    {
+      "q": "A $1,800/month GPU generates 650 tokens per second, all the time. Roughly how much does a million tokens cost?",
+      "options": ["~$0.01", "~$1", "~$100", "~$1,800"],
+      "why": "650 × 2.6 million seconds ≈ 1.7 billion tokens per month; 1,800 ÷ 1,700 ≈ $1 per million."
+    }
+  ]
+}

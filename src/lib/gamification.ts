@@ -1,6 +1,7 @@
 import type { Progress } from './progress';
 import { localDay } from './progress';
 import type { LessonInfo } from './stats';
+import { dict, type Lang } from '@/i18n';
 
 /**
  * Gamificação do progresso. Tudo é DERIVADO do progresso (o que foi visto, resolvido e acertado),
@@ -97,8 +98,11 @@ export function streakOf(days: string[] = [], today = localDay()) {
 export function computeGame(
   p: Progress,
   lessons: LessonInfo[],
-  o: { chapters?: { id: string; title: string }[]; missionIds?: string[]; today?: string } = {},
+  o: { chapters?: { id: string; title: string }[]; missionIds?: string[]; today?: string; lang?: Lang } = {},
 ): Game {
+  const g = dict(o.lang ?? 'pt').game;
+  const levelName = (i: number) => g.levels[i] ?? LEVELS[i].name;
+  const badge = (id: string, earned: boolean): Badge => ({ id, title: g.badges[id][0], description: g.badges[id][1], earned });
   const missions = o.missionIds ?? [];
   const b = { steps: 0, lessons: 0, quiz: 0, challenges: 0, missions: 0 };
   let maxXp = missions.length * XP.mission;
@@ -141,31 +145,26 @@ export function computeGame(
   const chapterBadges: Badge[] = (o.chapters ?? []).flatMap((c) => {
     const ls = lessons.filter((l) => l.chapter === c.id);
     if (!ls.length) return [];
-    return [{ id: `capitulo:${c.id}`, title: c.title, description: `Concluiu as ${ls.length} lições do capítulo.`, earned: ls.every((l) => p.done[l.slug]) }];
+    return [{ id: `capitulo:${c.id}`, title: c.title, description: g.chapterBadge(ls.length), earned: ls.every((l) => p.done[l.slug]) }];
   });
 
   const badges: Badge[] = [
-    { id: 'primeiro-passo', title: 'Primeiro passo', description: 'Abriu a primeira lição.', earned: Object.keys(p.seen).length > 0 },
-    { id: 'primeiro-desafio', title: 'Mão na massa', description: 'Resolveu um desafio numa simulação.', earned: challengeAny },
-    { id: 'quiz-perfeito', title: 'Gabarito', description: 'Acertou todas as perguntas de um quiz.', earned: perfectAny },
-    { id: 'primeira-tentativa', title: 'De primeira', description: 'Gabaritou um quiz na primeira tentativa.', earned: firstTryAny },
-    { id: 'sequencia-7', title: 'Uma semana seguida', description: 'Estudou 7 dias seguidos (com uma folga por semana).', earned: streak.current >= 7 },
-    { id: 'sequencia-30', title: 'Um mês seguido', description: 'Estudou 30 dias seguidos (com uma folga por semana).', earned: streak.current >= 30 },
+    badge('primeiro-passo', Object.keys(p.seen).length > 0),
+    badge('primeiro-desafio', challengeAny),
+    badge('quiz-perfeito', perfectAny),
+    badge('primeira-tentativa', firstTryAny),
+    badge('sequencia-7', streak.current >= 7),
+    badge('sequencia-30', streak.current >= 30),
     ...chapterBadges,
-    {
-      id: 'laboratorio',
-      title: 'Engenharia de plantão',
-      description: 'Cumpriu todas as missões do Laboratório.',
-      earned: missions.length > 0 && missionsDone === missions.length,
-    },
-    { id: 'curso-completo', title: 'Curso completo', description: 'Concluiu todas as lições.', earned: allDone },
-    { id: 'dominio', title: 'Domínio', description: 'Concluiu o curso com 90% ou mais de acertos nos quizzes.', earned: mastery },
+    badge('laboratorio', missions.length > 0 && missionsDone === missions.length),
+    badge('curso-completo', allDone),
+    badge('dominio', mastery),
   ];
 
   return {
     xp,
     maxXp,
-    level: { index: li, name: LEVELS[li].name, min: LEVELS[li].min, next: next && { name: next.name, min: next.min } },
+    level: { index: li, name: levelName(li), min: LEVELS[li].min, next: next && { name: levelName(li + 1), min: next.min } },
     toNext: next ? (xp - LEVELS[li].min) / (next.min - LEVELS[li].min) : 1,
     streak,
     badges,

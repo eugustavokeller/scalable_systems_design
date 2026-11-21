@@ -1,0 +1,73 @@
+{
+  "source": "70473e6d",
+  "title": "Sagas: transactions across services",
+  "summary": "When an order goes through several services, there is no automatic \"undo everything\". Sagas undo step by step, and the order of the steps decides how much work goes in the trash.",
+  "goals": [
+    "Why there is no transaction across services with separate databases",
+    "Saga: every step has a compensation",
+    "Compensations fail too",
+    "Ordering the steps to compensate less"
+  ],
+  "steps": [
+    {
+      "title": "Three services, no transaction",
+      "body": [
+        "Checkout reserves stock, charges the card and schedules delivery. Each service has its own database: there is no BEGIN and COMMIT that covers all three.",
+        "One in ten cards is declined. When that happens **after** the reservation, the item stays reserved for an order that will never ship: phantom stock. Look at **Inconsistent orders**: ~10% of orders leave a mess in another service."
+      ],
+      "callout": "There is two-phase commit (2PC), which locks all three databases until they all agree. It works, but it holds locks across the network and stops everything if the coordinator goes down. Across services, it is rarely worth it."
+    },
+    {
+      "title": "Every step knows how to undo itself",
+      "body": [
+        "A [[saga]] is a sequence of steps where each one has a **compensation**: release the reservation, refund the payment, cancel the delivery. If step 2 fails, the orchestrator calls step 1’s compensation.",
+        "Turn compensations on. Inconsistent orders go to zero; errors continue (the card really was declined), but now the system returns to a coherent state. Notice **Compensations/s**: it is work done and undone."
+      ],
+      "callout": "Compensating is not going back in time. Between the reservation and the release, another customer may have seen the item as sold out. Sagas give eventual consistency, not isolation."
+    },
+    {
+      "title": "The compensation fails too",
+      "body": [
+        "At 4 s, the inventory service goes down for 5 seconds. Orders with declined cards need to release the reservation, but inventory does not answer: the compensation fails and the order stays inconsistent even with the saga on.",
+        "That is why real compensations go into a queue and are retried until they succeed, and they need [[idempotency]]: releasing the same reservation twice must not return two items."
+      ],
+      "callout": "Store each saga’s state (which step it is on, what has already been undone). If the orchestrator goes down, another one has to be able to continue where it left off."
+    },
+    {
+      "title": "Compensating less",
+      "body": [
+        "The card is declined in 10% of orders; stock runs out in 2%. Today checkout reserves stock first and only then charges, so almost every declined card generates a compensation.",
+        "Keep orders consistent and reduce the wasted work."
+      ],
+      "callout": "Put first the step that fails most and is cheapest to fail: if it refuses, there is nothing to undo.",
+      "goal": "No inconsistent orders and fewer than 2 compensations per second."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Why can’t you use a regular database transaction for an order that goes through three services?",
+      "options": [
+        "Because transactions are slow",
+        "Because each service has its own database, and a transaction is valid within a single database",
+        "Because services do not use SQL",
+        "Because the load balancer does not allow it"
+      ],
+      "why": "BEGIN/COMMIT apply within one database. Across databases, the alternative is 2PC (expensive and fragile) or a saga with compensations."
+    },
+    {
+      "q": "What is a compensation in a saga?",
+      "options": [
+        "A retry of the step that failed",
+        "An action that undoes the effect of a step that already succeeded",
+        "A discount for the customer",
+        "A lock in the database"
+      ],
+      "why": "Releasing the reservation, refunding the payment: each step has its own way of being undone."
+    },
+    {
+      "q": "Payment fails in 10% of orders and inventory in 2%. Which order generates fewer compensations?",
+      "options": ["Inventory before payment", "Payment before inventory", "It does not matter", "Both in parallel"],
+      "why": "With payment first, the most common failure happens before any step has been applied, and there is nothing to undo."
+    }
+  ]
+}

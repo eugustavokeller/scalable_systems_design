@@ -1,7 +1,13 @@
 ---
 import Base from '../layouts/Base.astro';
-import { GLOSSARY } from '../course/glossary';
-import { LESSONS } from '../course/curriculum';
+import { glossaryIn } from '../course/glossary';
+import { lessonsIn } from '../course/curriculum';
+import { HTML_LANG, dict, langOf, lessonPath, path } from '../i18n';
+
+const lang = langOf(Astro.url.pathname);
+const T = dict(lang);
+const LESSONS = lessonsIn(lang);
+const GLOSSARY = glossaryIn(lang);
 
 /** Onde cada termo aparece: a primeira ocorrência em cada lição (passo e título). */
 const where = new Map<string, { slug: string; title: string; step: number }[]>();
@@ -17,12 +23,12 @@ for (const l of LESSONS) {
   });
 }
 
-const terms = Object.entries(GLOSSARY).sort(([a], [b]) => a.localeCompare(b, 'pt-BR'));
+const terms = Object.entries(GLOSSARY).sort(([a], [b]) => a.localeCompare(b, HTML_LANG[lang]));
 const letters = [...new Set(terms.map(([t]) => t[0].toUpperCase()))];
 const anchor = (t: string) => `t-${t.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
 
 /** Folha de consulta: as contas que aparecem no curso, cada uma com a lição que a usa. */
-const FORMULAS = [
+const FORMULAS_PT = [
   { name: 'Lei de Little', expr: 'L = λ × W', what: 'Pedidos em andamento = chegada por segundo × tempo de cada um. Vale para vagas, conexões, workers e filas.', slug: 'latencia-e-vazao' },
   { name: 'Capacidade de um servidor', expr: 'vazão máx. ≈ vagas ÷ tempo por pedido', what: '4 vagas e 40 ms por pedido: ~100 pedidos/s. Perto disso, a fila e o p95 disparam.', slug: 'latencia-e-vazao' },
   { name: 'Uso de CPU', expr: 'uso = pedidos/s × CPU por pedido ÷ núcleos', what: '120/s × 40 ms ÷ 4 vCPU = 120%: falta máquina.', slug: 'gargalo' },
@@ -37,22 +43,38 @@ const FORMULAS = [
   { name: 'Orçamento de erros', expr: 'orçamento = 1 − SLO', what: '99,9% em 30 dias: ~43 min. Burn rate = (1 − bons) ÷ (1 − SLO).', slug: 'slo' },
   { name: 'Amplificação de retries', expr: 'chamadas ≤ tentativas ^ camadas', what: '3 camadas com 3 tentativas: até 27 chamadas por pedido.', slug: 'timeouts-e-retries' },
 ];
+const FORMULAS_EN: typeof FORMULAS_PT = [
+  { name: "Little's Law", expr: 'L = λ × W', what: 'Requests in flight = arrivals per second × time each one takes. Works for slots, connections, workers and queues.', slug: 'latencia-e-vazao' },
+  { name: 'Server capacity', expr: 'max throughput ≈ slots ÷ time per request', what: '4 slots and 40 ms per request: ~100 requests/s. Near that, the queue and p95 shoot up.', slug: 'latencia-e-vazao' },
+  { name: 'CPU usage', expr: 'usage = requests/s × CPU per request ÷ cores', what: '120/s × 40 ms ÷ 4 vCPU = 120%: not enough machine.', slug: 'gargalo' },
+  { name: 'Fan-out tail', expr: 'P(at least one slow) = 1 − (1 − p)ᴺ', what: '1% slow in each of 10 services: ~10% of pages are slow.', slug: 'cauda-em-escala' },
+  { name: 'Workers needed', expr: 'workers ≈ jobs/s × time per job', what: '8 jobs/s × 0.7 s ≈ 6 workers, plus headroom.', slug: 'filas' },
+  { name: 'Servers for autoscaling', expr: 'servers = load ÷ (capacity × target utilization)', what: '500/s ÷ (100/s × 0.6) ≈ 9 servers.', slug: 'autoscaling' },
+  { name: 'Index vs. scan', expr: 'O(log n) vs. O(n)', what: 'With 1 million rows: ~20 tree levels vs. 1 million rows read.', slug: 'complexidade' },
+  { name: 'Quorum', expr: 'R + W > N', what: 'Reads and writes always overlap: no read returns older than the last acknowledged write.', slug: 'quorum' },
+  { name: 'Consistent hashing', expr: 'keys moved ≈ 1 ÷ N', what: 'With hash % N, changing N moves almost every key.', slug: 'sharding' },
+  { name: 'Items in the cache', expr: 'items ≈ free memory ÷ item size', what: '3.5 GB free ÷ 20 MB ≈ 175 items.', slug: 'cache' },
+  { name: 'Total connections', expr: 'connections = instances × pool', what: 'Must fit the database limit, counting the maximum number of instances.', slug: 'pool-de-conexoes' },
+  { name: 'Error budget', expr: 'budget = 1 − SLO', what: '99.9% over 30 days: ~43 min. Burn rate = (1 − good) ÷ (1 − SLO).', slug: 'slo' },
+  { name: 'Retry amplification', expr: 'calls ≤ attempts ^ layers', what: '3 layers with 3 attempts: up to 27 calls per request.', slug: 'timeouts-e-retries' },
+];
+const FORMULAS = lang === 'en' ? FORMULAS_EN : FORMULAS_PT;
 const lessonTitle = Object.fromEntries(LESSONS.map((l) => [l.slug, l.title]));
 ---
 
-<Base title="Glossário e folha de consulta" crumbs={[{ label: 'Seu espaço', href: '/' }, { label: 'Glossário' }]} description="Todos os termos do curso, onde cada um aparece, e as contas de capacidade que você vai usar em projeto e em entrevista.">
+<Base title={T.glossaryPage.title} crumbs={[{ label: T.nav.yourSpace, href: path(lang, 'app') }, { label: T.nav.glossary }]} description={T.glossaryPage.description}>
   <header class="lesson-head">
-    <p class="eyebrow">Referência</p>
+    <p class="eyebrow">{T.glossaryPage.eyebrow}</p>
     <div class="lesson-head__row">
       <div>
-        <h1 class="lesson-head__title">Glossário e folha de consulta</h1>
-        <p class="lesson-head__summary">{terms.length} termos e as contas de ordem de grandeza do curso, cada um com o passo onde aparece.</p>
+        <h1 class="lesson-head__title">{T.glossaryPage.title}</h1>
+        <p class="lesson-head__summary">{T.glossaryPage.summary(terms.length)}</p>
       </div>
     </div>
   </header>
 
   <section class="cheats" aria-labelledby="formulas">
-    <h2 class="h2" id="formulas">Folha de consulta</h2>
+    <h2 class="h2" id="formulas">{T.glossaryPage.sheet}</h2>
     <div class="cheats__grid">
       {
         FORMULAS.map((f) => (
@@ -60,7 +82,7 @@ const lessonTitle = Object.fromEntries(LESSONS.map((l) => [l.slug, l.title]));
             <h3>{f.name}</h3>
             <p class="cheat__expr">{f.expr}</p>
             <p>{f.what}</p>
-            <a href={`/licoes/${f.slug}`}>{lessonTitle[f.slug] ?? f.slug} →</a>
+            <a href={lessonPath(lang, f.slug)}>{lessonTitle[f.slug] ?? f.slug} →</a>
           </article>
         ))
       }
@@ -68,8 +90,8 @@ const lessonTitle = Object.fromEntries(LESSONS.map((l) => [l.slug, l.title]));
   </section>
 
   <section class="gloss" aria-labelledby="termos">
-    <h2 class="h2" id="termos">Termos</h2>
-    <nav class="gloss__letters" aria-label="Letras">
+    <h2 class="h2" id="termos">{T.glossaryPage.terms}</h2>
+    <nav class="gloss__letters" aria-label={T.glossaryPage.letters}>
       {letters.map((l) => <a href={`#letra-${l}`}>{l}</a>)}
     </nav>
     <dl class="gloss__list">
@@ -84,11 +106,11 @@ const lessonTitle = Object.fromEntries(LESSONS.map((l) => [l.slug, l.title]));
                 <p>{def}</p>
                 {where.get(t) && (
                   <p class="gloss__where">
-                    Aparece em:{' '}
+                    {T.glossaryPage.appears}{' '}
                     {where.get(t)!.map((w, j) => (
                       <>
                         {j > 0 && ', '}
-                        <a href={`/licoes/${w.slug}#passo-${w.step}`}>{w.title}</a>
+                        <a href={`${lessonPath(lang, w.slug)}#passo-${w.step}`}>{w.title}</a>
                       </>
                     ))}
                   </p>

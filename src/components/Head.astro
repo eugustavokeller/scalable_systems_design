@@ -4,6 +4,7 @@
  * metas de compartilhamento, analytics e tema sem flash. O CSS fica em cada layout, na ordem da cascata.
  */
 import { ANALYTICS_SITE, ANALYTICS_SRC } from '../lib/site';
+import { BRAND, HTML_LANG, LANGS, OG_LOCALE, X_DEFAULT, langOf, translatePath } from '../i18n';
 
 interface Props {
   title: string;
@@ -17,8 +18,12 @@ interface Props {
   guard?: boolean;
 }
 const { title, description, noindex = false, image = '/og/home.jpg', guard = false } = Astro.props;
-const fullTitle = title === 'Sistemas que Escalam' ? title : `${title} · Sistemas que Escalam`;
+const lang = langOf(Astro.url.pathname);
+const brand = BRAND[lang];
+const fullTitle = title === brand ? title : `${title} · ${brand}`;
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
+// a mesma página nos outros idiomas (hreflang): só faz sentido nas indexáveis
+const alternates = noindex ? [] : LANGS.map((l) => ({ l, href: new URL(translatePath(Astro.url.pathname, l), Astro.site).href }));
 const ogImage = new URL(image, Astro.site).href;
 // Plausible lê data-domain; Umami, data-website-id
 const umami = !!ANALYTICS_SRC && !ANALYTICS_SRC.includes('plausible');
@@ -32,10 +37,13 @@ const umami = !!ANALYTICS_SRC && !ANALYTICS_SRC.includes('plausible');
 <link rel="canonical" href={canonical} />
 {noindex && <meta name="robots" content="noindex, nofollow" />}
 <link rel="sitemap" href="/sitemap.xml" />
+{alternates.map((a) => <link rel="alternate" hreflang={HTML_LANG[a.l]} href={a.href} />)}
+{alternates.length > 0 && <link rel="alternate" hreflang="x-default" href={alternates.find((a) => a.l === X_DEFAULT)!.href} />}
 <meta property="og:type" content="website" />
 <meta property="og:url" content={canonical} />
-<meta property="og:locale" content="pt_BR" />
-<meta property="og:site_name" content="Sistemas que Escalam" />
+<meta property="og:locale" content={OG_LOCALE[lang]} />
+{LANGS.filter((l) => l !== lang).map((l) => <meta property="og:locale:alternate" content={OG_LOCALE[l]} />)}
+<meta property="og:site_name" content={brand} />
 <meta name="twitter:card" content="summary_large_image" />
 <meta property="og:title" content={fullTitle} />
 <meta property="og:description" content={description} />
@@ -63,7 +71,8 @@ const umami = !!ANALYTICS_SRC && !ANALYTICS_SRC.includes('plausible');
     <script is:inline>
       try {
         const a = JSON.parse(sessionStorage.getItem('dss:account') || 'null');
-        if (a && a.status === 'ok' && !a.email) location.replace('/entrar?volta=' + encodeURIComponent(location.pathname + location.search + location.hash));
+        const signin = location.pathname.startsWith('/en/') ? '/en/sign-in' : '/entrar';
+        if (a && a.status === 'ok' && !a.email) location.replace(signin + '?volta=' + encodeURIComponent(location.pathname + location.search + location.hash));
       } catch {}
     </script>
   )

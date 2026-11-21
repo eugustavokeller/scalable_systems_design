@@ -1,0 +1,99 @@
+{
+  "source": "2967c33c",
+  "title": "Timeouts and retries",
+  "summary": "Giving up at the right time, retrying without making things worse and why a system can stay down after the cause is gone.",
+  "goals": [
+    "Why every remote call needs a timeout",
+    "Retries hide transient failures, but multiply the load",
+    "Exponential backoff with jitter",
+    "Metastable failure and how to get out of it with short queues"
+  ],
+  "steps": [
+    {
+      "title": "Waiting forever",
+      "body": [
+        "The shipping service hung: each response now takes about 8 seconds. The client uses a [[timeout]] of 60 s (many HTTP libraries come with none), so no request fails: they just keep waiting. The dashboard shows **0% errors**, goodput drops to almost zero and p95 climbs nonstop.",
+        "In a real system, each waiting request holds a thread, a connection and memory on the caller’s side. Without a timeout, a slow dependency exhausts the resources of whoever depends on it, and the slowness spreads upward.",
+        "Set a 1 s timeout: requests start failing fast, and the caller can release resources, show a fallback or try later."
+      ],
+      "callout": "Slow is worse than down: a fast failure is visible and releases resources; an infinite wait holds everything and fires no error alarm."
+    },
+    {
+      "title": "A retry hides the transient failure",
+      "body": [
+        "The server goes down for 300 ms every 3 seconds (a deploy, a connection swap, a node restarting). Without retries, every request that hits that window becomes an error for the user.",
+        "Turn on [[retry]]. An immediate retry tries again within a few milliseconds, still inside the outage, and wastes the attempts. With **backoff**, the second attempt waits ~100 ms and the third ~200 ms: enough time for the server to come back."
+      ],
+      "callout": "Only repeat operations that can be safely repeated: reads, or writes with [[idempotency]]."
+    },
+    {
+      "title": "Retry storm",
+      "body": [
+        "Now the server is near its limit (95 requests/s for ~100 of capacity) and the timeout is short, 300 ms. Natural spikes make some requests time out, and each one is retried immediately, up to 4 times.",
+        "Every retry is **extra** load on a server that already had no headroom, which makes more requests time out, which generates more retries. Watch **Attempts / req.**: it is the [[retry amplification]]. Switch to **no retry**: the same spikes cost a few percent of errors and the system recovers. With immediate retries, they become a total collapse.",
+        "Worse: the request that timed out is still in the server’s queue. It will be processed for nobody, stealing the spot of a request that still had a chance."
+      ],
+      "callout": "With N layers making 3 attempts each, a failure at the bottom becomes up to 3ᴺ calls. Retry in one layer only."
+    },
+    {
+      "title": "Exponential backoff with jitter",
+      "body": [
+        "[[exponential backoff]] doubles the wait on every attempt: 100 ms, 200 ms, 400 ms… That gives the cause time to pass and reduces pressure precisely when the system is struggling.",
+        "[[jitter]] randomizes the wait (here, between 50% and 150% of the value). Without it, a thousand clients that failed together come back **together**, and each wave of retries is a new spike. With jitter, the attempts spread out over time.",
+        "Here the server is out for half a second every 8 s. Compare the three policies: immediate burns its 5 attempts within a few milliseconds, still inside the outage; backoff spreads the attempts over more than a second and practically eliminates the errors."
+      ],
+      "callout": "In production, add a retry budget (e.g. at most 10% extra calls) and honor the Retry-After header when the server sends it."
+    },
+    {
+      "title": "Metastable failure",
+      "body": [
+        "A healthy system: 75 requests/s, capacity ~100, a 500 ms timeout, immediate retries and a 64-slot queue on the server. Then, for 3 seconds, the service gets slow (a GC pause, a noisy neighbor). Then it goes back to normal.",
+        "Except the system **does not come back**. During the hiccup the queue filled up; waiting for 64 requests takes longer than the timeout, so almost everything in the queue has already been abandoned by the client and retried. The server works at 100% on dead requests, the live ones time out and generate more retries. The cause is gone; the collapse sustains itself.",
+        "This is a [[metastable failure]]: the system has two stable states under the same load, and a transient trigger pushes it into the bad one."
+      ],
+      "callout": "Restarting or scaling sometimes “fixes” it because it empties the queues, not because it fixed the cause. The cycle comes back at the next hiccup."
+    },
+    {
+      "title": "Get the system out of the hole",
+      "body": [
+        "Same scenario, same hiccup. Tune the system so it **recovers on its own** after the cause passes.",
+        "Two levers attack the cycle. The first is to stop feeding it: fewer attempts, spaced out with backoff and jitter. The second is [[shedding]] load: a short queue immediately rejects what would have no chance of finishing in time, instead of accepting it and processing it for nobody.",
+        "Test each lever on its own. Here, backoff alone is not enough: with 64 slots in the queue, almost every request still waits longer than the timeout, and the collapse continues. The short queue is what breaks the cycle; backoff reduces the waste while it unwinds."
+      ],
+      "callout": "A queue is only useful if waiting in it fits within the timeout: max queue × time per request ÷ concurrency < timeout.",
+      "goal": "After the hiccup, the error rate has to return to under 2% and attempts per request to under 1.2×."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "A dependency got slow and the dashboard shows 0% errors, but users are complaining. What is probably missing?",
+      "options": ["More retries", "A timeout on the calls to that dependency", "A bigger cache", "More database replicas"],
+      "why": "Without a timeout, requests just wait: they do not become errors, but they hold resources and degrade everything above. A timeout turns slowness into a visible, handleable failure."
+    },
+    {
+      "q": "Three layers (gateway, API, service) make up to 3 attempts each. The database at the bottom fails. How many database calls can a single request generate?",
+      "options": ["3", "9", "27", "6"],
+      "why": "Attempts multiply per layer: 3 × 3 × 3 = 27. That is why you retry in a single place and with a limited budget."
+    },
+    {
+      "q": "What is jitter in backoff for?",
+      "options": [
+        "To make attempts faster",
+        "To spread over time the attempts of clients that failed together, avoiding synchronized waves",
+        "To make sure the attempt goes to another server",
+        "To reduce the maximum number of attempts"
+      ],
+      "why": "Without randomness, clients that failed at the same instant come back at the same instant, creating periodic spikes. Jitter desynchronizes them."
+    },
+    {
+      "q": "After a 3 s hiccup, the system stays at 90% errors even with the cause fixed. Which change helps the most to recover?",
+      "options": [
+        "Increasing the server queue to fit more requests",
+        "Increasing the number of attempts",
+        "Shortening the queue (shedding load) and using backoff with jitter",
+        "Increasing the timeout to 1 minute on every client"
+      ],
+      "why": "The collapse is sustained by dead work in the queue and extra retries. A short queue rejects early what would not finish in time and backoff takes pressure off, and the system returns to the good state."
+    }
+  ]
+}

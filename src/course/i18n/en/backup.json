@@ -1,0 +1,81 @@
+{
+  "source": "33f23ffd",
+  "title": "Backup, recovery and retention",
+  "summary": "RPO and RTO: how much data you accept losing and how long you can be down. Full backups, the archived log to go back to any instant, and the test almost nobody runs.",
+  "goals": [
+    "RPO and RTO: the two recovery numbers",
+    "Full backup: frequency, cost and loss",
+    "Point-in-time recovery with the archived log",
+    "Retention, purging and testing the restore"
+  ],
+  "steps": [
+    {
+      "title": "The disk is gone",
+      "body": [
+        "The database takes one full backup per \"day\" (here, every 30 s of simulation). At 20 s, the disk is lost for good: corruption, a mistaken `DROP TABLE`, the volume deleted. A replica does not help: it copies the mistake too.",
+        "The restore goes back to the last backup. Look at **Data lost (RPO)**: everything written since then is gone. And **Time down (RTO)**: the database spends 15 s restoring, with the app down."
+      ],
+      "callout": "Replicas protect against losing a machine; backups protect against losing the data. A destructive command reaches the replicas in milliseconds."
+    },
+    {
+      "title": "More frequent backups",
+      "body": [
+        "RPO is, in the worst case, the interval between backups. Take backups more often and RPO drops with it. Before the disaster, notice the price: each backup reads the whole database and shares the disk with traffic, and p95 spikes with every copy.",
+        "Lower the interval and compare p95 before the disaster with RPO after it. No interval gives an RPO of seconds without the database spending the day copying."
+      ],
+      "callout": "Incremental backups (only what changed since the previous one) and volume snapshots reduce that cost, but they are still photos at separate instants."
+    },
+    {
+      "title": "Going back to any instant",
+      "body": [
+        "Every database writes to a log first (the WAL, write-ahead log). Archiving that log continuously to separate storage lets you restore the last full backup and **replay** the log up to a second before the disaster: point-in-time recovery (PITR).",
+        "Turn on log archiving. RPO drops to about a second. RTO goes up: besides restoring, the database replays the whole log since the last full backup. The further away the last backup, the longer the replay."
+      ],
+      "callout": "That is why PITR and full backups go together: the backup shortens the replay; the log closes the gap between one backup and the next."
+    },
+    {
+      "title": "How much to keep, and for how long",
+      "body": [
+        "Now with the log archived, tune the full backup interval and look at RTO: frequent backups shorten the replay, but weigh on p95. The right point depends on how much downtime you accept.",
+        "Keeping things is a decision too: how many backups to keep (yesterday’s, last week’s, last month’s), when to delete data the law requires you to delete, and when to move old data to cheap storage. Retention is cost, compliance (GDPR, LGPD) and the ability to go back, all at once."
+      ],
+      "callout": "A backup that has never been restored is just hope. Restore for real, in a separate environment, often, and time it: that is your real RTO."
+    },
+    {
+      "title": "The contract numbers",
+      "body": [
+        "The contract with the customer says: in a disaster, lose at most 2 s of data and be back within 30 s. Today the database takes a full backup every 30 s, with no archived log.",
+        "Configure the database’s protection. The disk is lost at 20 s."
+      ],
+      "callout": "RPO asks for one thing; RTO, with that turned on, asks for another.",
+      "goal": "In the disaster: RPO of up to 2 s and RTO of up to 30 s."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Full backups every 24 h, with no archived log. What is the worst-case RPO?",
+      "options": ["Zero", "A few seconds", "Up to 24 hours of data", "The restore time"],
+      "why": "If the disaster happens right before the next backup, everything since the previous one is lost."
+    },
+    {
+      "q": "Why do replicas not replace backups?",
+      "options": [
+        "Because replicas are slower",
+        "Because a logical error (deleting data, corruption) is replicated to them in moments",
+        "Because replicas do not keep all the data",
+        "Because replicas are in another region"
+      ],
+      "why": "Replicas copy everything, including the mistake. Backups keep the past."
+    },
+    {
+      "q": "With the archived log, what defines the recovery time?",
+      "options": [
+        "Only the size of the database",
+        "Restoring the last full backup and replaying the log since it",
+        "The time since the disaster",
+        "The number of replicas"
+      ],
+      "why": "The replay grows with the distance to the last full backup. That is why the two work together."
+    }
+  ]
+}

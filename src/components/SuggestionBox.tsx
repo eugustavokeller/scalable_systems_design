@@ -1,16 +1,11 @@
 import { useId, useState } from 'react';
 import { api } from '@/lib/account';
-
-const KINDS = [
-  { v: 'texto', label: 'Texto errado ou confuso' },
-  { v: 'simulacao', label: 'Número da simulação parece errado' },
-  { v: 'desafio', label: 'Desafio impossível ou fácil demais' },
-  { v: 'quiz', label: 'Pergunta do quiz ambígua' },
-  { v: 'outro', label: 'Outra coisa' },
-];
+import { withLang, useT } from '@/i18n/react';
 
 /** Sugestão de correção enviada direto para o painel de gestão (sem GitHub). Leva junto o passo aberto. */
-export default function SuggestionBox({ slug }: { slug: string }) {
+function SuggestionBox({ slug }: { slug: string }) {
+  const t = useT().suggest;
+  const KINDS = t.kinds;
   const id = useId();
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
@@ -32,7 +27,7 @@ export default function SuggestionBox({ slug }: { slug: string }) {
       });
       setState('sent');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Não consegui enviar.');
+      setError(err instanceof Error ? err.message : t.fail);
       setState('idle');
     }
   };
@@ -40,7 +35,7 @@ export default function SuggestionBox({ slug }: { slug: string }) {
   if (state === 'sent') {
     return (
       <p className="suggest suggest--done" role="status">
-        Obrigado! A sugestão chegou e vai ser revisada.
+        {t.thanks}
       </p>
     );
   }
@@ -48,9 +43,9 @@ export default function SuggestionBox({ slug }: { slug: string }) {
   if (!open) {
     return (
       <p className="suggest">
-        Achou um erro ou algo confuso?{' '}
+        {t.found}{' '}
         <button type="button" className="linkbtn" onClick={() => setOpen(true)}>
-          Sugerir correção
+          {t.open}
         </button>
       </p>
     );
@@ -58,9 +53,9 @@ export default function SuggestionBox({ slug }: { slug: string }) {
 
   return (
     <form className="suggest suggest--open" onSubmit={submit}>
-      <h2>Sugerir correção</h2>
-      <p className="muted">O passo aberto agora vai junto. Se for número da simulação, diga os valores dos controles que você usou.</p>
-      <label htmlFor={`${id}-k`}>Tipo</label>
+      <h2>{t.title}</h2>
+      <p className="muted">{t.lead}</p>
+      <label htmlFor={`${id}-k`}>{t.kind}</label>
       <select id={`${id}-k`} name="kind" defaultValue="texto">
         {KINDS.map((k) => (
           <option key={k.v} value={k.v}>
@@ -68,10 +63,10 @@ export default function SuggestionBox({ slug }: { slug: string }) {
           </option>
         ))}
       </select>
-      <label htmlFor={`${id}-t`}>O que está errado e o que você esperava</label>
+      <label htmlFor={`${id}-t`}>{t.what}</label>
       <textarea id={`${id}-t`} name="text" rows={4} minLength={10} maxLength={4000} required />
       <label htmlFor={`${id}-e`}>
-        E-mail <span className="muted">(opcional, para avisarmos quando corrigir)</span>
+        {t.email} <span className="muted">{t.emailOpt}</span>
       </label>
       <input id={`${id}-e`} name="email" type="email" maxLength={200} autoComplete="email" />
       {error && (
@@ -81,12 +76,14 @@ export default function SuggestionBox({ slug }: { slug: string }) {
       )}
       <div className="suggest__actions">
         <button type="submit" className="btn btn--primary" disabled={state === 'sending'}>
-          {state === 'sending' ? 'Enviando…' : 'Enviar'}
+          {state === 'sending' ? t.sending : t.send}
         </button>
         <button type="button" className="btn" onClick={() => setOpen(false)}>
-          Cancelar
+          {t.cancel}
         </button>
       </div>
     </form>
   );
 }
+
+export default withLang(SuggestionBox);

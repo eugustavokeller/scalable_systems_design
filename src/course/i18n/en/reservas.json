@@ -1,0 +1,86 @@
+{
+  "source": "9919e243",
+  "title": "Project: seat reservations",
+  "summary": "Selling the same seat twice is the worst mistake a booking system can make. Per-seat control, a temporary hold during payment and the waiting room for ticket sales opening.",
+  "goals": [
+    "Double booking: the lost update in the shape of a seat",
+    "Per-seat concurrency control",
+    "A temporary hold while the customer pays",
+    "A waiting room when sales open"
+  ],
+  "steps": [
+    {
+      "title": "Two owners for the same seat",
+      "body": [
+        "The app checks whether the seat is free and, if it is, writes the booking. With 300 bookings per second across 2,000 seats, every now and then two people check the same seat at the same time, both see \"free\" and both book it.",
+        "Look at **Lost updates**: each one is a seat sold twice. One of those people will find out at the concert door."
+      ],
+      "callout": "It is the problem from the concurrency lesson, with one good difference: here the contention spreads across thousands of rows (seats), not just one."
+    },
+    {
+      "title": "Protecting each seat",
+      "body": [
+        "With contention spread out, optimistic control shines: each seat has a version, and the booking only writes if the version has not changed (`UPDATE seats SET owner = 42, version = 8 WHERE id = 17 AND version = 7`). Whoever loses the race gets \"that seat was just booked\" and picks another one.",
+        "Choose optimistic control. Double bookings disappear, and almost nobody is aborted, because two people rarely want the same seat at the same instant. A unique constraint in the database (one owner per seat and show) is the safety net underneath."
+      ],
+      "callout": "A lock would also work here, but it holds the row during the transaction. When contention is rare, the version is cheaper."
+    },
+    {
+      "title": "Holding the seat while paying",
+      "body": [
+        "Minutes pass between choosing and paying. Holding a lock all that time would block the seat and the database connections. The pattern is the **temporary hold**: record the seat as \"held until 10:05\" for that person; the payment confirms it, or the hold expires on its own and the seat goes back.",
+        "Here, simulate the mistake of keeping the transaction open during the payment (extra time with the transaction open, with a lock). Watch the waits and the errors, then go back to zero: the long wait becomes a piece of data with a deadline, not an open transaction."
+      ],
+      "callout": "Temporary holds need a process that releases the expired ones, and the confirmation has to check that the hold is still yours: idempotency and versions again."
+    },
+    {
+      "title": "Sales opening",
+      "body": [
+        "Sales open for the most anticipated concert of the year: 1,500 attempts per second, all concentrated on the best seats. The database cannot keep up, the queues overflow, and everyone gets an error, including whoever arrived first.",
+        "Turn on the **waiting room**: it only lets into the booking system a pace it can handle, and the rest waits their turn (here, they get \"please wait\" and retry). Those waiting show up as errors (a 429 with \"please wait\"), but whoever gets in books in milliseconds. Tune the entries per second until p95 is back to normal."
+      ],
+      "callout": "Real waiting rooms give each person a position in line and a signed entry token. It is rate limiting with a better experience, and with fairness: whoever arrived first gets in first."
+    },
+    {
+      "title": "Sold-out tour, the right way",
+      "body": [
+        "Sales opening: 1,200 attempts per second, no concurrency control and no waiting room.",
+        "No seat sold twice, whoever gets in can book fast, and the system confirms at least 400 bookings per second."
+      ],
+      "callout": "Protect the seat and control how many get in. How many bookings per second can the database handle at ~10 ms each with 8 connections?",
+      "goal": "No lost updates, fewer than 5% aborted bookings, p95 under 200 ms and more than 400 bookings per second."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Why does optimistic control usually work well for seats?",
+      "options": [
+        "Because seats do not change",
+        "Because contention spreads across many rows, and conflicts on the same seat at the same time are rare",
+        "Because it does not need a database",
+        "Because it is safer than a lock"
+      ],
+      "why": "With little contention per row, almost every attempt writes on the first try, without holding locks."
+    },
+    {
+      "q": "How do you hold a seat while the customer pays, without locking the database?",
+      "options": [
+        "Keep the transaction open until the payment finishes",
+        "Record a temporary hold with a deadline, which the payment confirms or which expires on its own",
+        "Hold nothing and charge later",
+        "Lock the whole table"
+      ],
+      "why": "The wait becomes a piece of data with a deadline. No lock stays open for minutes."
+    },
+    {
+      "q": "What is a waiting room for when sales open?",
+      "options": [
+        "To sell at a higher price",
+        "To let in only the pace the booking system can handle, keeping it working and the arrival order fair",
+        "To store the payments",
+        "To hide the taken seats"
+      ],
+      "why": "It is admission control: better to serve well those who get in than to serve everyone badly."
+    }
+  ]
+}

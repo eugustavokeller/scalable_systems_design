@@ -1,0 +1,86 @@
+{
+  "source": "8c5e362d",
+  "title": "Multi-tenancy and cells",
+  "summary": "Many customers on the same infrastructure: the noisy neighbor, per-tenant limits and cell-based architecture, which trades efficiency for a small blast radius.",
+  "goals": [
+    "The noisy neighbor in a shared system",
+    "Per-tenant limits and quotas",
+    "Cells: independent stacks for groups of customers",
+    "A failure’s blast radius"
+  ],
+  "steps": [
+    {
+      "title": "The noisy neighbor",
+      "body": [
+        "A SaaS serves three companies on the same fleet, each with ~60 requests per second. Sharing is efficient: one’s headroom covers another’s peak.",
+        "Until tenant C fires off a giant import, at 420 requests per second. The fleet fills up, and tenants A and B, who did nothing different, start getting errors. For them, your system went down."
+      ],
+      "callout": "In multi-tenancy, data isolation (a customer never seeing another’s data) is mandatory; performance isolation also has to be designed, or one customer becomes everyone’s problem."
+    },
+    {
+      "title": "Per-tenant quota",
+      "body": [
+        "Each tenant gets a quota: at most 120 requests per second each. Turn the limit on. C’s excess is rejected with 429 (and it can reprocess more slowly), while A and B go back to normal.",
+        "In production, quotas usually come from the plan the customer bought, and the same applies to other resources: storage, connections, queued jobs."
+      ],
+      "callout": "Large imports and reports should go to a queue with per-tenant workers, not to the same fleet that serves clicks."
+    },
+    {
+      "title": "Cells",
+      "body": [
+        "A quota solves excess load, but not a buggy deploy, poisoned data or a database going down: on the shared fleet, that hits everyone. A **cell**-based architecture splits customers into groups, and each group has a whole stack of its own (servers, database, queue). A cell with a problem only affects its own customers.",
+        "The three tenants are already distributed: A and B in cell 1, C in cell 2. A buggy deploy reaches cell 1. Watch C keep going as normal. Then try putting everyone on the shared fleet to compare: at the next bad deploy, everyone would go down together."
+      ],
+      "callout": "Deploys are then done cell by cell, like a canary at scale: the first cell to receive the version is the one with the fewest customers, or the internal ones."
+    },
+    {
+      "title": "The price of isolation",
+      "body": [
+        "Cells waste: each one needs its own headroom, and one cell’s headroom does not help another. Put tenant C, with the giant import, in an 8-slot cell: it suffers alone, because it no longer has the big fleet to absorb the peak.",
+        "It is the usual trade-off, now at scale: the efficiency of sharing against a small blast radius. Large customers usually get their own cells; small ones share."
+      ],
+      "callout": "A thin layer in front (the cell router) knows which cell each customer is in. It has to be simple and very reliable, because it is the only thing everyone shares."
+    },
+    {
+      "title": "Protect those who did nothing",
+      "body": [
+        "Everything at once: tenant C starts a giant import. Today everyone is on the shared fleet, with no quota.",
+        "Make sure A and B feel nothing, and that C can still process part of the import."
+      ],
+      "callout": "You can solve it with quotas, with cells, or with both. Also look at how much of C gets through.",
+      "goal": "A’s and B’s errors under 1%, and tenant C processing more than 100 requests per second."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "What is the noisy neighbor problem?",
+      "options": [
+        "A server with a loud fan",
+        "A tenant consuming shared resources to the point of degrading the others",
+        "A customer who sends a lot of emails to support",
+        "Network latency between zones"
+      ],
+      "why": "Without performance isolation, one customer’s load becomes other customers’ outage."
+    },
+    {
+      "q": "What is the main advantage of a cell-based architecture?",
+      "options": [
+        "It costs less",
+        "A failure in one cell only hits that cell’s customers",
+        "It eliminates the need for deploys",
+        "Every customer shares the headroom"
+      ],
+      "why": "Each cell is independent: the blast radius of a bug, an overload or bad data stays limited."
+    },
+    {
+      "q": "What is the cost of cells?",
+      "options": [
+        "None",
+        "Less efficiency: each cell needs its own headroom, which does not help the others",
+        "More latency for everyone",
+        "Customers’ data mixed together"
+      ],
+      "why": "Isolation is the opposite of sharing: you lose one part’s ability to absorb another’s peak."
+    }
+  ]
+}

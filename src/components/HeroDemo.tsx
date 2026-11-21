@@ -4,6 +4,7 @@ import { Icon } from './Icon';
 import { MetricStrip } from './Metrics';
 import { SimView } from './SimView';
 import { useSimulation } from './useSimulation';
+import { withLang, useT } from '@/i18n/react';
 
 const SCENARIO: Scenario = {
   nodes: [
@@ -14,7 +15,8 @@ const SCENARIO: Scenario = {
 };
 
 /** Demonstração viva na home: em 5 segundos o visitante já mexeu em algo. */
-export default function HeroDemo() {
+function HeroDemo() {
+  const t = useT().demo;
   const sim = useSimulation({ scenario: SCENARIO, speed: 0.4, playing: true, resetKey: 0 });
   const rps = Number(sim.simRef.current?.getParam('users', 'rps') ?? 140);
   const bDown = !!sim.simRef.current?.isDown('b');
@@ -27,7 +29,7 @@ export default function HeroDemo() {
       <div className="hero-demo__controls">
         <label className="hero-demo__slider">
           <span>
-            Tráfego <b>{rps} req/s</b>
+            {t.traffic} <b>{rps} req/s</b>
           </span>
           <input
             type="range"
@@ -41,7 +43,7 @@ export default function HeroDemo() {
         </label>
         <button type="button" className={`chaos__btn${bDown ? ' is-down' : ''}`} aria-pressed={bDown} onClick={() => sim.setDown('b', !bDown)}>
           <span className="chaos__dot" aria-hidden="true" />
-          {bDown ? 'Religar servidor B' : 'Derrubar servidor B'}
+          {bDown ? t.up : t.down}
           <Icon name={bDown ? 'reset' : 'zap'} size={14} />
         </button>
       </div>
@@ -49,3 +51,5 @@ export default function HeroDemo() {
     </div>
   );
 }
+
+export default withLang(HeroDemo);

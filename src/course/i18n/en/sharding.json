@@ -1,0 +1,114 @@
+{
+  "source": "7d36d4c6",
+  "title": "Sharding",
+  "summary": "Splitting the data across databases to scale writes, and what choosing each key’s owner costs: hot shards, migrations and searches that ask everyone.",
+  "goals": [
+    "Why replicas do not scale writes and partitions do",
+    "Range partitioning vs. hash partitioning",
+    "Hot key: the limit no partitioning solves",
+    "Consistent hashing to change the number of shards without moving everything",
+    "The cost of searches that ask every shard"
+  ],
+  "steps": [
+    {
+      "title": "Writes do not fit in one database",
+      "body": [
+        "A single database, 120 requests per second. With reads only, it copes (it handles ~160/s). Now raise the write fraction: each write costs twice as much as a read, and with half writes the database goes past its limit. Queue, timeout, errors.",
+        "In the replication lesson, the way out for reads was to copy the database. For writes that does not work: every replica has to apply **every** write, so each copy carries the same weight as the primary."
+      ],
+      "callout": "Replicas split reads. Writes only split when you split the **data**: each database takes care of a part of the keys."
+    },
+    {
+      "title": "Splitting the keys",
+      "body": [
+        "[[sharding]] gives each database a piece of the keys. A router looks at each request’s key (the user, order or product id) and sends it to its owner. Each [[shard]] only sees the writes for its own keys.",
+        "That is 200 requests/s, half of them writes: twice what one database handles. Increase the shards and watch p95 drop. With 3, each one gets a third of the load and there is room to spare. The other databases in the diagram are off and cost nothing."
+      ],
+      "callout": "The partition key is the hardest decision to undo in the system. Choose the key that shows up in almost every query."
+    },
+    {
+      "title": "Ranges and the hot shard",
+      "body": [
+        "Who owns each key? The simplest idea is [[range partitioning]]: keys 0 to 499 on shard 1, 500 to 999 on shard 2, and so on. Fetching a range of neighboring keys is easy, because they live together.",
+        "The problem is that real access is not uniform: the most used keys here are the low-numbered ones (think of sequential ids, where recent records are the most accessed). With 4 range shards, almost everything lands on shard 1. Look at the **imbalance**: the busiest shard receives more than 3× the average.",
+        "Switch to hash. [[hash partitioning]] scrambles the keys: neighbors go to different shards, and the load spreads out."
+      ],
+      "callout": "With ranges, a new shard for the most recent data becomes the hot shard on the day it comes online. Dates and increasing ids are the most dangerous keys."
+    },
+    {
+      "title": "The hottest key in the world",
+      "body": [
+        "Hashing spreads **keys**, not **accesses**. If a single key receives half the traffic (a celebrity’s account, the product on sale), it has a single owner, and that owner receives half of everything.",
+        "Raise the access skew (zipf) to 1.8. p95 shoots up and the imbalance goes past 2×. Now increase the shards: the imbalance gets **worse**, because the average drops and the hot key’s shard keeps the same load. More shards do not fix a [[hot key]]."
+      ],
+      "callout": "Ways out for a hot key: a cache in front of it, replicas of just that shard, or splitting the key (`product#1`…`product#8`) and merging on read. All of them cost complexity."
+    },
+    {
+      "title": "Adding a shard without moving everything",
+      "body": [
+        "The system grew and you go from 4 to 5 shards. With `hash % N`, a key’s owner is the remainder of the hash divided by N. Change N and the remainder of almost every key changes: **~80%** of the keys switch owners and must be copied. Move the slider and look at **Keys to migrate**.",
+        "[[consistent hashing]] puts shards and keys on a ring: each key belongs to the next shard clockwise. A new shard only takes the keys in the stretch it occupies, **~1/N** of them. Switch the strategy, go back to 4 shards and repeat the change to 5."
+      ],
+      "callout": "Each shard appears on the ring at dozens of positions (virtual nodes). With a single position, the stretches would be uneven and a new shard would take everything from a single neighbor."
+    },
+    {
+      "title": "The search that asks everyone",
+      "body": [
+        "Looking up by key is cheap: one shard answers. But \"every order above $500\" has no key. The router has to ask **every** shard and wait for the last one: that is [[scatter-gather]].",
+        "Here, 10% of reads are searches like that, and each one scans every shard in use. With 3 shards, the search takes ~260 ms at p95. Go up to 6: writes have more room, but the search gets slower (~330 ms), because now it waits for the slowest of 6. And each search becomes 6 queries."
+      ],
+      "callout": "Choose the partition key by the most frequent queries. For the others, a secondary index elsewhere (another database, a search engine) is usually better than asking everyone."
+    },
+    {
+      "title": "Choose the shards",
+      "body": [
+        "360 requests/s, half writes, access concentrated on the lowest keys and 5% of searches across all shards. Today there are 2 range shards, and everything is failing.",
+        "The budget is $2,200 per month. Too few shards cannot cope; too many blow the budget and make the search slower."
+      ],
+      "callout": "Fix the distribution before the number: with the wrong strategy, no number of shards is enough.",
+      "goal": "Errors under 1%, p95 under 500 ms, scatter search under 800 ms and a cost of up to $2,200/month."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "The primary is saturated by writes. Why does adding read replicas not fix it?",
+      "options": [
+        "Because replicas are slower than the primary",
+        "Because every replica has to apply every write, so each copy carries the same write load",
+        "Because replicas only work with a cache",
+        "Because the router does not know how to send writes to replicas"
+      ],
+      "why": "Copying data splits reads. To split writes you have to split the data: each shard receives only the writes for its keys."
+    },
+    {
+      "q": "Orders use increasing ids and the most recent are the most accessed. Which partitioning concentrates the load on a single shard?",
+      "options": ["By hash", "By id range", "Consistent hashing", "None, they all spread equally"],
+      "why": "With ranges, neighboring ids live together, so the recent (hot) ones all land on the same shard. Hashing scrambles the neighbors."
+    },
+    {
+      "q": "A single key receives 40% of the traffic. What happens when you double the number of shards?",
+      "options": [
+        "That key’s load is split across the new shards",
+        "Nothing changes for that key: it still has a single owner, and the imbalance increases",
+        "Consistent hashing distributes the key across several shards",
+        "The key starts being replicated automatically"
+      ],
+      "why": "Partitioning splits keys, not accesses to the same key. A hot key calls for a cache, replicas of that shard or splitting the key itself."
+    },
+    {
+      "q": "Why use consistent hashing instead of hash % N?",
+      "options": [
+        "Because it spreads hot keys better",
+        "Because when the number of shards changes, only ~1/N of the keys switch owners, instead of almost all",
+        "Because it eliminates searches across all shards",
+        "Because it is faster to compute"
+      ],
+      "why": "With hash % N, changing N changes almost every key’s remainder. On the ring, a new shard only takes its own stretch."
+    },
+    {
+      "q": "A search without the partition key goes to all 20 shards. What defines its latency?",
+      "options": ["The fastest shard", "The average of the shards", "The slowest of the 20 shards", "Only the router"],
+      "why": "It only finishes when the last one answers. The more shards, the higher the chance that one of them is in its tail at that moment."
+    }
+  ]
+}

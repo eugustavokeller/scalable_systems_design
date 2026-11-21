@@ -2,12 +2,16 @@
 import Site from '../layouts/Site.astro';
 import { EnterPage } from '../components/AccountPages.tsx';
 import { AuthArt } from '../components/AuthArt.tsx';
+import { dict, langOf, path } from '../i18n';
+
+const lang = langOf(Astro.url.pathname);
+const t = dict(lang);
 ---
 
-<Site title="Entrar" description="Entre na sua conta para estudar: a primeira lição e o Laboratório são grátis." noindex bare>
+<Site title={t.auth.signInTitle} description={t.auth.signInDescription} noindex bare>
   <div class="auth auth--screen">
     <div class="auth__side">
-      <a class="brand" href="/" aria-label="Sistemas que Escalam: início">
+      <a class="brand" href={path(lang, 'home')} aria-label={t.brandHome}>
         <span class="brand__mark" aria-hidden="true">
           <svg width="18" height="18" viewBox="0 0 32 32">
             <circle cx="8" cy="16" r="3.6" fill="currentColor"></circle>
@@ -16,17 +20,17 @@ import { AuthArt } from '../components/AuthArt.tsx';
             <path d="M11 14.5l9.5-5M11 17.5l9.5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"></path>
           </svg>
         </span>
-        <span class="brand__text">Sistemas que Escalam<small>SYSTEM DESIGN</small></span>
+        <span class="brand__text">{t.brand}<small>{t.brandTag}</small></span>
       </a>
-      <AuthArt />
+      <AuthArt lang={lang} />
     </div>
     <div class="auth__panel">
-      <h1 class="sr-only">Entrar</h1>
-      <EnterPage client:load />
-      <nav class="auth__legal" aria-label="Políticas">
-        <a href="/">Voltar ao início</a>
-        <a href="/termos">Termos</a>
-        <a href="/privacidade">Privacidade</a>
+      <h1 class="sr-only">{t.auth.signInTitle}</h1>
+      <EnterPage client:load lang={lang} />
+      <nav class="auth__legal" aria-label={t.nav.policies}>
+        <a href={path(lang, 'home')}>{t.nav.backHome}</a>
+        <a href={path(lang, 'terms')}>{t.nav.termsShort}</a>
+        <a href={path(lang, 'privacy')}>{t.nav.privacy}</a>
       </nav>
     </div>
   </div>

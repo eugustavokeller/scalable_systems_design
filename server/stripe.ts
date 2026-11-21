@@ -5,7 +5,11 @@ import { PRODUCT, type CheckoutInfo, type Payments, type PaymentEvent } from './
  * Stripe Checkout em modo pagamento único. Preço, meios de pagamento (cartão, Pix) e
  * cupons são configurados no painel do Stripe, não aqui.
  */
-export function stripePayments(o: { secretKey: string; webhookSecret: string; priceId: string }): Payments {
+/**
+ * Dois preços do mesmo produto (ADR 0017): `priceId` em BRL (cartão e Pix) para o português e
+ * `priceIdEn` em USD para quem compra pela versão em inglês. Sem `priceIdEn`, todos pagam `priceId`.
+ */
+export function stripePayments(o: { secretKey: string; webhookSecret: string; priceId: string; priceIdEn?: string | null }): Payments {
   // timeout curto e retries: o SDK repete com a mesma chave de idempotência, sem cobrar duas vezes
   const stripe = new Stripe(o.secretKey, { timeout: 10_000, maxNetworkRetries: 2 });
   const info = (s: Stripe.Checkout.Session): CheckoutInfo => ({
@@ -16,18 +20,19 @@ export function stripePayments(o: { secretKey: string; webhookSecret: string; pr
     currency: s.currency,
     paymentIntent: typeof s.payment_intent === 'string' ? s.payment_intent : (s.payment_intent?.id ?? null),
     product: s.metadata?.produto ?? null,
+    lang: s.metadata?.idioma === 'en' ? 'en' : 'pt',
   });
   return {
-    async createCheckout({ email, successUrl, cancelUrl }) {
+    async createCheckout({ email, successUrl, cancelUrl, lang = 'pt' }) {
       const s = await stripe.checkout.sessions.create({
         mode: 'payment',
-        line_items: [{ price: o.priceId, quantity: 1 }],
+        line_items: [{ price: lang === 'en' && o.priceIdEn ? o.priceIdEn : o.priceId, quantity: 1 }],
         customer_email: email,
         success_url: successUrl,
         cancel_url: cancelUrl,
         allow_promotion_codes: true,
-        locale: 'pt-BR',
-        metadata: { produto: PRODUCT },
+        locale: lang === 'en' ? 'en' : 'pt-BR',
+        metadata: { produto: PRODUCT, idioma: lang },
       });
       if (!s.url) throw new Error('Stripe não devolveu a URL do checkout.');
       return { url: s.url };

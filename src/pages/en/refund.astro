@@ -1,0 +1,50 @@
+---
+import Site from '../../layouts/Site.astro';
+import { POLICIES_UPDATED_EN, REFUND_DAYS, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../../lib/site';
+---
+
+<Site title="Guarantee and refunds" description={`${REFUND_DAYS}-day guarantee: if the course is not for you, we refund the full amount.`}>
+  <header class="page-head">
+    <p class="eyebrow">Policies</p>
+    <h1 class="h2">{REFUND_DAYS}-day guarantee and refunds</h1>
+  </header>
+  <article class="legal">
+    <p class="legal__updated">Updated on {POLICIES_UPDATED_EN}.</p>
+    <p class="legal__box">
+      <b>Summary:</b> if within {REFUND_DAYS} days of your purchase you decide the course is not for you, write to
+      <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> and we refund 100% of the amount. No need to explain why. This is an English
+      translation; the <a href="/reembolso" hreflang="pt-BR">Portuguese version</a> prevails if they differ.
+    </p>
+
+    <h2>How to ask</h2>
+    <ul>
+      <li>Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> from the email used for the purchase (or include that email in the message).</li>
+      <li>The {REFUND_DAYS}-day period counts from the payment confirmation.</li>
+      <li>We reply within 2 business days and request the refund from the payment processor (Stripe) the same day.</li>
+    </ul>
+
+    <h2>When the money comes back</h2>
+    <ul>
+      <li><b>Card:</b> the refund shows up on your statement within 5 to 10 business days, depending on your bank.</li>
+      <li><b>Other methods:</b> the amount goes back to the original payment method, usually within a few business days.</li>
+    </ul>
+
+    <h2>What happens to access</h2>
+    <p>
+      Access to the full course ends when the refund is made. Your account, progress and the first lesson remain available; if you want, you can delete
+      your account in <a href="/en/account">My account</a>.
+    </p>
+
+    <h2>After {REFUND_DAYS} days</h2>
+    <p>Outside the guarantee period, we review each case in good faith, especially if a technical problem prevented you from using the course. Write to support.</p>
+
+    <h2>Card disputes</h2>
+    <p>
+      Before opening a dispute with your bank, talk to us: a refund through support is faster. While a dispute is open, access to the full course is
+      suspended.
+    </p>
+
+    <h2>Seller</h2>
+    <p>{SELLER_NAME}{SELLER_DOC ? `, ${SELLER_DOC}` : ''}. Contact: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</p>
+  </article>
+</Site>

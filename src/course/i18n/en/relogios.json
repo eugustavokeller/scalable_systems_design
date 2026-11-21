@@ -1,0 +1,86 @@
+{
+  "source": "d936eb99",
+  "title": "Clocks and ordering",
+  "summary": "Clocks on different machines never agree. Why \"last write wins\" by timestamp loses data, how much NTP helps, and how versions and logical clocks order things without trusting the time.",
+  "goals": [
+    "Why clocks on different machines drift apart",
+    "Last write wins: the silent loss",
+    "Synchronizing (NTP) helps, but does not eliminate it",
+    "Ordering by version and logical clocks"
+  ],
+  "steps": [
+    {
+      "title": "The edit that went back in time",
+      "body": [
+        "Two zones edit the same documents. The database resolves conflicts the most common way: **last write wins**, and \"last\" is the one with the highest timestamp. Except the zone B server’s clock is 300 ms behind.",
+        "An edit made in zone B **after** one from zone A gets a lower timestamp and is silently discarded. Nobody sees an error. Look at **Lost updates**: real edits that vanished."
+      ],
+      "callout": "Machine clocks drift milliseconds per minute, jump when they are corrected and can even go backwards. Using time to order events across machines is betting none of that happened."
+    },
+    {
+      "title": "Synchronizing the clocks",
+      "body": [
+        "NTP keeps clocks close to the reference clock, typically within a few milliseconds on a good network, sometimes tens. Lower zone B’s skew and watch the losses drop.",
+        "They drop, but they do not reach zero while there is any difference: two edits of the same document closer together than the clock error are still ordered wrong."
+      ],
+      "callout": "Google’s Spanner uses atomic clocks and GPS, and still waits out the uncertainty margin before acknowledging each write. That is the size of the problem."
+    },
+    {
+      "title": "Ordering without a clock",
+      "body": [
+        "The way out is not to ask the clock. A single counter per document (the version in the database, or a leader that numbers the writes) gives an order everyone agrees on. There are also **logical clocks** (Lamport): each event carries a number that only grows, and whoever receives it starts using a number larger than the one it saw.",
+        "Switch to the version from a single counter. Losses go to zero. The price here is one trip to the counter per write (p95 rises a little); in systems with a leader, the leader itself does the numbering."
+      ],
+      "callout": "When two writes are truly concurrent (neither saw the other), there is no right \"last\" one. Version vectors detect that case and hand both back to the application, or a data structure (CRDT) merges them on its own."
+    },
+    {
+      "title": "So what is the clock for?",
+      "body": [
+        "Time is still useful for what tolerates error: showing \"edited 5 minutes ago\", expiring a cache, measuring duration on the same machine (with a monotonic clock, which never goes backwards). What it should not do is decide on its own which of two writes counts.",
+        "This scenario has both: the timestamp still stamps each edit to show on screen, but the order comes from the version. Notice that zone B’s skew can now be anything, with no loss."
+      ],
+      "callout": "Timeouts, leases and TTLs depend on clocks that tick at the same rate (not that show the same time). A clock that jumps can expire a lease too early, as in the leader election lesson."
+    },
+    {
+      "title": "The document editor",
+      "body": [
+        "The shared editor is losing paragraphs: both zones edit the same documents and zone B’s clock fell 400 ms behind.",
+        "Make sure no edit is lost, while keeping writes fast."
+      ],
+      "callout": "Fixing the clock shrinks the problem; changing who decides the order ends it.",
+      "goal": "No lost updates, p95 under 150 ms and no errors."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Why can \"last write wins by timestamp\" lose data without any error?",
+      "options": [
+        "Because the database rejects old writes with an error",
+        "Because a later write, on a machine whose clock is behind, gets a lower timestamp and is discarded",
+        "Because clocks are always the same",
+        "Because NTP deletes writes"
+      ],
+      "why": "The database trusts the timestamp. If the clock lies, the newer write loses to the older one, silently."
+    },
+    {
+      "q": "What does a logical clock (Lamport) guarantee?",
+      "options": [
+        "That every machine shows the same time",
+        "That, if one event caused another, the first one’s number is lower than the second’s",
+        "That there are no concurrent writes",
+        "That latency is lower"
+      ],
+      "why": "It respects causality without depending on time: whoever receives a number starts using a larger one."
+    },
+    {
+      "q": "For what kind of use is the wall clock still appropriate?",
+      "options": [
+        "Deciding which of two concurrent writes counts",
+        "Showing when something happened and expiring caches, where a small error does not matter",
+        "Ordering financial transactions across datacenters",
+        "Generating unique ids across machines without coordination"
+      ],
+      "why": "Millisecond errors do not matter for \"edited 5 minutes ago\"; they matter for deciding which data stays."
+    }
+  ]
+}

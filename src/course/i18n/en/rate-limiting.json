@@ -1,0 +1,105 @@
+{
+  "source": "a44b2922",
+  "title": "Rate limiting",
+  "summary": "How to keep a single client from consuming everyone’s capacity, and where that defense stops working.",
+  "goals": [
+    "Why an abusive client takes down the others on a shared resource",
+    "Token bucket: sustained rate and burst size",
+    "Answering 429 early instead of letting everyone suffer",
+    "Calibrating the limit and understanding when the limit key fails"
+  ],
+  "steps": [
+    {
+      "title": "One script, everyone suffers",
+      "body": [
+        "Three clients use the API comfortably, about 12 requests per second each. Then someone runs a script in a loop: 300 requests per second against an API that handles about 100.",
+        "The server does not know whose request is whose. It has a single queue, so the legitimate clients’ requests wait behind hundreds of the script’s requests, time out or get rejected. Whoever did nothing wrong pays too.",
+        "Set the script to zero on the control and watch the others go back to normal."
+      ],
+      "callout": "On a shared resource without limits, the quality of service is decided by the most aggressive client."
+    },
+    {
+      "title": "A doorman per client",
+      "body": [
+        "The [[rate limiter]] sits in front of the API and counts requests **per client** (API key, account or IP). Whoever goes over the limit immediately gets a [[429]], without consuming any server slot.",
+        "Pay attention to how you read the numbers: with the limiter on, the **overall** error rate goes up, because almost every request from the script is now rejected. That is exactly what we want. Look at p95 and goodput: the legitimate clients are being served again."
+      ],
+      "callout": "Split the metrics by client. An aggregated error rate hides whether the one failing is the attacker or your best customer."
+    },
+    {
+      "title": "Token bucket: rate and burst",
+      "body": [
+        "Each client has a bucket of tokens. The bucket fills at a fixed rate (the limit per second) up to a maximum (the **burst**). Each request spends a token; with no token, 429. This is the [[token bucket]].",
+        "Here Client A makes 8 requests/s and, every 5 s, fires a short burst of 60/s, like a screen that loads several resources at once. With a burst of 20, part of that spike is rejected. Increase the burst: the same average limit now tolerates short spikes without allowing sustained abuse."
+      ],
+      "callout": "The rate defines the allowed sustained usage; the bucket size defines how much saved-up usage the client can spend at once."
+    },
+    {
+      "title": "A limit that is too tight",
+      "body": [
+        "There is no attacker here: just the three legitimate clients, now at 15 requests/s each. The limit was set to 10/s “to be safe”, and a third of real usage turns into 429s.",
+        "From the client’s side, that is indistinguishable from a flaky API. A limit should come from real usage data (for example, a normal client’s peak, with headroom), and it usually varies by plan or type of operation."
+      ],
+      "callout": "A poorly calibrated rate limiter is an outage you configured yourself."
+    },
+    {
+      "title": "Protect whoever pays",
+      "body": [
+        "The script is back, now at 400 requests/s. The three legitimate clients make 15/s each. The limiter is off and, if you simply turn it on, the current limit of 60/s per client still lets in more than the API can handle.",
+        "The challenge only looks at the legitimate clients (the **regular** group). The overall error rate will stay high because of the script, and that is fine."
+      ],
+      "callout": "Add up what each client can send with the chosen limit and compare it with the API’s capacity (≈ 100/s).",
+      "goal": "With the script attacking, keep regular clients’ errors under 1% and their p95 under 250 ms."
+    },
+    {
+      "title": "When the attacker has many identities",
+      "body": [
+        "The limit is per key. If the attacker spreads the traffic across many keys (fake accounts, thousands of IPs), each one stays **below** the limit and gets through. Here there are six bots at 25/s each: the limiter lets in 20/s from each one, and the sum already exceeds the API’s capacity.",
+        "Try lowering the limit: to contain the bots you have to tighten it so much that the two legitimate clients start getting 429s too. Per-client rate limiting guarantees **fairness** between clients; it does not protect total capacity."
+      ],
+      "callout": "For total capacity, combine it with a global limit or load shedding on the server, autoscaling and abuse detection at the edge."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "With the rate limiter on, the API’s overall error rate went from 40% to 80%. What probably happened?",
+      "options": [
+        "The limiter is broken and should be turned off",
+        "The abusive traffic is now rejected with 429 and counts as errors; you need to look at per-client metrics",
+        "The API got slower",
+        "Legitimate clients started being blocked"
+      ],
+      "why": "Rejecting the abuser raises aggregated errors on purpose. The right question is how the legitimate clients are doing, and only per-client metrics answer that."
+    },
+    {
+      "q": "In a token bucket with a rate of 10/s and a bucket of 50, what can a client that has been idle for a minute do?",
+      "options": [
+        "Send 600 requests at once, saved up over the minute",
+        "Send up to 50 requests at once and then 10/s",
+        "Send only 10 requests per second, no exceptions",
+        "Send without limit until it gets the first 429"
+      ],
+      "why": "The bucket fills up to the maximum (50) and stops. The initial burst is limited by the bucket size; after that the refill rate applies."
+    },
+    {
+      "q": "An attack comes from 10 thousand IPs, each well below the per-IP limit. What does per-IP rate limiting do?",
+      "options": [
+        "Blocks the attack, since the total is high",
+        "Almost nothing: each key is within the limit, so you need a total-capacity defense",
+        "Lowers the limit automatically",
+        "Converts the requests into 503s"
+      ],
+      "why": "A per-key limit guarantees fairness between keys. Against distributed traffic, you bring in a global limit, load shedding, autoscaling and edge detection."
+    },
+    {
+      "q": "Why is answering 429 at the limiter better than letting the request reach the API and fail there?",
+      "options": [
+        "Because 429 is faster to type",
+        "Because the rejection happens before consuming slots, queue and connections that other clients need",
+        "Because it keeps the client from retrying",
+        "Because the API does not know how to return errors"
+      ],
+      "why": "Rejecting at the edge is cheap and preserves the API’s capacity for whoever is within the limit. Failing inside only after waiting in the queue hurts everyone."
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "source": "806d3c70",
+  "title": "How cost grows",
+  "summary": "Big O in practice: why the same query gets slow when the table grows, what an index changes, and the N+1 pattern that multiplies database round trips.",
+  "goals": [
+    "Read O(1), O(log n) and O(n) as \"how much worse it gets when data grows\"",
+    "Full scan vs. index",
+    "The cost of an index on writes",
+    "N+1: many small queries instead of one"
+  ],
+  "steps": [
+    {
+      "title": "The table grew",
+      "body": [
+        "Searching orders by customer worked well at launch. Without an index, the database reads **every** row to find the customer’s: it is a [[full scan]], and its time is proportional to the size of the table, O(n).",
+        "With 10 thousand rows, ~20 ms. Drag it to 60 thousand: p95 goes past 250 ms. At 100 thousand, each query takes 200 ms, the database cannot keep up with 50 per second and everything fails. Nothing changed in the code: only the data grew."
+      ],
+      "callout": "O(n) does not show up in tests with the development database. It shows up months later, in production, when the table has 100 times more rows."
+    },
+    {
+      "title": "An index",
+      "body": [
+        "An [[index]] (a B-tree) keeps the column sorted: finding a value takes one step per tree level, and the number of levels grows with the logarithm of the size, O(log n). From 10 thousand to 5 million rows, the tree gains only ~9 levels.",
+        "The table has 60 thousand rows and p95 is ~280 ms. Turn on the index: the query drops to ~2 ms. Now drag the table up to 5 million: p95 does not even move."
+      ],
+      "callout": "O(1) is a hash table (cache, key-value); O(log n), a tree (indexes); O(n), a scan; O(n²), a loop inside another, like a JOIN without an index. The difference between them is small with little data and huge with a lot."
+    },
+    {
+      "title": "One query per item",
+      "body": [
+        "The orders screen shows 20 orders, and for each one the code fetches the product name: 1 query for the list and 20 more, one at a time. It is the [[N+1 queries]] pattern. Each query is fast (~2 ms with an index), but each one also pays the network round trip and a slot in the database.",
+        "With 1 query per order, p95 sits at ~57 ms. Raise it to 20: ~180 ms, and the database works 20 times harder. An ORM does this without warning when you access a relationship inside a loop."
+      ],
+      "callout": "The way out is to fetch everything at once: a JOIN or a \"WHERE id IN (...)\". Same result, one trip to the database instead of 21."
+    },
+    {
+      "title": "The orders screen",
+      "body": [
+        "Production today: 2 million orders in the table, no index on the searched column, and the screen makes 25 queries per order. Nothing responds.",
+        "Use both tools from this lesson to make the screen answer fast."
+      ],
+      "callout": "One fixes each query’s O(n); the other, the number of queries. One alone is not enough.",
+      "goal": "p95 under 100 ms and errors under 1%."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "A query without an index takes 20 ms with 10 thousand rows. Roughly how long does it take with 1 million?",
+      "options": ["20 ms", "~40 ms", "~2 s", "~20 s"],
+      "why": "A scan is O(n): 100 times more rows, ~100 times more time."
+    },
+    {
+      "q": "With an index (B-tree), the table goes from 1 million to 1 billion rows. What happens to the lookup?",
+      "options": [
+        "It gets 1,000 times slower",
+        "It gains only a few more levels: it barely changes",
+        "It gets faster",
+        "It becomes O(n)"
+      ],
+      "why": "O(log n): log2 of 10⁶ ≈ 20 and of 10⁹ ≈ 30. Ten more levels for a thousand times more data."
+    },
+    {
+      "q": "A page runs 1 query to list 50 items and 1 more per item. What is the problem and the fix?",
+      "options": [
+        "Missing cache; add Redis",
+        "N+1: 51 trips to the database; fetch everything in a single query (JOIN or IN)",
+        "The database is small; switch machines",
+        "Missing index; index every column"
+      ],
+      "why": "Each trip to the database pays for network and a slot. Merging into one query trades 51 trips for one."
+    }
+  ]
+}

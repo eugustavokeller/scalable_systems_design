@@ -1,0 +1,81 @@
+{
+  "source": "4bc22d68",
+  "title": "Observability",
+  "summary": "Metrics tell you something is wrong; traces tell you where; logs tell you why. Finding the guilty service on a page that calls six, and choosing what to measure and alert on.",
+  "goals": [
+    "Metrics, logs and traces: what each one answers",
+    "Tracing a request across services",
+    "RED and USE: what to measure in each service",
+    "Alerting on the symptom, investigating by the cause"
+  ],
+  "steps": [
+    {
+      "title": "Slow, but where?",
+      "body": [
+        "The product page calls six services in parallel and waits for all of them. Users complain: sometimes the page takes almost a second. The dashboard shows a high p95, but every service appears with low utilization. None of them looks sick.",
+        "With metrics only for the whole system, you can know **that** it is slow, not **where**. Six teams look at six dashboards and each one says \"everything is normal here\"."
+      ],
+      "callout": "Low utilization does not mean a fast service. A service waiting on a lock, the disk or another network gets slow without spending CPU."
+    },
+    {
+      "title": "Following the request",
+      "body": [
+        "The gateway creates a trace id and passes it on (a header like `traceparent`) to every service called. Each service records a **span**: how long the request spent in it and whether it succeeded. Together, the spans draw the whole request.",
+        "Turn tracing on. Each card now shows the p95 and errors of its own segment. One of them stands out: that is where the page waits."
+      ],
+      "callout": "In production, you keep a sample of traces (1%, or all the slow ones and those with errors), because keeping them all is expensive. The trace id also goes into the logs: it is what ties the three sources together."
+    },
+    {
+      "title": "What to measure in each service",
+      "body": [
+        "Two short checklists cover almost everything. **RED**, for whoever serves requests: rate, errors and duration. **USE**, for each resource: utilization, saturation (queue) and errors. If a service has all six numbers, it is rarely a mystery.",
+        "The trace pointed to reviews; their log shows why: a lock in the database, which holds 8% of requests for 0.7 s. Fix it (lower the pauses to zero) and watch the whole page’s p95 drop."
+      ],
+      "callout": "Structured logs (JSON with fixed fields: trace id, user, route, duration) are queryable. Free-text logs only work for whoever reads them one by one."
+    },
+    {
+      "title": "Alert on the symptom",
+      "body": [
+        "Now shipping saturates at peak hours: 8 slots for ~10 slots’ worth of work. An alert for every metric of every service would wake someone up ten times a night, almost always for nothing.",
+        "Good alerts look at what the user feels (the page’s SLO: p95, errors, burn rate); tracing and each service’s RED are for investigating after the alert fires. Find the saturated service and give it slots."
+      ],
+      "callout": "Every alert needs a runbook: what it means, how to confirm, what to do. And after the incident, a blameless review that turns into a fix, not just a report."
+    },
+    {
+      "title": "Friday on call",
+      "body": [
+        "The alert fired: the page’s p95 is above the SLO. You have budget for more slots in **one** of the three suspect services ($20 per slot), and tracing is off.",
+        "Find out who is holding the page back and fix it without blowing the budget."
+      ],
+      "callout": "Look first, then touch. Growing the wrong service spends the budget and changes nothing.",
+      "goal": "Page p95 under 250 ms, no errors, and a cost of up to $1,300 per month."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Which tool best answers \"in which service did this slow request spend its time\"?",
+      "options": ["An aggregated CPU metric", "A distributed trace", "The load balancer log", "A load test"],
+      "why": "The trace follows one request through every service and shows how long it spent in each segment."
+    },
+    {
+      "q": "What ties a trace to the logs of the services it went through?",
+      "options": [
+        "The approximate time",
+        "The trace id propagated on every call and written in every log",
+        "The IP address",
+        "The service name"
+      ],
+      "why": "With the same id everywhere, you can go from the slow trace straight to the log lines for that request."
+    },
+    {
+      "q": "Why alert on the symptom (SLO) instead of on every internal metric?",
+      "options": [
+        "Because internal metrics do not exist",
+        "Because the symptom is what the user feels; alerts on internal metrics fire for nothing and wear out whoever is on call",
+        "Because it is cheaper",
+        "Because the SLO is measured once a month"
+      ],
+      "why": "The alert says you need to act; internal metrics and tracing help find out where."
+    }
+  ]
+}

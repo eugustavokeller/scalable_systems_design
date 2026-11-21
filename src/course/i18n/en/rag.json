@@ -1,0 +1,73 @@
+{
+  "source": "234c174a",
+  "title": "RAG: retrieve before generating",
+  "summary": "One question becomes three services in sequence: embedding, vector search and generation. Where the time goes, why exact search does not scale and when a cache avoids the GPU.",
+  "goals": [
+    "The RAG pipeline and the summed latency of each stage",
+    "Exact vector search (O(n)) vs. an approximate index",
+    "Response cache: a repeated question does not need the GPU",
+    "Reading a pipeline’s bottleneck from each stage’s resources"
+  ],
+  "steps": [
+    {
+      "title": "Where the time goes",
+      "body": [
+        "In a [[RAG]] system, the question becomes a vector (embedding), the vector database finds the most similar document passages, and the model generates the answer with those passages in the prompt. That is three calls in sequence: the latency is their **sum**.",
+        "The vector database compares the question with **all** 500 thousand vectors, an exact search. With the model, the question takes ~3.5 s. Grow the document base: the search is O(n), and with 2 million vectors it alone dominates everything."
+      ],
+      "callout": "In pipelines, look at each stage separately: the total p95 hides which one grew."
+    },
+    {
+      "title": "An approximate index",
+      "body": [
+        "Vector databases use approximate indexes ([[ANN]], such as HNSW): instead of comparing with everything, they navigate a graph to the question’s neighborhood, in time close to O(log n). The trade-off is that the answer may not be **exactly** the closest, just very likely one of the closest.",
+        "The base has 2 million vectors and the exact search takes seconds. Turn on the index: p95 drops to around 4 s, and now what dominates the time is generation in the model."
+      ],
+      "callout": "In RAG, \"approximate\" is usually good enough: the model receives several passages, and swapping the 3rd most similar for the 4th rarely changes the answer."
+    },
+    {
+      "title": "The repeated question",
+      "body": [
+        "In support and documentation, many questions repeat (\"how do I reset my password?\"). A response cache in front of the pipeline returns the ready answer, with no embedding, no search and **no GPU**.",
+        "Increase the cache. With a few hundred stored answers, a good share of questions come back in ~40 ms, and the GPU is free for new questions. The cost per million tokens served drops too."
+      ],
+      "callout": "Cached answers go stale when the documents change, and \"semantic\" caches (which accept similar questions, not identical ones) can return the answer to a different question. Define the TTL and what counts as \"the same question\"."
+    },
+    {
+      "title": "The assistant on Monday",
+      "body": [
+        "Monday morning: 6 questions per second, a base of 2 million vectors with exact search, the cache off and one GPU.",
+        "Make the assistant answer in time without buying more GPUs."
+      ],
+      "callout": "One GPU with batches of 8 handles ~4 new questions per second. Where does the rest come from?",
+      "goal": "p95 under 4.5 s and errors under 1% with 6 questions per second."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "In a RAG pipeline, embedding takes 20 ms, search 400 ms and generation 2 s. What is the question’s latency?",
+      "options": ["2 s", "~2.4 s", "400 ms", "~800 ms"],
+      "why": "The stages are sequential: the latency is the sum. Parallelizing only helps between independent stages."
+    },
+    {
+      "q": "What does an approximate index (ANN) trade for speed?",
+      "options": [
+        "Memory for disk",
+        "The guarantee of finding exactly the nearest neighbors",
+        "The vector size",
+        "The model’s quality"
+      ],
+      "why": "ANN finds very likely neighbors in near-logarithmic time, without guaranteeing the exact ones. For RAG, it is almost always enough."
+    },
+    {
+      "q": "Why does a response cache help a RAG system so much?",
+      "options": [
+        "Because it makes the vector search exact",
+        "Because a repeated question does not go through the GPU, which is the most expensive and slowest stage",
+        "Because it reduces the size of the embeddings",
+        "Because it increases the GPU batch"
+      ],
+      "why": "Generation dominates cost and latency. Every cache hit is one less generation, and frees the GPU for new questions."
+    }
+  ]
+}

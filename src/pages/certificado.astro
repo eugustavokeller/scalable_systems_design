@@ -1,14 +1,18 @@
 ---
 import Base from '../layouts/Base.astro';
 import Certificate from '../components/Certificate.tsx';
-import { CHAPTERS, LESSONS } from '../course/curriculum';
+import { chaptersIn, lessonsIn } from '../course/curriculum';
 import { toLessonInfo } from '../lib/lessonInfo';
+import { dict, langOf } from '../i18n';
+
+const lang = langOf(Astro.url.pathname);
+const t = dict(lang).cert;
 ---
 
-<Base title="Certificado" description="Certificado de conclusão do curso Sistemas que Escalam, gerado a partir do seu progresso.">
+<Base title={t.title} description={t.description}>
   <header class="page-head cert-head">
-    <p class="eyebrow">Conclusão</p>
-    <h1 class="h2">Certificado</h1>
+    <p class="eyebrow">{t.eyebrow}</p>
+    <h1 class="h2">{t.title}</h1>
   </header>
-  <Certificate client:load lessons={LESSONS.map(toLessonInfo)} chapters={CHAPTERS.map(({ id, title }) => ({ id, title }))} />
+  <Certificate client:load lang={lang} lessons={lessonsIn(lang).map(toLessonInfo)} chapters={chaptersIn(lang).map(({ id, title }) => ({ id, title }))} />
 </Base>

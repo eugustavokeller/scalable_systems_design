@@ -1,0 +1,78 @@
+{
+  "source": "c80e5fcd",
+  "title": "Project: URL shortener",
+  "summary": "An end-to-end project: estimating the load, scaling redirects with a cache, splitting writes into shards and taking click counting out of the user’s path.",
+  "goals": [
+    "Estimating load and storage before designing",
+    "Scaling reads with a cache sized by the data",
+    "Scaling writes with shards",
+    "Taking secondary work out of the path with a queue"
+  ],
+  "steps": [
+    {
+      "title": "The numbers before the design",
+      "body": [
+        "The product: shorten links and redirect whoever clicks. Start with the math. That is 10 million new links per month (~4 per second, with peaks of 250) and 100 clicks per link created: ~400 redirects per second on average, **1,000 at peak**. It is a read system, 100 to 1.",
+        "Storage: each link is ~500 bytes; in 5 years that is 600 million links, ~300 GB. It fits in a database, but not in one server’s memory. And popular links repeat a lot: a few thousand get most of the clicks.",
+        "Here is the initial version: four app instances, all reading straight from the database, which handles ~400 reads per second. See what happens at peak."
+      ],
+      "callout": "In interviews and real projects, back-of-the-envelope math (requests per second, bytes, read/write ratio) decides the architecture before any diagram."
+    },
+    {
+      "title": "Redirecting at peak",
+      "body": [
+        "The cache between the app and the database already exists, but its capacity is zero. Since clicks concentrate on a few links, a relatively small cache absorbs most reads.",
+        "Size the cache so the peak of 1,000 redirects per second passes with the database at ease."
+      ],
+      "callout": "You do not need to fit the 600 million links: only the hot ones. Raise it gradually and watch the hit rate and the database load.",
+      "goal": "p95 under 100 ms, errors under 1% and the database under 250 queries per second."
+    },
+    {
+      "title": "Creating links at peak",
+      "body": [
+        "Creating a link is a write, and writes are not solved with a cache or replicas. At the creation peak, 250 links per second, a single database cannot keep up: each shard writes ~80 per second.",
+        "The short code is a great partition key: every read and every write knows it. Split the links into shards by hash of the code."
+      ],
+      "callout": "Generating the short code without collisions is a decision too: a counter per shard, id ranges reserved per server or a hash with a check. Each one trades simplicity for coordination.",
+      "goal": "With 250 links created per second: errors under 1% and p95 under 200 ms."
+    },
+    {
+      "title": "Counting clicks without delaying the click",
+      "body": [
+        "The product team wants statistics: clicks per link, per country, per hour. The first version records each click synchronously, before redirecting. The counter takes ~40 ms and handles ~200 per second; 300 arrive.",
+        "Now the redirect, which was the fastest path in the system, depends on the counter: p95 shoots up and redirects fail. A statistic slowed down the main product."
+      ],
+      "callout": "Work the user does not expect to see right away should not be in the path of their response."
+    },
+    {
+      "title": "Clicks in a queue",
+      "body": [
+        "The redirector now just publishes the click to a queue and answers. The counter consumes at its own pace. Redirect p95 is back to tens of milliseconds.",
+        "But the queue only hides the delay if the consumers keep up on average. With 2 workers, the backlog grows until the queue fills up, and then redirects fail again. That is 300 clicks/s × 40 ms ≈ 12 busy workers: raise it to about 15 and watch the backlog go to zero. The statistics are a bit delayed, and that is acceptable for them."
+      ],
+      "callout": "A click counted twice skews the statistic: the counter needs to be idempotent (idempotency lesson)."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "10 million new links per month and 100 clicks per link. How many redirects per second, on average?",
+      "options": ["~4", "~40", "~400", "~4,000"],
+      "why": "10⁹ clicks per month ÷ ~2.6 million seconds ≈ 385 per second. The peak is usually a few times the average."
+    },
+    {
+      "q": "Why does a small cache handle the redirects of 600 million links?",
+      "options": [
+        "Because the cache compresses the links",
+        "Because clicks concentrate on a few popular links",
+        "Because links expire quickly",
+        "Because the database is only slow for writes"
+      ],
+      "why": "With concentrated access (Zipf), a few thousand links account for most clicks. The cache only needs those."
+    },
+    {
+      "q": "What is the best partition key for the links?",
+      "options": ["The creation date", "The short code", "The creator’s country", "The length of the long URL"],
+      "why": "Every read (redirect) and every write (create) uses the code. By date, the new links (the most accessed) would land on the same shard."
+    }
+  ]
+}

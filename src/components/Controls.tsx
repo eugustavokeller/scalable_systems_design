@@ -2,6 +2,8 @@ import { useId } from 'react';
 import type { Control } from '@/course/types';
 import type { Sim } from '@/lib/sim/engine';
 import type { NodeParams } from '@/lib/sim/types';
+import { intl } from '@/i18n';
+import { useLang, useT } from '@/i18n/react';
 
 interface Api {
   sim: Sim | null;
@@ -23,6 +25,7 @@ export function Switch({ checked, onChange, label, tone }: { checked: boolean; o
 
 function Slider({ c, api }: { c: Extract<Control, { type: 'slider' }>; api: Api }) {
   const id = useId();
+  const lang = useLang();
   const v = Number(api.sim?.getParam(c.node, c.param) ?? c.min);
   const pct = ((v - c.min) / (c.max - c.min)) * 100;
   return (
@@ -30,7 +33,7 @@ function Slider({ c, api }: { c: Extract<Control, { type: 'slider' }>; api: Api 
       <label htmlFor={id} className="ctl__row">
         <span className="ctl__label">{c.label}</span>
         <output className="ctl__value">
-          {v.toLocaleString('pt-BR')}
+          {v.toLocaleString(intl(lang))}
           {c.unit ? <small>{c.unit}</small> : null}
         </output>
       </label>
@@ -49,6 +52,7 @@ function Slider({ c, api }: { c: Extract<Control, { type: 'slider' }>; api: Api 
 }
 
 function Select({ c, api }: { c: Extract<Control, { type: 'select' }>; api: Api }) {
+  const t = useT();
   const raw = api.sim?.getParam(c.node, c.param);
   // muitas opções (ex.: o catálogo de máquinas): lista suspensa, sem fingir uma escolha quando não há valor
   if (c.options.length > 4) {
@@ -60,7 +64,7 @@ function Select({ c, api }: { c: Extract<Control, { type: 'select' }>; api: Api 
           value={raw == null ? '' : String(raw)}
           onChange={(e) => e.target.value && api.setParam(c.node, c.param, e.target.value as never)}
         >
-          {raw == null && <option value="">Não declarada</option>}
+          {raw == null && <option value="">{t.sim.notDeclared}</option>}
           {c.options.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
@@ -93,6 +97,7 @@ function Select({ c, api }: { c: Extract<Control, { type: 'select' }>; api: Api 
 }
 
 export function ControlList({ controls, api }: { controls: Control[]; api: Api }) {
+  const t = useT();
   const downs = controls.filter((c) => c.type === 'down');
   const rest = controls.filter((c) => c.type !== 'down');
   return (
@@ -113,7 +118,7 @@ export function ControlList({ controls, api }: { controls: Control[]; api: Api }
       })}
       {downs.length > 0 && (
         <div className="ctl">
-          <span className="ctl__label">Injetar falha</span>
+          <span className="ctl__label">{t.sim.failure}</span>
           <div className="chaos">
             {downs.map((c) => {
               const down = !!api.sim?.isDown(c.node);
@@ -127,7 +132,7 @@ export function ControlList({ controls, api }: { controls: Control[]; api: Api }
                 >
                   <span className="chaos__dot" aria-hidden="true" />
                   {c.label}
-                  <small>{down ? 'fora do ar' : 'no ar'}</small>
+                  <small>{down ? t.sim.down : t.sim.up}</small>
                 </button>
               );
             })}

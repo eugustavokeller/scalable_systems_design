@@ -1,0 +1,81 @@
+{
+  "source": "36e0f3eb",
+  "title": "Project: video streaming",
+  "summary": "Video is the heaviest traffic on the internet. Segments through the CDN, bitrate that adapts to the network, the long-tail catalog and the transcoding queue between upload and play.",
+  "goals": [
+    "Video in segments and origin bandwidth",
+    "CDN: what stays close to the viewer",
+    "Adaptive bitrate and a long-tail catalog",
+    "Transcoding as a queue of heavy work"
+  ],
+  "steps": [
+    {
+      "title": "Everyone at the origin",
+      "body": [
+        "A video is not downloaded whole: the player requests **segments** of a few seconds (HLS, DASH), each ~1 MB at 1080p. With 400 segments per second, that is ~3.2 Gbps leaving the origin, which has a 500 Mbps card.",
+        "Bandwidth runs out, each segment takes seconds to arrive, and the player keeps waiting: that is the spinning circle on screen. Look at segment p95 and the origin’s network bars."
+      ],
+      "callout": "A segment that arrives after the previous one has finished playing is a stall. That is why segment p95 matters more than the average."
+    },
+    {
+      "title": "Segments at the edge",
+      "body": [
+        "Video segments are the perfect case for a CDN: immutable (a segment never changes), requested by many people and large. Put the CDN in front of the origin.",
+        "The hit rate rises above 90%: popular videos come from the edge, and the origin only receives the first request for each segment at each edge. p95 drops to around the network time."
+      ],
+      "callout": "Since segments do not change, the TTL can be days. What changes is the playlist (the list of segments), which has a short TTL in live broadcasts."
+    },
+    {
+      "title": "Quality and the long tail",
+      "body": [
+        "Two knobs change the math. **Quality**: a 4K segment is ~4 MB, four times 1080p; a player with adaptive bitrate picks the quality the viewer’s network can handle. And the **catalog**: if the edge keeps few segments, the less-watched videos (the long tail) always go to the origin.",
+        "Increase the segment size and watch the origin get squeezed again on cache misses. Then reduce the edge’s space and watch the hit rate drop with it."
+      ],
+      "callout": "Large platforms place caches inside internet providers, with the region’s popular catalog copied overnight, because not even a public CDN can handle the bandwidth."
+    },
+    {
+      "title": "From upload to play",
+      "body": [
+        "The publisher sends a single file, but the player needs several resolutions and segments. **Transcoding** does that, and it is expensive: ~3 s of machine time per short video here, hours for a movie. It goes into a queue, with dedicated workers (often with GPUs).",
+        "2 videos arrive per second and there are 4 transcoders: they handle ~1.3 per second. The queue grows and the time until the video goes live (the job time) shoots up. Size the transcoders by Little’s Law: 2/s × 3 s = 6 in parallel, plus headroom."
+      ],
+      "callout": "Splitting the video into chunks and transcoding in parallel greatly shortens the time for a long video. It is fan-out of work, followed by joining the parts."
+    },
+    {
+      "title": "The platform live",
+      "body": [
+        "Premiere night: 500 segments per second for viewers and 1.8 new videos per second to transcode. Segments come from the origin and there are 4 transcoders.",
+        "Nobody can see the video stall, and a new video has to go live in under 8 s, without spending more than $2,000 per month."
+      ],
+      "callout": "Two independent bottlenecks: the viewers’ bandwidth and the publishers’ machines.",
+      "goal": "Segment p95 under 300 ms, time to go live (p95) under 8 s and a cost of up to $2,000 per month."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Why are video segments such a good fit for a CDN?",
+      "options": [
+        "Because they are small",
+        "Because they are immutable, large and requested by many people",
+        "Because they change every second",
+        "Because they are encrypted"
+      ],
+      "why": "Content that does not change can stay at the edge for a long time and serve thousands of viewers with a single copy."
+    },
+    {
+      "q": "What does adaptive bitrate do?",
+      "options": [
+        "Compresses the video more on the server",
+        "The player picks, segment by segment, the quality its network can handle",
+        "Increases the origin’s bandwidth",
+        "Transcodes in the browser"
+      ],
+      "why": "With several resolutions available, the player switches quality to avoid stalling when the network gets worse."
+    },
+    {
+      "q": "3 videos arrive per second and each transcode takes 10 s. At minimum, how many transcoders in parallel?",
+      "options": ["3", "10", "~30", "300"],
+      "why": "Little’s Law: 3/s × 10 s = 30 in flight at the same time. With fewer, the queue grows nonstop."
+    }
+  ]
+}

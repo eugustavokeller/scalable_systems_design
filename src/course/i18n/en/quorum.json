@@ -1,0 +1,90 @@
+{
+  "source": "595e8948",
+  "title": "Quorum",
+  "summary": "Leaderless replication: writing to and reading from several replicas at once, and how W and R decide availability, stale reads and latency.",
+  "goals": [
+    "Leaderless replication: every replica accepts writes",
+    "W and R: how many replies to wait for, and what each choice costs",
+    "Why R + W > N prevents stale reads",
+    "Quorum as a cut to the latency tail",
+    "Read repair: fixing lagging replicas on read"
+  ],
+  "steps": [
+    {
+      "title": "Writing to all of them",
+      "body": [
+        "Until now, every write went through a primary. In [[leaderless replication]], there is no primary: the coordinator sends each write to **every** replica, and each one applies it on its own.",
+        "But how many acknowledgments should it wait for before telling the client \"saved\"? The safest choice seems to be all three. At 2 s, replica 3 goes down. Watch write errors go to 100%: one acknowledgment is missing, and it will not arrive. Reads keep going fine, because each one waits for only one reply."
+      ],
+      "callout": "Waiting for every replica makes write availability that of the **worst** one. More replicas, in this mode, means more chances to stop."
+    },
+    {
+      "title": "The majority is enough",
+      "body": [
+        "With N = 3 replicas, waiting for **W = 2** acknowledgments lets one go down without stopping writes. The third one receives the write too; we just do not wait for it. Lower W to 2.",
+        "Now replica 3 goes down at 1 s and comes back at 7 s. While it was out, it missed every write in that interval, and nobody resends them on their own. When it comes back, a read with **R = 1** that lands on it returns the old value: look at **Stale reads**."
+      ],
+      "callout": "N − W is how many replicas can be out without stopping writes; N − R, the same for reads."
+    },
+    {
+      "title": "R + W > N",
+      "body": [
+        "If every acknowledged write is on at least W replicas and every read hears at least R, and **R + W > N**, the two groups always share a replica. The read takes the newest version among the replies, and that shared replica has the last acknowledged write.",
+        "Same scenario, with W = 2. Raise R to 2 (2 + 2 > 3): stale reads go to zero, even with replica 3 coming back behind. The cost is waiting for the second fastest reply instead of the first, and reads now stop if two replicas go down."
+      ],
+      "callout": "R + W > N prevents reading a value older than the last **acknowledged** write. It does not solve everything: concurrent writes to the same key still need a conflict rule, and a write that failed midway may show up in some reads and not others."
+    },
+    {
+      "title": "The slow replica",
+      "body": [
+        "Replica 3 did not go down, but it got slow: a bad disk, a noisy neighbor. With W = 3, every write waits for it, and write p95 follows the tail of the worst machine.",
+        "Lower W to 2. The coordinator answers when the two fastest acknowledge, and the slow one finishes later, with nobody waiting. Quorum is not only for tolerating failures: it **cuts the latency tail**."
+      ],
+      "callout": "Waiting for the k fastest out of N is a general defense against the tail. The same idea shows up in \"hedged\" requests: sending the same query to two servers and using the first reply."
+    },
+    {
+      "title": "Fixing on read",
+      "body": [
+        "The replica that came back stays stale until someone rewrites every key it missed. One way out is [[read repair]]: the coordinator compares the versions the replicas returned on a read and writes the newest one to those that were behind.",
+        "Here replica 3 goes down for 4 s every 12 s, with W = 2 and R = 1. Turn on read repair and compare the spike of stale reads after each return: popular keys get fixed quickly, because they are read all the time. Rare ones stay stale until someone reads them."
+      ],
+      "callout": "For keys nobody reads, leaderless databases run anti-entropy in the background, which compares replicas by summaries (Merkle trees) and copies only what differs."
+    },
+    {
+      "title": "Choose W and R",
+      "body": [
+        "Replica 3 is unstable: it goes down for 2 s every 4 s. Replica 2 is slow. The current configuration waits for every replica on writes and only one on reads.",
+        "Choose W and R so that writes and reads do not fail and no read comes back stale."
+      ],
+      "callout": "Write down the three conditions: N − W ≥ 1, N − R ≥ 1 and R + W > N. How many pairs fit with N = 3?",
+      "goal": "With replica 3 going down and coming back, write and read errors under 1% and no stale reads."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "With N = 3 replicas and W = 3, what happens to writes when a replica goes down?",
+      "options": ["They get slower", "They all fail, because one acknowledgment is missing", "They go only to the other two", "They become stale reads"],
+      "why": "W = N requires everyone to acknowledge. With one out, no write gathers the required acknowledgments."
+    },
+    {
+      "q": "N = 5. Which W and R pair guarantees every read sees the last acknowledged write and tolerates 2 replicas out on reads and writes?",
+      "options": ["W = 2, R = 2", "W = 3, R = 3", "W = 5, R = 1", "W = 1, R = 5"],
+      "why": "3 + 3 > 5, so the groups overlap; and 5 − 3 = 2 replicas can go down. W = 2, R = 2 do not overlap; W = 5 or R = 5 tolerate no failure."
+    },
+    {
+      "q": "Why does W = 2 out of 3 make writes faster than W = 3 when a replica is slow?",
+      "options": [
+        "Because the write goes to fewer replicas",
+        "Because the coordinator answers when the two fastest acknowledge, without waiting for the slow one",
+        "Because the slow replica gets turned off",
+        "Because reads get lighter"
+      ],
+      "why": "The write still goes to all three. The only difference is whom you wait for: the k-th fastest reply instead of the last."
+    },
+    {
+      "q": "A replica came back after 1 minute out. With read repair, which of its keys get fixed first?",
+      "options": ["The oldest", "The most read", "The most written", "All at the same time"],
+      "why": "Read repair only acts when someone reads the key. Popular ones get fixed quickly; rare ones depend on background anti-entropy."
+    }
+  ]
+}

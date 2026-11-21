@@ -1,0 +1,86 @@
+{
+  "source": "239b16b3",
+  "title": "Authentication at scale",
+  "summary": "Knowing who the user is on every request has a cost, and a target. Sessions in the database, in a cache or in signed tokens; passwords that are expensive on purpose; and the bot that guesses passwords.",
+  "goals": [
+    "Authentication vs. authorization",
+    "Session in the database, in a cache or a signed token (JWT)",
+    "The price of not being able to revoke a token",
+    "Login that is expensive on purpose and attempt limits"
+  ],
+  "steps": [
+    {
+      "title": "Who are you? (950 times per second)",
+      "body": [
+        "**Authentication** answers \"who are you\"; **authorization**, \"may you do this\". Both happen on every request. Here, every API call looks up the user’s session in the database before doing the real work.",
+        "That is 950 requests per second, and the sessions database handles little more than that. It becomes the bottleneck of everything: the order logic has room to spare, but every call waits in the session queue."
+      ],
+      "callout": "It is the same design as this platform: the session lives in the database, with a Redis cache in front. The trade-off between each model is exactly the one in the next steps."
+    },
+    {
+      "title": "Cache or signed token",
+      "body": [
+        "Two ways out. A session cache (Redis) answers most lookups from memory, and the database only sees the misses. Or a **signed token** (JWT): the login server signs \"this is user 42, valid until 10:15\", and each service checks the signature on its own, without asking anyone.",
+        "Try all three options. Both new ones take the database out of the path; the signed token takes out even the cache."
+      ],
+      "callout": "The price of a signed token: it is valid until it expires. If the user signs out, changes their password or gets blocked, a stolen token keeps working. That is why access tokens last minutes, with a (revocable) refresh token to renew them."
+    },
+    {
+      "title": "The bot that guesses passwords",
+      "body": [
+        "The login stores passwords with bcrypt or argon2: functions that are slow on purpose (~100 ms of CPU per attempt), so a database leak does not turn into passwords within minutes. The price is that every login attempt is expensive.",
+        "A bot tries 300 passwords per second (credential stuffing, with leaked lists from other sites). The login service fills up, and real people cannot sign in."
+      ],
+      "callout": "Passwords never go in plain text, nor in logs, nor encrypted with a key the server keeps. A slow, salted hash; the rest is just comparing."
+    },
+    {
+      "title": "Attempt limits",
+      "body": [
+        "Turn on the per-source limit: each source can try 30 logins per second (here, the bot is one source and the people are another; in real life, the limit applies per IP and per account). The bot is stopped at the limiter, before spending CPU on bcrypt, and people can sign in again.",
+        "In real life, the limit applies per IP, per account and per IP range, grows with each failure (1 s, 2 s, 4 s...), and comes together with a second factor (MFA) and alerts for attacked accounts."
+      ],
+      "callout": "An IP-only limit is not enough: bots use thousands of IPs. Also limit per attacked account, and answer the same way for \"user does not exist\" and \"wrong password\"."
+    },
+    {
+      "title": "Traffic peak",
+      "body": [
+        "A promotion: 1,200 requests per second from signed-in users, and each one looks up the session in the database. The security team requires a blocked user to lose access within seconds, so tokens valid for 15 minutes are out.",
+        "Make the API fast without giving up the ability to revoke sessions."
+      ],
+      "callout": "Of the three options, one is fast but does not revoke; another revokes but cannot keep up. And the third? Deleting the session from the cache and the database revokes immediately.",
+      "goal": "p95 under 100 ms and errors under 0.5%, with revocable sessions."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "What is the difference between authentication and authorization?",
+      "options": [
+        "None",
+        "Authentication finds out who the user is; authorization decides what they may do",
+        "Authentication is for APIs; authorization is for websites",
+        "Authorization only happens at login"
+      ],
+      "why": "First you prove the identity; then, on every action, you check that identity’s permission."
+    },
+    {
+      "q": "What is the main disadvantage of a long-lived JWT?",
+      "options": [
+        "It is slow to verify",
+        "It cannot be revoked before it expires without going back to checking some state",
+        "It does not work across services",
+        "It takes up a lot of space in the database"
+      ],
+      "why": "The token validates itself; that is what makes it fast and also impossible to cancel without a revocation list."
+    },
+    {
+      "q": "Why limit login attempts before checking the password?",
+      "options": [
+        "To save bandwidth",
+        "Because checking the password is expensive on purpose, and the attacker would make the service spend CPU on every attempt",
+        "Because the hash is fast",
+        "To keep fewer logs"
+      ],
+      "why": "The limiter stops the cheap abuse before the expensive work, also protecting whoever is really trying to sign in."
+    }
+  ]
+}

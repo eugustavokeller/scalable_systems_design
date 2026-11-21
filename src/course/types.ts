@@ -125,6 +125,8 @@ export interface Lesson {
   quiz: QuizQuestion[];
   /** Só na versão pública de uma lição paga (quiz vazio): quantas perguntas o quiz completo tem. */
   quizCount?: number;
+  /** Fora do português, sem tradução ainda: a página mostra o original com um aviso (ADR 0017). */
+  untranslated?: boolean;
 }
 
 export type ChapterId = 'fundamentos' | 'escala' | 'dados' | 'comunicacao' | 'arquitetura' | 'confiabilidade' | 'ia' | 'casos';

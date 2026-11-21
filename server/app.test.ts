@@ -202,6 +202,20 @@ describe('login por link no e-mail', () => {
     expect((await get('/api/sessao', { cookie: c })).status).toBe(302);
   });
 
+  it('em inglês (ADR 0017): e-mail, link, volta do login e erros no idioma da página', async () => {
+    expect((await post('/api/login', { email: 'en@e.co', volta: '/en/lessons/cache', lang: 'en' })).status).toBe(200);
+    const m = mails.find((x) => x.to === 'en@e.co')!;
+    expect(m.text).toContain('https://site.test/en/sign-in#t=');
+    expect(m.text).toContain('To sign in');
+    const token = m.text.match(/#t=([\w-]+)/)![1];
+    expect(await (await post('/api/login/verificar', { token })).json()).toMatchObject({ volta: '/en/lessons/cache' });
+    // sessão: as páginas do app em /en/ mandam para o login em inglês
+    const r = await get('/api/sessao', { 'x-forwarded-uri': '/en/lab' });
+    expect(r.headers.get('location')).toBe(`/en/sign-in?volta=${encodeURIComponent('/en/lab')}`);
+    // erros no idioma do cabeçalho x-lang
+    expect(await (await post('/api/login', { email: 'nada' }, { 'x-lang': 'en' })).json()).toEqual({ error: 'Invalid email.' });
+  });
+
   it('recusa e-mail inválido, POST sem JSON e excesso de tentativas', async () => {
     expect((await post('/api/login', { email: 'nada' })).status).toBe(400);
     expect((await fetch(base + '/api/login', { method: 'POST', body: 'email=a@b.co' })).status).toBe(415);

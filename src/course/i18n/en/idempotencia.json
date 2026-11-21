@@ -1,0 +1,91 @@
+{
+  "source": "e372986a",
+  "title": "Idempotency",
+  "summary": "Retries and queues deliver the same operation more than once. Where duplicates are born, and how one key per operation keeps them from becoming a double charge.",
+  "goals": [
+    "Why a retry after a timeout applies the same write twice",
+    "Idempotency key: remembering what was already done",
+    "The queue’s acknowledgment deadline and the job that runs twice",
+    "How long to remember the key, and what idempotency does not solve"
+  ],
+  "steps": [
+    {
+      "title": "Charged twice",
+      "body": [
+        "The app calls the payment API and gives up after 300 ms, retrying with backoff. Most of the time the database answers in ~120 ms. But the tail goes past 300 ms, and then the app gives up **without knowing whether the charge happened**.",
+        "It happened: the database does not know the client gave up and finishes the write. The retry arrives and charges again. Look at **Duplicate effects**: the fraction of operations applied more than once. The error panel shows 0%; the one who notices is the customer, on the bill.",
+        "Raise the timeout to 1 s. Duplicates almost disappear, but only because the database’s tail fell below the timeout. The day the database gets slow, they come back."
+      ],
+      "callout": "A timeout does not mean \"it did not happen\". It means \"I don’t know\". Every call that may be repeated must be safe to repeat."
+    },
+    {
+      "title": "One key per operation",
+      "body": [
+        "The app generates an [[idempotency key]] for each payment (a UUID) and sends the same key on every attempt. The server keeps the keys it has already applied: if a key arrives again, it answers ok **without charging again**.",
+        "Turn idempotency on in the payments database. Duplicates go to zero. Retries continue (attempts per request do not change): the operation became safe to repeat, it did not stop being repeated."
+      ],
+      "callout": "Write the key in the same transaction as the charge. If they are written separately, a failure between the two reopens the duplicate window."
+    },
+    {
+      "title": "The job that comes back before it finishes",
+      "body": [
+        "Now the work goes through a queue: the API enqueues and a worker generates the invoice in ~700 ms. The queue does not know whether the worker died or is just slow, so it waits for an acknowledgment for an [[acknowledgment deadline]]. After the deadline, it delivers the job again.",
+        "Here the deadline is 600 ms, shorter than the job itself. Almost every job goes back to the queue while still running and is delivered to another worker: two invoices, two emails. And the workers spend half their time redoing work, so the backlog grows.",
+        "Raise the deadline above the job’s tail (about 2 s) and watch the duplicates and the backlog disappear."
+      ],
+      "callout": "A deadline that is too short duplicates work; too long delays recovering the job of a worker that really died. Long jobs should extend the deadline while they run (heartbeat)."
+    },
+    {
+      "title": "Idempotent consumer",
+      "body": [
+        "Even with the right deadline, the queue delivers [[at-least-once]]: a worker that dies after sending the email and before acknowledging makes the job run again. That is why the worker itself must be idempotent: before acting, it checks whether that operation was already done.",
+        "The deadline is back at 600 ms. Turn on idempotency in the workers: duplicates go to zero. But look at the backlog and the job time: they are still bad. Idempotency prevents the repeated **effect**, not the repeated **work**. The wasted capacity only comes back with the right deadline."
+      ],
+      "callout": "\"Exactly once\" in practice is at-least-once delivery with an idempotent consumer."
+    },
+    {
+      "title": "How long to remember",
+      "body": [
+        "Keeping every key forever costs memory and disk. So they expire. But if the key expires before the last retry arrives, the retry finds a server with no memory of it and charges again.",
+        "The database is idempotent, but it remembers each key for only 100 ms. Retries with backoff arrive well after that. Raise the key TTL and find the point where duplicates disappear (here, near 800 ms): it has to cover the wait of **all** of the client’s attempts, not just the first."
+      ],
+      "callout": "Payment APIs usually keep idempotency keys for 24 hours: far beyond any retry sequence."
+    },
+    {
+      "title": "One invoice, issued once",
+      "body": [
+        "The app gives up after 300 ms and retries, and the enqueue API is slow: many orders are enqueued twice. The queue has a 600 ms deadline for 700 ms jobs. The app timeout is a product requirement and cannot change.",
+        "Make sure no invoice is issued twice and jobs finish in time."
+      ],
+      "callout": "There are two sources of duplicates. One only idempotency fixes; the other also wastes capacity.",
+      "goal": "No duplicate effects, a queue without buildup (backlog under 20) and job time (p95) under 6 s."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "The app got a timeout when charging a card. What does it know about the charge?",
+      "options": ["That it failed", "That it happened", "Nothing: it may or may not have happened", "That it will happen later"],
+      "why": "A timeout is the absence of a response. The server may have charged and the response got lost, or never received the request. Only an idempotency key makes the retry safe."
+    },
+    {
+      "q": "With an idempotency key on the server, what happens to the number of attempts per request?",
+      "options": ["It drops to 1", "It does not change: retries continue, they just do not repeat the effect", "It doubles", "It goes to zero"],
+      "why": "Idempotency does not prevent the retry, it makes it harmless. The server receives the repeat and answers without applying it again."
+    },
+    {
+      "q": "Jobs take ~700 ms and the queue’s acknowledgment deadline is 600 ms. What happens?",
+      "options": [
+        "Jobs are discarded",
+        "The queue redelivers jobs that are still running, and they run twice",
+        "Workers get faster",
+        "Nothing, the deadline only applies if the worker goes down"
+      ],
+      "why": "The queue cannot tell a slow worker from a dead one. Without an acknowledgment within the deadline, it redelivers, and the original keeps running."
+    },
+    {
+      "q": "The client makes up to 3 attempts with backoff, and the last one may arrive up to 2 s after the first. At minimum, how long should the server remember the key?",
+      "options": ["100 ms", "The duration of one attempt", "More than the 2 s of the whole attempt sequence", "It does not need to remember"],
+      "why": "If the key expires before the last attempt, that attempt finds a server with no memory of it and applies again."
+    }
+  ]
+}

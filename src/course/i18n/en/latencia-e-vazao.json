@@ -1,0 +1,106 @@
+{
+  "source": "163ddf82",
+  "title": "Latency and throughput",
+  "summary": "How long it takes and how much fits: the two measures that govern any system, and the queue that links one to the other.",
+  "goals": [
+    "Tell latency (time per request) apart from throughput (requests per second)",
+    "Read p50, p95 and p99 and understand why the average lies",
+    "Recognize the “knee” of the curve: latency explodes near 100% utilization",
+    "Use Little’s Law to size concurrency",
+    "Understand why a long queue kills useful throughput under overload"
+  ],
+  "steps": [
+    {
+      "title": "Two different questions",
+      "body": [
+        "[[latency]] answers “how long does **one** request take?”. [[throughput]] answers “how many requests does the system complete **per second**?”. They sound like the same thing, but they are not.",
+        "This server has 4 execution slots and spends ~40 ms per request. Increase the **network distance**: latency goes up, but throughput does not change, because the server is just as busy. Now increase the load: throughput follows, and latency barely moves… for now."
+      ],
+      "callout": "A wide, long highway has a lot of throughput and a lot of latency. A short, narrow street, the opposite."
+    },
+    {
+      "title": "The average lies",
+      "body": [
+        "A small fraction of requests is **heavy** (a report, a search without an index) and costs 12× more. With 3% of them, the [[percentile]] **p50** barely changes, but **p99** jumps to hundreds of milliseconds.",
+        "The average would sit around 90 ms and hide all of that. But a user who opens 20 pages per session has a good chance of hitting at least one slow one: for them, the tail **is** the experience. That is why serious targets (SLOs) are written in p95 or p99, never in averages."
+      ],
+      "callout": "Average latency is almost always the wrong metric. It hides the tail, which is exactly what hurts."
+    },
+    {
+      "title": "The knee of the curve",
+      "body": [
+        "[[utilization]] is the fraction of time the server is busy. With ~100 requests/s of capacity, 50 requests/s means 50% utilization.",
+        "Raise the load slowly, 10 at a time. Up to about 70%, latency barely moves. After that it starts doubling, and near 95% it **explodes**: any random burst of arrivals finds every slot taken and turns into a queue, and the queue has no time to drain before the next burst.",
+        "Go past 100 requests/s and the queue only grows: latency climbs to the queue limit, and the rest becomes errors."
+      ],
+      "callout": "Plan to run below ~70% utilization at peak. Headroom is not waste: it is what keeps p95 stable when traffic fluctuates."
+    },
+    {
+      "title": "Little’s Law: L = λ · W",
+      "body": [
+        "[[little's law]] says that, in steady state, the average number of requests **inside** a system (L) is the arrival rate (λ) times the time each one spends there (W). It holds for any queue: a server, a database, a supermarket checkout.",
+        "Use it backwards to find capacity: with 4 slots and 40 ms per request, the server handles at most 4 / 0.04 s = **100 requests/s**. Double the slots or halve the time and the ceiling doubles. Try both sliders with the load at 120/s.",
+        "And to size things: if you want 500 requests/s at 200 ms each, you need at least 500 × 0.2 = **100** requests in flight at the same time (connections, threads, slots in the database pool)."
+      ],
+      "callout": "Max throughput = concurrency ÷ service time. If neither changes, throughput does not change either."
+    },
+    {
+      "title": "How much can this server take?",
+      "body": [
+        "The product requires **p95 under 200 ms**. The server is receiving 110 requests/s, above capacity, and p95 is around 800 ms.",
+        "Without touching the server, find a load it can sustain within the target, and that is still useful. That number, not the theoretical “100/s”, is what goes into capacity planning."
+      ],
+      "goal": "p95 under 200 ms while successfully serving at least 45 requests/s."
+    },
+    {
+      "title": "Long queue: working for nobody",
+      "body": [
+        "To “not lose requests”, someone raised the server queue to 500. Clients give up after 2 s ([[timeout]]). At 2 s into the simulation, a peak of 150 requests/s arrives.",
+        "Watch the useful [[throughput]]: first latency rises, then it drops to zero. The server stays 100% busy, but every request it finishes has waited more than 2 s in the queue, and the client is already gone. It is wasted work.",
+        "By Little’s Law: 500 requests in the queue ÷ 100/s of capacity = 5 s of waiting. No request makes it out in time. Try lowering the load to 90/s: the queue still takes a while to drain."
+      ],
+      "callout": "A queue does not create capacity. Under overload it just turns fast errors into slow errors."
+    },
+    {
+      "title": "Fail fast to serve more",
+      "body": [
+        "Same overload: 150 requests/s against a capacity of ~100. A third of the requests **will** fail; there is no magic. The question is whether the other two thirds succeed.",
+        "With a short queue, the server rejects the excess immediately (HTTP 503) and only accepts what it can finish before the timeout. This is [[load shedding]]: the rejected client can try another server or show a fast error, and the accepted ones are served with room to spare."
+      ],
+      "callout": "Good queue size ≈ throughput × tolerable wait. For 100/s and an acceptable 100 ms wait, ~10 requests.",
+      "goal": "Bring useful throughput back to 80/s or more with p95 under 400 ms, without reducing the load."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Your API’s p50 is 80 ms and the average is 95 ms. What can you conclude about p99?",
+      "options": ["It is close to 95 ms", "It is under 100 ms", "Nothing: it could be 150 ms or 2 s", "It is twice the p50"],
+      "why": "Average and median say little about the tail. A few very slow requests barely move the average, but they define p99."
+    },
+    {
+      "q": "A server is at 92% utilization and p95 swings a lot. What is the most likely explanation?",
+      "options": [
+        "The code got slower",
+        "Near saturation, small bursts turn into queues and latency grows non-linearly",
+        "The network is congested",
+        "The server needs more memory"
+      ],
+      "why": "It is the knee of the curve: with no headroom, any spike of arrivals forms a queue, and waiting time grows much faster than utilization."
+    },
+    {
+      "q": "Each request takes 50 ms and you need 400 requests/s. At minimum, how many requests must be in flight at the same time?",
+      "options": ["8", "20", "50", "400"],
+      "why": "Little’s Law: L = λ · W = 400/s × 0.05 s = 20. With less concurrency than that, throughput does not reach 400/s."
+    },
+    {
+      "q": "Under overload, why can shrinking the server queue INCREASE useful throughput?",
+      "options": [
+        "Because the server processes faster with a short queue",
+        "Because it avoids spending work on requests whose clients already gave up on a timeout",
+        "Because it reduces memory usage",
+        "Because the load balancer starts sending less traffic"
+      ],
+      "why": "With a long queue, the wait exceeds the timeout and the server only finishes requests nobody is waiting for anymore. A short queue rejects the excess early and serves in time what it accepted."
+    }
+  ]
+}

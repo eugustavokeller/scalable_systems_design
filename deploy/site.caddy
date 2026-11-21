@@ -15,9 +15,9 @@ handle /conteudo/* {
 	file_server
 }
 
-# páginas do app: só com sessão (a lição grátis e o Laboratório também). Sem sessão, a API responde
+# páginas do app (em português e em /en/): só com sessão (a lição grátis e o Laboratório também). Sem sessão, a API responde
 # 302 para /entrar?volta=<página> e o Caddy repassa. /conta e /admin cuidam do login na própria página.
-@app path /app /app/* /licoes /licoes/* /lab /lab/* /glossario /glossario/* /progresso /progresso/* /certificado /certificado/*
+@app path /app /app/* /licoes /licoes/* /lab /lab/* /glossario /glossario/* /progresso /progresso/* /certificado /certificado/* /en/app /en/app/* /en/lessons /en/lessons/* /en/lab /en/lab/* /en/glossary /en/glossary/* /en/progress /en/progress/* /en/certificate /en/certificate/*
 handle @app {
 	forward_auth api:8787 {
 		uri /api/sessao
@@ -36,8 +36,11 @@ handle {
 	file_server
 }
 
+# página 404 no idioma do caminho (ADR 0017)
 handle_errors 404 {
 	root * /srv
+	@en path /en /en/*
+	rewrite @en /en/404/index.html
 	rewrite * /404.html
 	file_server
 }

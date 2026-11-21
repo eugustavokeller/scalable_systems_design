@@ -1,0 +1,96 @@
+{
+  "source": "80d77bff",
+  "title": "Vertical and horizontal scaling",
+  "summary": "Buying a bigger machine or more identical machines: what each path costs, where it gets stuck and what it demands from the code.",
+  "goals": [
+    "What vertical scaling buys and why the price grows faster than capacity",
+    "Why a single machine is always a single point of failure",
+    "Horizontal scaling: capacity in slices, with a load balancer in front",
+    "Why scaling horizontally requires stateless servers",
+    "Sizing with one spare machine (N+1)"
+  ],
+  "steps": [
+    {
+      "title": "A server at its limit",
+      "body": [
+        "The product grew. The single server (4 cores, ~40 ms per request) handles about 100 requests/s, and peak traffic already reached 90.",
+        "Drag the load to 150 or 200, what marketing promises for next month. The server’s resources show the CPU pinned at 100%: no setting will save it, capacity is missing. The two ways out are a **bigger** machine or **more** machines."
+      ]
+    },
+    {
+      "title": "Vertical scaling: a bigger machine",
+      "body": [
+        "[[vertical scaling]] means replacing the server with a stronger one: 16 cores instead of 4, a newer-generation CPU (30 ms per request instead of 40). By Little’s Law, the ceiling rises from ~100 to 16 / 0.03 s ≈ **530 requests/s**.",
+        "The big advantage: **nothing changes in the code**. No load balancer, no shared session, no network between the parts. For many systems, it is the right first step.",
+        "Now look at the cost: 4× the capacity for almost 8× the price. In the cloud, the price per core rises on big machines, and the giant ones cost even more. Take the load to 600/s: there is one last size in the catalog, and after it there is nowhere to go."
+      ],
+      "callout": "Vertical scaling has a physical ceiling and a superlinear price. It buys time, not a strategy."
+    },
+    {
+      "title": "All eggs in one basket",
+      "body": [
+        "The big machine handles the traffic, but it is still **one**. Turn it off: a kernel panic, a system update, a disk failure, and 100% of users see errors.",
+        "It is a [[single point of failure]]. For redundancy, you would need a second identical machine, idle, waiting: another $1,100 per month to do nothing most of the time."
+      ],
+      "callout": "Planned maintenance is downtime too. With a single machine, every kernel deploy is a window of unavailability."
+    },
+    {
+      "title": "Horizontal scaling: more identical machines",
+      "body": [
+        "[[horizontal scaling]] means adding ordinary machines behind a [[load balancer]]. Four 4-core servers give ~400 requests/s for **$580** (4 × 140 + 20 for the load balancer), almost half the price of the big machine.",
+        "Take a server down: with [[health check]] on, the load balancer pulls it from the pool and you lose 25% of capacity, not 100%. Take two down with the load at 300/s and see what happens when the headroom runs out.",
+        "Need more? Add another machine. Cost grows linearly, and the ceiling becomes whatever comes next (database, network), not the size of one server."
+      ]
+    },
+    {
+      "title": "The price: stateless servers",
+      "body": [
+        "The load balancer sends each request to any server. If the shopping cart was kept in Server A’s memory, the next request, which landed on B, finds an empty cart. And if A goes down, the cart dies with it.",
+        "That is why horizontal scaling requires [[stateless]] servers: nothing that matters stays in local memory or disk. Sessions go to shared storage (Redis, a database) or to a signed token on the client itself; uploaded files go to object storage.",
+        "With that, any server serves any request, and machines can be born and die at any time. Turn servers off at will: with shared state, the user would notice nothing but a bit more latency."
+      ],
+      "callout": "“Sticky sessions” (pinning the user to a server) hide the problem, but unbalance the load and lose the session when the server goes down."
+    },
+    {
+      "title": "Surviving a crash at peak",
+      "body": [
+        "A peak of 240 requests/s. Three servers (A, B, C) handle it, at 80% utilization. But at 2 s **Server A goes down**, and two servers cannot hold 240/s.",
+        "D and E are already provisioned, but turned off. Turn on the minimum needed so that losing one machine does not take the service down. This is sizing with [[n+1]]: the capacity you need **plus one** spare machine. Vertically, the same guarantee would cost a second $1,100 machine; here it costs $140."
+      ],
+      "callout": "For every machine that is on, ask: if it goes down now, can the others handle the peak below ~80% utilization?",
+      "goal": "With Server A down, keep p95 < 250 ms and errors < 0.5%."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "What is the main advantage of vertical scaling over horizontal?",
+      "options": [
+        "It costs less per unit of capacity",
+        "It requires no changes to the architecture or the code",
+        "It eliminates the single point of failure",
+        "It has no growth limit"
+      ],
+      "why": "Swapping for a bigger machine is transparent to the application. But the price grows faster than capacity, there is a ceiling and the machine is still a single one."
+    },
+    {
+      "q": "You have 4 servers behind a load balancer and one goes down. With health checks, how much capacity is lost?",
+      "options": ["All of it", "About 25%", "None, the others compensate automatically", "About 50%"],
+      "why": "Each server is a slice of capacity. Losing one of four takes away 25%, and the service stays up if the other three have headroom to absorb the load."
+    },
+    {
+      "q": "After scaling horizontally, users complain they get logged out at random. Most likely cause?",
+      "options": [
+        "The load balancer is using round robin",
+        "The session is stored in each server’s memory",
+        "The servers have high CPU",
+        "Health checks are missing"
+      ],
+      "why": "If the session lives in local memory, a request that lands on another server does not find it. The fix is to make the server stateless and keep the session in shared storage."
+    },
+    {
+      "q": "The peak requires 3 servers. How many should you keep on to tolerate losing one?",
+      "options": ["3", "4", "6", "1 bigger one"],
+      "why": "N+1: the capacity you need plus one spare machine. With 4, losing any one still leaves the 3 you need."
+    }
+  ]
+}

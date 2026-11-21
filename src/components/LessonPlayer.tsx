@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CHAPTERS, LESSONS, getLesson, neighbors } from '@/course/curriculum';
+import { chaptersIn, getLesson, lessonsIn, neighbors } from '@/course/curriculum';
+import { decimal, dict, lessonPath, path, type Lang } from '@/i18n';
+import { withLang, useLang } from '@/i18n/react';
 import { playerHoldMs, type Challenge, type Lesson, type StepKind } from '@/course/types';
 import { progress, useProgress } from '@/lib/progress';
 import { useAccount } from '@/lib/account';
@@ -9,9 +11,12 @@ import { toLessonInfo } from '@/lib/lessonInfo';
 import { MISSIONS } from '@/course/missions';
 import '@/styles/game.css';
 
-const COURSE = LESSONS.map(toLessonInfo);
-const gameNow = () =>
-  computeGame(progress.get(), COURSE, { chapters: CHAPTERS.map(({ id, title }) => ({ id, title })), missionIds: MISSIONS.map((m) => m.id) });
+const gameNow = (lang: Lang) =>
+  computeGame(progress.get(), lessonsIn(lang).map(toLessonInfo), {
+    chapters: chaptersIn(lang).map(({ id, title }) => ({ id, title })),
+    missionIds: MISSIONS.map((m) => m.id),
+    lang,
+  });
 import { Paywall } from './Paywall';
 import type { Snapshot } from '@/lib/sim/types';
 import { ControlList } from './Controls';
@@ -25,18 +30,19 @@ import { SimView } from './SimView';
 import { ResourceBars } from './Resources';
 import { SPEEDS, useSimulation } from './useSimulation';
 
-export const KIND: Record<StepKind, { label: string; icon: string }> = {
-  problema: { label: 'Problema', icon: 'alert' },
-  solucao: { label: 'Solução', icon: 'sparkles' },
-  tecnica: { label: 'Técnica', icon: 'wrench' },
-  experimento: { label: 'Experimento', icon: 'flask' },
-  desafio: { label: 'Desafio', icon: 'target' },
+/** Ícone de cada tipo de passo (o nome vem do dicionário: t.lesson.kind). */
+export const KIND: Record<StepKind, { icon: string }> = {
+  problema: { icon: 'alert' },
+  solucao: { icon: 'sparkles' },
+  tecnica: { icon: 'wrench' },
+  experimento: { icon: 'flask' },
+  desafio: { icon: 'target' },
 };
 
 const CALLOUT = {
-  alerta: { label: 'Atenção', icon: 'alert' },
-  dica: { label: 'Dica', icon: 'bulb' },
-  ideia: { label: 'Ideia-chave', icon: 'sparkles' },
+  alerta: { icon: 'alert' },
+  dica: { icon: 'bulb' },
+  ideia: { icon: 'sparkles' },
 };
 
 function useChallenge(ch: Challenge | undefined, snap: Snapshot | null, resetKey: unknown, onSolve: () => void) {
@@ -74,29 +80,35 @@ function useChallenge(ch: Challenge | undefined, snap: Snapshot | null, resetKey
  * Acesso pago: no site público, os passos pagos chegam como stubs (só título). Para quem tem acesso,
  * a lição completa é carregada de /conteudo/<slug>.js, que o servidor só entrega com sessão válida.
  */
-function useFullLesson(base: Lesson, access: boolean): { lesson: Lesson | null; failed: boolean } {
+function useFullLesson(base: Lesson, access: boolean, lang: Lang): { lesson: Lesson | null; failed: boolean } {
   const needsFull = base.steps.some((s) => s.locked);
   const [state, setState] = useState<{ lesson: Lesson | null; failed: boolean }>({ lesson: null, failed: false });
   useEffect(() => {
     if (!needsFull || !access || state.lesson) return;
     let alive = true;
-    import(/* @vite-ignore */ `/conteudo/${base.slug}.js`)
+    // a versão traduzida vem pronta de /conteudo/<idioma>/<slug>.js (scripts/split-lessons.mjs)
+    const file = lang === 'pt' || base.untranslated ? `/conteudo/${base.slug}.js` : `/conteudo/${lang}/${base.slug}.js`;
+    import(/* @vite-ignore */ file)
       .then((m: { lesson?: Lesson }) => alive && m.lesson && setState({ lesson: m.lesson, failed: false }))
       .catch(() => alive && setState({ lesson: null, failed: true }));
     return () => {
       alive = false;
     };
-  }, [needsFull, access, base.slug, state.lesson]);
+  }, [needsFull, access, base.slug, base.untranslated, lang, state.lesson]);
   return state;
 }
 
-export default function LessonPlayer({ slug }: { slug: string }) {
-  const base = getLesson(slug)!;
+function LessonPlayer({ slug }: { slug: string }) {
+  const lang = useLang();
+  const T = dict(lang);
+  const t = T.lesson;
+  const base = getLesson(slug, lang)!;
   const account = useAccount();
-  const full = useFullLesson(base, account.access);
+  const full = useFullLesson(base, account.access, lang);
   const lesson = full.lesson ?? base;
-  const chapter = CHAPTERS.find((c) => c.id === lesson.chapter)!;
-  const { next } = neighbors(slug);
+  const chapter = chaptersIn(lang).find((c) => c.id === lesson.chapter)!;
+  const { next } = neighbors(slug, lang);
+  const all = lessonsIn(lang);
   const total = lesson.steps.length;
   const [index, setIndex] = useState(0); // total = quiz
   const [runs, setRuns] = useState(0);
@@ -204,7 +216,7 @@ export default function LessonPlayer({ slug }: { slug: string }) {
     sim.snap
       ? step.watch
           .slice(0, 3)
-          .map((k) => `${metricDef(k).label}: ${metricDef(k).fmt(metricValue(sim.snap!, k))}`)
+          .map((k) => `${metricDef(k, lang).label}: ${metricDef(k, lang).fmt(metricValue(sim.snap!, k))}`)
           .join(', ')
       : '';
   const summaryRef = useRef(summary);
@@ -220,7 +232,7 @@ export default function LessonPlayer({ slug }: { slug: string }) {
 
   return (
     <div className="player" style={{ ['--chapter' as string]: chapter.hue }}>
-      <nav className="steps" aria-label="Passos da lição">
+      <nav className="steps" aria-label={t.stepsNav}>
         {lesson.steps.map((s, i) => {
           const seen = (prog.seen[slug] ?? -1) >= i;
           return (
@@ -236,7 +248,7 @@ export default function LessonPlayer({ slug }: { slug: string }) {
               <span className="steps__label">
                 <Icon name={isLocked(i) ? 'lock' : KIND[s.kind].icon} size={13} stroke={2} />
                 {s.title}
-                {isLocked(i) && <span className="sr-only"> (curso completo)</span>}
+                {isLocked(i) && <span className="sr-only">{t.lockedSr}</span>}
               </span>
             </button>
           );
@@ -245,12 +257,12 @@ export default function LessonPlayer({ slug }: { slug: string }) {
           type="button"
           className={`steps__item steps__item--quiz${onQuiz ? ' is-current' : ''}${prog.done[slug] ? ' is-seen' : ''}${isLocked(total) ? ' is-locked' : ''}`}
           onClick={() => go(total)}
-          title={isLocked(total) ? 'Quiz final (curso completo)' : 'Quiz final'}
+          title={isLocked(total) ? t.quizLocked : t.quizTitle}
         >
           <span className="steps__bar" />
           <span className="steps__label">
             <Icon name={isLocked(total) ? 'lock' : 'check'} size={13} stroke={2.2} />
-            Quiz
+            {t.quiz}
           </span>
         </button>
       </nav>
@@ -259,16 +271,16 @@ export default function LessonPlayer({ slug }: { slug: string }) {
         <Paywall remaining={total - PREVIEW_STEPS} email={account.email} loading={account.status === 'loading' || loadingFull} />
       ) : onQuiz ? (
         <section className="card quizcard">
-          <p className="eyebrow">Revisão · {lesson.quiz.length} perguntas</p>
-          <h2 className="h2">O que ficou?</h2>
-          <p className="lead">Responda sem voltar nos passos. Errar aqui é barato, em produção não é.</p>
+          <p className="eyebrow">{t.review(lesson.quiz.length)}</p>
+          <h2 className="h2">{t.whatStuck}</h2>
+          <p className="lead">{t.quizLead}</p>
           {finished === null ? (
             <Quiz
               questions={lesson.quiz}
               onFinish={(score) => {
-                const before = gameNow();
+                const before = gameNow(lang);
                 progress.finish(slug, score);
-                setGained(gameDelta(before, gameNow()));
+                setGained(gameDelta(before, gameNow(lang)));
                 setFinished(score);
               }}
             />
@@ -277,16 +289,17 @@ export default function LessonPlayer({ slug }: { slug: string }) {
               <div className="finish__badge">
                 <Icon name="check" size={28} stroke={2.4} />
               </div>
-              <h3>Lição concluída</h3>
+              <h3>{t.done}</h3>
               <p>
-                {finished}/{lesson.quiz.length} no quiz.
+                {t.score(finished, lesson.quiz.length)}
                 {gained && gained.xp > 0 ? ` +${gained.xp} XP.` : ''}
               </p>
               {gained && (gained.levelUp || gained.badges.length > 0) && (
-                <ul className="game-gain" aria-label="Conquistas novas">
+                <ul className="game-gain" aria-label={t.newBadges}>
                   {gained.levelUp && (
                     <li className="game-gain__level">
-                      Nível novo: <b>{gained.levelUp}</b>
+                      {t.newLevel}
+                      <b>{gained.levelUp}</b>
                     </li>
                   )}
                   {gained.badges.map((b) => (
@@ -300,22 +313,23 @@ export default function LessonPlayer({ slug }: { slug: string }) {
                 </ul>
               )}
               <div className="finish__actions">
-                {LESSONS.every((l) => prog.done[l.slug]) && (
-                  <a className="btn btn--primary" href="/certificado">
-                    Curso concluído: ver certificado
+                {all.every((l) => prog.done[l.slug]) && (
+                  <a className="btn btn--primary" href={path(lang, 'certificate')}>
+                    {t.certificate}
                   </a>
                 )}
                 {next ? (
-                  <a className="btn btn--primary" href={`/licoes/${next.slug}`}>
-                    Próxima: {next.title} <Icon name="right" size={16} />
+                  <a className="btn btn--primary" href={lessonPath(lang, next.slug)}>
+                    {t.nextLesson}
+                    {next.title} <Icon name="right" size={16} />
                   </a>
                 ) : (
-                  <a className="btn btn--primary" href="/lab">
-                    Abrir o laboratório <Icon name="flask" size={16} />
+                  <a className="btn btn--primary" href={path(lang, 'lab')}>
+                    {t.openLab} <Icon name="flask" size={16} />
                   </a>
                 )}
-                <a className="btn" href="/app#curso">
-                  Ver o curso
+                <a className="btn" href={`${path(lang, 'app')}#curso`}>
+                  {t.seeCourse}
                 </a>
               </div>
             </div>
@@ -323,31 +337,31 @@ export default function LessonPlayer({ slug }: { slug: string }) {
         </section>
       ) : (
         <div className="player__grid">
-          <section className="card stage" ref={stageRef} aria-label="Simulação">
+          <section className="card stage" ref={stageRef} aria-label={t.simulation}>
             <div className="stage__bar">
               <div className="stage__status">
                 <span className={`live${playing ? ' is-on' : ''}`} />
-                {playing ? 'Simulando' : 'Pausado'}
-                {sim.snap && <span className="stage__clock">t = {(sim.snap.t / 1000).toFixed(1).replace('.', ',')} s</span>}
+                {playing ? t.simulating : t.paused}
+                {sim.snap && <span className="stage__clock">t = {decimal(lang, sim.snap.t / 1000, 1)} s</span>}
               </div>
               <div className="stage__tools">
-                <button type="button" className="iconbtn" onClick={() => setPlaying((p) => !p)} title={playing ? 'Pausar (espaço)' : 'Continuar (espaço)'}>
+                <button type="button" className="iconbtn" onClick={() => setPlaying((p) => !p)} title={playing ? t.pause : t.resume}>
                   <Icon name={playing ? 'pause' : 'play'} size={15} />
                 </button>
-                <div className="segmented segmented--sm" role="radiogroup" aria-label="Velocidade">
-                  {SPEEDS.map((s) => (
-                    <button key={s.v} type="button" role="radio" aria-checked={speed === s.v} className={speed === s.v ? 'is-on' : ''} title={s.title} onClick={() => setSpeed(s.v)}>
-                      {s.label}
+                <div className="segmented segmented--sm" role="radiogroup" aria-label={t.speed}>
+                  {SPEEDS.map((s, i) => (
+                    <button key={s.v} type="button" role="radio" aria-checked={speed === s.v} className={speed === s.v ? 'is-on' : ''} title={T.sim.speeds[i] ?? s.title} onClick={() => setSpeed(s.v)}>
+                      {lang === 'pt' ? s.label : s.label.replace(',', '.')}
                     </button>
                   ))}
                 </div>
-                <button type="button" className="iconbtn" onClick={() => sim.fastForward(10_000)} title="Pular 10 s de simulação">
+                <button type="button" className="iconbtn" onClick={() => sim.fastForward(10_000)} title={t.skip}>
                   <Icon name="zap" size={15} />
                 </button>
-                <button type="button" className="iconbtn" onClick={() => setRuns((r) => r + 1)} title="Reiniciar o passo (R)">
+                <button type="button" className="iconbtn" onClick={() => setRuns((r) => r + 1)} title={t.restart}>
                   <Icon name="reset" size={15} />
                 </button>
-                <button type="button" className="iconbtn" onClick={toggleFullscreen} title="Tela cheia (F)">
+                <button type="button" className="iconbtn" onClick={toggleFullscreen} title={t.fullscreen}>
                   <Icon name="expand" size={15} />
                 </button>
               </div>
@@ -363,35 +377,35 @@ export default function LessonPlayer({ slug }: { slug: string }) {
                 epoch={sim.epoch}
                 speed={speed}
                 highlight={step.highlight}
-                ariaLabel={`Diagrama: ${step.title}`}
+                ariaLabel={t.diagram(step.title)}
                 compactOnMobile
               />
             </div>
             <p className="stage__hint" aria-hidden="true">
-              Arraste o diagrama para o lado para ver tudo →
+              {t.scrollHint}
             </p>
             {sim.events.length > 0 && (
               <ol className="ticker" aria-live="polite">
                 {sim.events.slice(-3).map((e, i) => (
                   <li key={`${e.at}-${i}`}>
-                    <span>t+{(e.at / 1000).toFixed(1).replace('.', ',')} s</span> {e.label}
+                    <span>t+{decimal(lang, e.at / 1000, 1)} s</span> {e.label}
                   </li>
                 ))}
               </ol>
             )}
             <div className="legend" aria-hidden="true">
-              <span><i className="lg lg--read" />pedido</span>
-              <span><i className="lg lg--write" />escrita</span>
-              <span><i className="lg lg--heavy" />pesado</span>
-              <span><i className="lg lg--ok" />resposta</span>
-              <span><i className="lg lg--fail" />erro</span>
+              <span><i className="lg lg--read" />{t.legend.req}</span>
+              <span><i className="lg lg--write" />{t.legend.write}</span>
+              <span><i className="lg lg--heavy" />{t.legend.heavy}</span>
+              <span><i className="lg lg--ok" />{t.legend.ok}</span>
+              <span><i className="lg lg--fail" />{t.legend.fail}</span>
             </div>
           </section>
 
           <aside className="card narrative" key={index}>
             <p className={`kind kind--${step.kind}`}>
               <Icon name={KIND[step.kind].icon} size={14} stroke={2} />
-              {KIND[step.kind].label}
+              {t.kind[step.kind]}
               <span className="kind__count">
                 {index + 1} / {total}
               </span>
@@ -399,15 +413,15 @@ export default function LessonPlayer({ slug }: { slug: string }) {
             <h2 className="narrative__title">{step.title}</h2>
             <div className="prose">
               {step.body.map((p, i) => (
-                <p key={i}>{rich(p)}</p>
+                <p key={i}>{rich(p, lang)}</p>
               ))}
             </div>
             {step.callout && (
               <div className={`callout callout--${step.callout.kind}`}>
                 <Icon name={CALLOUT[step.callout.kind].icon} size={16} />
                 <div>
-                  <b>{CALLOUT[step.callout.kind].label}</b>
-                  <p>{rich(step.callout.text)}</p>
+                  <b>{t.callout[step.callout.kind]}</b>
+                  <p>{rich(step.callout.text, lang)}</p>
                 </div>
               </div>
             )}
@@ -416,10 +430,10 @@ export default function LessonPlayer({ slug }: { slug: string }) {
               <div className={`challenge${ch.solved ? ' is-solved' : ''}`}>
                 <div className="challenge__head">
                   <Icon name={ch.solved ? 'check' : 'target'} size={16} stroke={2.2} />
-                  <b role={ch.solved ? 'status' : undefined}>{ch.solved ? 'Desafio cumprido' : 'Desafio'}</b>
-                  {challengeDone && !ch.solved && <span className="chip chip--good">já feito</span>}
+                  <b role={ch.solved ? 'status' : undefined}>{ch.solved ? t.challengeDone : t.challenge}</b>
+                  {challengeDone && !ch.solved && <span className="chip chip--good">{t.alreadyDone}</span>}
                 </div>
-                <p>{rich(step.challenge.goal)}</p>
+                <p>{rich(step.challenge.goal, lang)}</p>
                 <ul className="challenge__conds">
                   {step.challenge.conditions.map((c, i) => (
                     <li key={i} className={ch.pass[i] ? 'is-pass' : ''}>
@@ -429,13 +443,13 @@ export default function LessonPlayer({ slug }: { slug: string }) {
                   ))}
                 </ul>
                 {!ch.solved && (
-                  <div className="challenge__hold" aria-label="Estabilidade">
+                  <div className="challenge__hold" aria-label={t.hold}>
                     <span style={{ width: `${ch.held * 100}%` }} />
                   </div>
                 )}
                 {!ch.solved && (
                   <button type="button" className="linkbtn" onClick={applySolution}>
-                    Mostrar uma solução
+                    {t.showSolution}
                   </button>
                 )}
               </div>
@@ -446,7 +460,7 @@ export default function LessonPlayer({ slug }: { slug: string }) {
               return (
                 <div key={id} className="tryit">
                   <ResourceBars
-                    title={`Recursos · ${node?.label ?? id}`}
+                    title={t.resources(node?.label ?? id)}
                     metrics={sim.snap?.nodes[id]}
                     params={sim.simRef.current?.node(id)?.p ?? node?.params ?? {}}
                   />
@@ -456,17 +470,17 @@ export default function LessonPlayer({ slug }: { slug: string }) {
 
             {step.controls && step.controls.length > 0 && (
               <div className="tryit">
-                <p className="eyebrow">Experimente</p>
+                <p className="eyebrow">{t.tryIt}</p>
                 <ControlList controls={step.controls} api={api} />
               </div>
             )}
 
             <div className="narrative__nav">
               <button type="button" className="btn" onClick={() => go(index - 1)} disabled={index === 0}>
-                <Icon name="left" size={16} /> Anterior
+                <Icon name="left" size={16} /> {t.back}
               </button>
               <button type="button" className="btn btn--primary" onClick={() => go(index + 1)}>
-                {index === total - 1 ? 'Ir para o quiz' : 'Próximo'} <Icon name="right" size={16} />
+                {index === total - 1 ? t.toQuiz : t.forward} <Icon name="right" size={16} />
               </button>
             </div>
           </aside>
@@ -479,3 +493,5 @@ export default function LessonPlayer({ slug }: { slug: string }) {
     </div>
   );
 }
+
+export default withLang(LessonPlayer);

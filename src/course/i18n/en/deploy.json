@@ -1,0 +1,94 @@
+{
+  "source": "28d39f19",
+  "title": "Deploys without downtime",
+  "summary": "Every new version is a small planned failure. Replacing servers gradually, draining before shutting down, having headroom for the switch and releasing the new version to a canary first.",
+  "goals": [
+    "Why restarting everything at once is an outage",
+    "Rolling deploys and connection draining",
+    "Capacity during the switch: headroom or an extra server",
+    "Canary: limiting the damage of a bad version"
+  ],
+  "steps": [
+    {
+      "title": "A deploy is an outage",
+      "body": [
+        "The team deploys all the time: as soon as one finishes, the next one starts. The fleet has 4 servers, and each takes 4 s to restart with the new version. Today the deploy restarts **all 4 at once**.",
+        "The system has an [[slo]] of 99% good requests. Look at the **burn rate**: the error budget goes away dozens of times faster than allowed, from deploys alone. No bug, no machine failure."
+      ],
+      "callout": "When deploys are frequent, planned unavailability becomes most of the unavailability."
+    },
+    {
+      "title": "One at a time",
+      "body": [
+        "A [[rolling deploy]] replaces the servers in waves. With one at a time, there are always three serving, and three can handle 240 requests per second.",
+        "Lower it to 1 server at a time. Errors drop a lot, but not to zero: the LB keeps sending a quarter of the requests to the server that is restarting, and those in flight die with the process."
+      ],
+      "callout": "Health checks help, but only after a few failures in a row. The LB needs to know **before** the server leaves."
+    },
+    {
+      "title": "Drain before shutting down",
+      "body": [
+        "[[draining]] means telling the LB first: the server leaves the rotation, finishes what it is doing and only then restarts. When it comes back, it rejoins the rotation.",
+        "Turn draining on. Errors go practically to zero and the burn rate stays under 1. In practice, this is the process handling the shutdown signal (SIGTERM) calmly: stop accepting, wait for open requests, exit."
+      ],
+      "callout": "Database changes need the same care. During the rolling deploy, the old and new versions run together, so the schema must serve both: add first (expand), migrate, and only remove what is old in a later deploy (contract)."
+    },
+    {
+      "title": "No headroom for the switch",
+      "body": [
+        "The load rose to 360 requests per second. With all 4 servers, there is still a bit of room. During the deploy, with one restarting, three are left, which handle ~300. Each wave becomes a small overload: queue, latency and errors.",
+        "Turn on an extra server during the deploy: it joins with the new version before the first wave and leaves at the end. The fleet never drops below 4. It is orchestrators’ \"max surge\", and it only costs while the deploy runs."
+      ],
+      "callout": "Blue-green takes the idea to the extreme: a whole new fleet comes up next to the old one, and the LB switches all traffic at once. Rolling back is switching again. The price is twice the machines during the switch."
+    },
+    {
+      "title": "Canary",
+      "body": [
+        "Now the new version has a bug: it rejects 20% of requests. Without protection, the rolling deploy spreads it to the whole fleet, and one in five requests fails until someone notices.",
+        "Turn on the **canary**: the new version goes first to a single server, and the deploy watches its errors for 2 s. If they go past 1%, the version is rolled back and the deploy stops. The bug still hits part of that server’s traffic, for a few seconds, but not the fleet."
+      ],
+      "callout": "A canary only works with a metric that says \"worse than before\". That is why it usually goes hand in hand with the SLO: the rollback criterion is the same number you promise."
+    },
+    {
+      "title": "Friday, 360 requests per second",
+      "body": [
+        "High load (360/s), deploying everything at once, no draining, and a new version that rejects 10% of requests. The error budget is melting.",
+        "Configure the deploy so the SLO is met again with room to spare."
+      ],
+      "callout": "There are four ideas from this lesson, and each one removes a piece of the errors: small waves, draining, extra capacity and a canary.",
+      "goal": "Burn rate under 1 and p95 under 300 ms."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "In a rolling deploy of 10 servers, one at a time, with the system at 95% capacity, what happens during each wave?",
+      "options": [
+        "Nothing, there are always 9 servers",
+        "Overload: 9 servers give 90% of the capacity, below the load",
+        "The LB rejects 10% of requests on purpose",
+        "The deploy skips the wave"
+      ],
+      "why": "Removing a server removes 10% of the capacity. Without headroom or an extra server, every wave becomes queueing and errors."
+    },
+    {
+      "q": "What does draining do?",
+      "options": [
+        "Deletes the old server’s logs",
+        "Takes the server out of rotation and waits for open requests to finish before shutting it down",
+        "Restarts the server faster",
+        "Sends traffic to another region"
+      ],
+      "why": "Without draining, the LB still sends requests to the server that is leaving, and those in flight die with it."
+    },
+    {
+      "q": "A column is going to be renamed. Which sequence works with a rolling deploy?",
+      "options": [
+        "Rename the column and deploy right after",
+        "Add the new column, write to both, migrate, switch the reads and only then remove the old one",
+        "Stop the system, rename and bring it back up",
+        "Deploy first and rename later"
+      ],
+      "why": "During the rolling deploy, the old and new versions run together. Expand and contract keeps the schema compatible with both at every step."
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "source": "32bf86d8",
+  "title": "Partitions, ordering and dead letters",
+  "summary": "How a partitioned log (Kafka-style) guarantees per-key ordering, why parallelism stops at the number of partitions and what to do with the message that never succeeds.",
+  "goals": [
+    "Why multiple consumers scramble the order",
+    "Partition by key: ordering within it, parallelism across them",
+    "Consumers beyond the partitions sit idle",
+    "Poison message and dead-letter queue"
+  ],
+  "steps": [
+    {
+      "title": "Canceled before created",
+      "body": [
+        "Each order generates a sequence of events: created, paid, shipped, sometimes canceled. They go into a plain queue, and 8 consumers take the next free one. Each event takes ~25 ms to process, sometimes much longer.",
+        "Two events of the same order can land on different consumers at the same time, and the second may finish before the first. Look at **Out of order**: some events are applied after a newer one from the same order. \"Paid\" after \"canceled\" reopens an order that no longer exists."
+      ],
+      "callout": "A queue with several consumers delivers in order, but does not process in order. Ordering only holds while there is one consumer at a time for each key."
+    },
+    {
+      "title": "One partition per key",
+      "body": [
+        "A partitioned log splits the topic into N parts, and each part is a [[partition]]. The message key (the order id) picks the partition by hash, and each partition is read by one consumer at a time, in order. All of an order’s events land on the same partition and come out in the order they went in.",
+        "Raise the partitions to 8. Out-of-order events go to zero. Different orders still run in parallel, each on its own partition."
+      ],
+      "callout": "The guarantee is only per key. Across different orders there is no ordering, and it is almost never needed: global ordering would require a single partition, and a single consumer."
+    },
+    {
+      "title": "Idle consumers",
+      "body": [
+        "Traffic doubled: 120 events per second, ~3 busy consumers on average, but each partition only moves one event at a time. The topic has 3 partitions and there are 8 consumers. Only 3 work: each partition has an owner, and the other 5 wait. The queue grows.",
+        "Raise the partitions. With 12, every consumer has work and the queue disappears. Look at the topic card, at the **worst partition**: keys do not spread evenly, and a hot partition falls behind before the others."
+      ],
+      "callout": "Changing the number of partitions later changes each key’s partition and breaks ordering during the switch. That is why topics are usually created with more partitions than they need."
+    },
+    {
+      "title": "The poison message",
+      "body": [
+        "One in every 500 messages is malformed: the consumer fails every time it tries. Since delivery is at least once, it goes back to the front of the partition and is retried, forever. Everything behind it, on the same partition, stops. Watch the queue and the job time grow.",
+        "Set an attempt limit: after 3 failures, the message goes to the [[dlq]] (dead-letter queue) and the partition moves on. Someone (or an alert) looks at the DLQ later, calmly."
+      ],
+      "callout": "Skipping the message breaks that order’s sequence: its next event will be processed without the previous one. The DLQ needs an owner, and the consumer needs to know how to handle the gap."
+    },
+    {
+      "title": "A production topic",
+      "body": [
+        "Peak: 120 events per second, 8 consumers, a plain queue (no partitions) and a poison message every 500.",
+        "Configure the topic so no event is processed out of order, the queue stays short and every event is processed in under 1 s."
+      ],
+      "callout": "Three problems, two controls: ordering and parallelism come from partitions; the poison message, from the attempt limit.",
+      "goal": "No out-of-order events, fewer than 50 messages in the queue and job time (p95) under 1 s."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "A topic has 6 partitions and the consumer group has 10 instances. How many process messages at the same time?",
+      "options": ["10", "6", "16", "It depends on the load"],
+      "why": "Each partition is read by at most one consumer in the group. The 4 extra instances sit idle, in reserve."
+    },
+    {
+      "q": "What ordering guarantee does a partitioned log give?",
+      "options": [
+        "Global ordering across every message in the topic",
+        "Ordering between messages with the same key (same partition)",
+        "No ordering",
+        "Ordering only when there is one consumer"
+      ],
+      "why": "The key picks the partition, and each partition is processed in order by one consumer at a time."
+    },
+    {
+      "q": "Why is a message that always fails worse in a partitioned log than in a plain queue?",
+      "options": [
+        "Because it gets deleted",
+        "Because it goes back to the front of the partition and blocks every message behind it",
+        "Because it goes to another partition",
+        "It is not worse"
+      ],
+      "why": "To keep ordering, the partition cannot skip the message. Without an attempt limit, it stops everything behind it."
+    }
+  ]
+}

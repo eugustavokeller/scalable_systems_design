@@ -18,6 +18,8 @@ import Ico from '../components/Ico.astro';
 import { LESSONS } from '../course/curriculum';
 import { PAYWALL } from '../lib/paywall';
 import { SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../lib/site';
+import LangSwitch from '../components/LangSwitch.astro';
+import { HTML_LANG, dict, langOf, lessonPath, path, signinPath, translatePath } from '../i18n';
 
 interface Props {
   title: string;
@@ -29,30 +31,34 @@ interface Props {
   image?: string;
 }
 const { title, description, bare = false, noindex = false, image } = Astro.props;
-const onHome = Astro.url.pathname === '/';
+const lang = langOf(Astro.url.pathname);
+const t = dict(lang);
+const other = lang === 'pt' ? 'en' : 'pt';
+const home = path(lang, 'home');
+const onHome = Astro.url.pathname.replace(/\/$/, '') === home.replace(/\/$/, '');
 // na landing, âncoras na própria página; nas outras, voltam para ela
-const at = (id: string) => (onHome ? `#${id}` : `/#${id}`);
+const at = (id: string) => (onHome ? `#${id}` : `${home}#${id}`);
 const nav = [
-  { href: at('como-funciona'), label: 'Como funciona' },
-  { href: at('programa'), label: 'Programa' },
-  ...(PAYWALL ? [{ href: at('preco'), label: 'Preço' }] : []),
-  { href: at('perguntas'), label: 'Perguntas' },
+  { href: at('como-funciona'), label: t.nav.how },
+  { href: at('programa'), label: t.nav.program },
+  ...(PAYWALL ? [{ href: at('preco'), label: t.nav.price }] : []),
+  { href: at('perguntas'), label: t.nav.faq },
 ];
-const start = `/entrar?volta=${encodeURIComponent(`/licoes/${LESSONS[0].slug}`)}`;
+const start = signinPath(lang, lessonPath(lang, LESSONS[0].slug));
 ---
 
 <!doctype html>
-<html lang="pt-BR">
+<html lang={HTML_LANG[lang]}>
   <head>
     <Head title={title} description={description} noindex={noindex} image={image} />
   </head>
   <body class:list={['site', { 'site--bare': bare }]}>
-    <a class="skip" href="#main">Pular para o conteúdo</a>
+    <a class="skip" href="#main">{t.skip}</a>
 
     {
       !bare && (
         <header class="sitebar">
-          <a class="brand sitebar__brand" href="/" aria-label="Sistemas que Escalam: início">
+          <a class="brand sitebar__brand" href={home} aria-label={t.brandHome}>
             <span class="brand__mark" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 32 32">
                 <circle cx="8" cy="16" r="3.6" fill="currentColor" />
@@ -62,29 +68,42 @@ const start = `/entrar?volta=${encodeURIComponent(`/licoes/${LESSONS[0].slug}`)}
               </svg>
             </span>
             <span class="brand__text">
-              Sistemas que Escalam
-              <small>SYSTEM DESIGN</small>
+              {t.brand}
+              <small>{t.brandTag}</small>
             </span>
           </a>
-          <nav class="sitebar__nav" aria-label="Principal">
+          <nav class="sitebar__nav" aria-label={t.nav.main}>
             {nav.map((n) => <a href={n.href}>{n.label}</a>)}
           </nav>
           <div class="sitebar__right">
-            <button class="iconbtn iconbtn--framed themebtn" type="button" id="theme" aria-label="Alternar tema claro/escuro">
+            <LangSwitch />
+            <button class="iconbtn iconbtn--framed themebtn" type="button" id="theme" aria-label={t.themeToggle}>
               <Ico name="sun" size={17} class="i-sun" />
               <Ico name="moon" size={17} class="i-moon" />
             </button>
-            <a class="btn btn--sm sitebar__enter" href="/entrar" data-signed-out>
-              Entrar
+            <a class="btn btn--sm sitebar__enter" href={path(lang, 'signin')} data-signed-out>
+              {t.nav.signIn}
             </a>
             <a class="btn btn--primary btn--sm" href={start} data-signed-out>
-              Começar grátis
+              {t.nav.startFree}
             </a>
-            <a class="btn btn--primary btn--sm" href="/app" data-signed-in hidden>
-              Ir para o painel <Ico name="arrow" size={14} />
+            <a class="btn btn--primary btn--sm" href={path(lang, 'app')} data-signed-in hidden>
+              {t.nav.dashboard} <Ico name="arrow" size={14} />
             </a>
           </div>
         </header>
+      )
+    }
+
+    {
+      !bare && (
+        <p class="langhint" id="langhint" hidden lang={other}>
+          <span>{dict(other).langSuggest}</span>
+          <a href={translatePath(Astro.url.pathname, other)} data-lang-link={other}>
+            {dict(other).langSuggestGo}
+          </a>
+          <button type="button" class="linkbtn" id="langhint-x" aria-label="×">×</button>
+        </p>
       )
     }
 
@@ -96,14 +115,15 @@ const start = `/entrar?volta=${encodeURIComponent(`/licoes/${LESSONS[0].slug}`)}
       !bare && (
         <footer class="footer">
           <div class="footer__inner">
-            <span>Sistemas que Escalam: cada número é calculado por uma simulação, nenhum é escrito à mão.</span>
+            <span>{t.tagline}</span>
+            <LangSwitch full />
           </div>
           <div class="footer__inner footer__legal">
-            <nav aria-label="Políticas e contato">
-              {PAYWALL && <a href="/assinar">Curso completo</a>}
-              <a href="/termos">Termos de uso</a>
-              <a href="/privacidade">Privacidade</a>
-              <a href="/reembolso">Reembolso</a>
+            <nav aria-label={t.nav.policies}>
+              {PAYWALL && <a href={path(lang, 'buy')}>{t.nav.fullCourse}</a>}
+              <a href={path(lang, 'terms')}>{t.nav.terms}</a>
+              <a href={path(lang, 'privacy')}>{t.nav.privacy}</a>
+              <a href={path(lang, 'refund')}>{t.nav.refund}</a>
               <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
             </nav>
             <span>
@@ -138,6 +158,30 @@ const start = `/entrar?volta=${encodeURIComponent(`/licoes/${LESSONS[0].slug}`)}
       };
       sync();
       window.addEventListener('dss:account', sync);
+
+      // idioma: quem escolhe no seletor fixa a escolha; quem nunca escolheu e tem o navegador no outro
+      // idioma vê um aviso discreto (sem redirecionar: buscadores e links compartilhados ficam estáveis)
+      const store = (v: string) => {
+        try {
+          localStorage.setItem('dss:lang', v);
+        } catch {}
+      };
+      document.querySelectorAll<HTMLAnchorElement>('[data-lang-link]').forEach((a) => a.addEventListener('click', () => store(a.dataset.langLink!)));
+      const hint = document.getElementById('langhint');
+      if (hint) {
+        let chosen: string | null = null;
+        try {
+          chosen = localStorage.getItem('dss:lang');
+        } catch {}
+        const pageLang = root.lang.startsWith('en') ? 'en' : 'pt';
+        const browser = (navigator.languages?.[0] ?? navigator.language ?? '').toLowerCase();
+        const wants = browser.startsWith('pt') ? 'pt' : browser ? 'en' : pageLang;
+        if (!chosen && wants !== pageLang && hint.getAttribute('lang') === wants) hint.hidden = false;
+        document.getElementById('langhint-x')?.addEventListener('click', () => {
+          store(pageLang);
+          hint.hidden = true;
+        });
+      }
     </script>
   </body>
 </html>

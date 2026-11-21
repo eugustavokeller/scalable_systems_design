@@ -1,0 +1,86 @@
+{
+  "source": "734168b7",
+  "title": "Data modeling and choosing a database",
+  "summary": "Relational, document, key-value: the right model is the one that makes the most frequent query cheap. Normalizing, denormalizing, and why large systems use more than one database.",
+  "goals": [
+    "Normalize: cheap writes, reads with joins",
+    "Denormalize: cheap reads, writes in several places",
+    "Choose by access pattern, not by fashion",
+    "One database per need (polyglot persistence)"
+  ],
+  "steps": [
+    {
+      "title": "Three joins per read",
+      "body": [
+        "An app shows orders with the customer and the items. In the **normalized** relational model, each piece of information lives in a single place: an orders table, a customers table, an items table. Reading an order joins all three (~14 ms). Writing changes one row (~7 ms).",
+        "The app receives 1,200 reads and 50 writes per second. The joins take up almost every database connection, and read p95 climbs. The model is good; it just does not match this access pattern."
+      ],
+      "callout": "The most common models: relational (tables and joins, strong transactions), document (a whole object per key), key-value (lookup by key only, easy to scale), wide-column (huge writes per partition), graph (deep relationships) and time series (metrics over time)."
+    },
+    {
+      "title": "The document the screen reads",
+      "body": [
+        "Denormalizing means storing data in the shape it is read: one document per order, with the customer name and the items inside. Reading is a single access (~3 ms), no join.",
+        "Switch to the document database. Read p95 plummets. Notice the price: writes got much more expensive (~45 ms), because changing a customer’s name rewrites every order where it was copied."
+      ],
+      "callout": "Denormalizing is not exclusive to NoSQL: a computed column, a summary table or a materialized view in Postgres play the same role."
+    },
+    {
+      "title": "When writing is the common case",
+      "body": [
+        "Now the pattern flips: a shopping cart, with 400 writes and 400 reads per second. In the document model, each write rewrites the copies, and the writes are what fill up the database.",
+        "Compare the two models here. The relational one, which lost in the previous step, wins. No model is better in general: what matters is which operation happens most and which one needs to be fast."
+      ],
+      "callout": "Denormalizing also brings the risk of copies diverging: if a write fails midway, the customer name ends up different in different orders. Transactions and consistency become your problem."
+    },
+    {
+      "title": "Criteria for choosing",
+      "body": [
+        "Before the database, write down the queries: which ones, how many per second, what latency each needs and what needs a transaction. Relational is the safe default when there are relationships, transactions and queries that are yet to appear. Document and key-value shine when the main query is \"give me object X\" and it has to scale a lot.",
+        "This catalog app has lookup by key as its dominant query, at 1,500 per second. Switch the model and confirm with the numbers, not a hunch."
+      ],
+      "callout": "Also ask: do I need ad hoc joins (reports)? Transactions across several records? Writing far more than one server can take? The answers usually choose the database for you."
+    },
+    {
+      "title": "A database for each service",
+      "body": [
+        "The store has two services: the **catalog**, with 1,000 reads per second and almost no writes, and the **cart**, with 250 writes per second. Today both use the same relational database, and the catalog is slow.",
+        "Choose each service’s model so both are fast. Both databases already exist."
+      ],
+      "callout": "Each service has an access pattern. Using different databases for different needs has a name: polyglot persistence.",
+      "goal": "Catalog p95 under 60 ms and cart p95 under 80 ms, with no errors."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "In a normalized model, what is usually cheap and what is usually expensive?",
+      "options": [
+        "Reading is cheap, writing is expensive",
+        "Writing is cheap (one place only), reading may require joins",
+        "Both are expensive",
+        "Both are cheap"
+      ],
+      "why": "Each piece of data lives in one place: updating is simple, but building the full view requires joining tables."
+    },
+    {
+      "q": "What is the main risk of denormalizing?",
+      "options": [
+        "Slow reads",
+        "Copies of the same data diverging, and more expensive writes",
+        "Not being able to use indexes",
+        "The database not accepting large documents"
+      ],
+      "why": "The data appears in several places, and every change has to update all of them, preferably without failing midway."
+    },
+    {
+      "q": "Which question helps the most in choosing a database?",
+      "options": [
+        "Which database does company X use?",
+        "Which queries happen most, how many per second and with what latency and guarantees?",
+        "Which one is the newest?",
+        "Which one has the most GitHub stars?"
+      ],
+      "why": "The right model is the one that makes the dominant operation cheap, with the guarantees it needs."
+    }
+  ]
+}

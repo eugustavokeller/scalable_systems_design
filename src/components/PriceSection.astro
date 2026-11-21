@@ -1,46 +1,44 @@
 ---
-import { PAYWALL, PRICE_LABEL } from '../lib/paywall';
+import { PAYWALL, priceLabel } from '../lib/paywall';
 import { REFUND_DAYS } from '../lib/site';
-import { CHAPTERS, LESSONS, lessonsOf } from '../course/curriculum';
+import { chaptersIn, lessonsIn, lessonsOf } from '../course/curriculum';
+import { dict, hoursOf, langOf, lessonPath, path, signinPath } from '../i18n';
 
-const totalMin = LESSONS.reduce((s, l) => s + l.minutes, 0);
-const hours = String(Math.round(totalMin / 6) / 10).replace('.', ',');
+const lang = langOf(Astro.url.pathname);
+const t = dict(lang);
+const LESSONS = lessonsIn(lang);
+const hours = hoursOf(lang, LESSONS.reduce((s, l) => s + l.minutes, 0));
 const challenges = LESSONS.reduce((s, l) => s + l.steps.filter((x) => x.challenge || x.lockedChallenge).length, 0);
-const chapters = CHAPTERS.filter((c) => lessonsOf(c.id).length);
+const chapters = chaptersIn(lang).filter((c) => lessonsOf(c.id).length);
 ---
 
 {
   PAYWALL && (
     <section class="pricing" id="preco" aria-labelledby="preco-title">
       <div class="pricing__copy">
-        <p class="eyebrow">Curso completo</p>
-        <h2 class="h2" id="preco-title">Comece grátis. Libere tudo quando quiser.</h2>
-        <p class="lead">
-          A primeira lição e o Laboratório são grátis: basta criar uma conta, sem cartão. O curso completo libera as {LESSONS.length} lições ({hours} h), os {challenges} desafios, o quiz de
-          cada lição e o certificado.
-        </p>
+        <p class="eyebrow">{t.price.eyebrow}</p>
+        <h2 class="h2" id="preco-title">{t.price.title}</h2>
+        <p class="lead">{t.price.lead({ lessons: LESSONS.length, hours, challenges })}</p>
         <ol class="pricing__chapters">
           {chapters.map((c) => (
             <li style={`--chapter:${c.hue}`}>
-              <span>{c.num}</span> {c.title} <small>{lessonsOf(c.id).length} lições</small>
+              <span>{c.num}</span> {c.title} <small>{t.lessonsCount(lessonsOf(c.id).length)}</small>
             </li>
           ))}
         </ol>
       </div>
       <div class="pricing__card card">
-        <p class="buy__price">{PRICE_LABEL}</p>
-        <p class="muted">pagamento único · cartão ou Pix · acesso sem prazo</p>
+        <p class="buy__price">{priceLabel(lang)}</p>
+        <p class="muted">{t.price.terms}</p>
         <ul class="buy__list">
-          <li>Todas as lições, inteiras</li>
-          <li>Desafios, quizzes e certificado</li>
-          <li>Lições novas sem custo extra</li>
-          <li>{REFUND_DAYS} dias de garantia</li>
+          {t.price.list.map((x) => <li>{x}</li>)}
+          <li>{t.price.guarantee(REFUND_DAYS)}</li>
         </ul>
-        <a class="btn btn--primary btn--lg" href="/assinar">
-          Ver o curso completo
+        <a class="btn btn--primary btn--lg" href={path(lang, 'buy')}>
+          {t.price.see}
         </a>
-        <a class="pricing__free" href={`/entrar?volta=${encodeURIComponent(`/licoes/${LESSONS[0].slug}`)}`}>
-          ou comece grátis pela lição 1
+        <a class="pricing__free" href={signinPath(lang, lessonPath(lang, LESSONS[0].slug))}>
+          {t.price.orFree}
         </a>
       </div>
     </section>

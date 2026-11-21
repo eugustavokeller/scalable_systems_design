@@ -1,0 +1,76 @@
+{
+  "source": "6722289d",
+  "title": "Concurrency and contention",
+  "summary": "Many people writing to the same row: updates that vanish, locks that become queues and conflicts that become retries. And how to shorten the transaction or split the row.",
+  "goals": [
+    "Lost update: two writes that do not see each other",
+    "Pessimistic lock: correct, but it serializes the row",
+    "A long transaction multiplies the wait",
+    "Optimistic control and splitting the hot row"
+  ],
+  "steps": [
+    {
+      "title": "We sold too many tickets",
+      "body": [
+        "Sales opened for a concert. Every purchase does the same thing: reads how many tickets are left, subtracts one and writes it. It takes ~10 ms in the database, and 60 purchases arrive per second, all on the **same row**.",
+        "When two purchases read the stock before either one writes, both write \"99 left\". One of the sales vanished from the stock: it is the [[lost update]]. Look at the metric: a large fraction of purchases is sold without subtracting anything. Nobody sees an error; the problem shows up on the day of the concert."
+      ],
+      "callout": "Read, compute in code and then write is the most common pattern in applications, and it is exactly what loses updates under concurrency."
+    },
+    {
+      "title": "One at a time",
+      "body": [
+        "The classic fix is to lock the row: `SELECT ... FOR UPDATE` makes the second purchase wait for the first to finish. Choose **Row lock**. Lost updates go to zero.",
+        "Notice the cost: purchases on that row now go through one at a time. At ~10 ms each, the row handles at most ~100 purchases per second, no matter how many connections the database has. Look at **Row wait**: the queue is now inside the database."
+      ],
+      "callout": "Sometimes you can skip the read: `UPDATE stock SET remaining = remaining - 1 WHERE remaining > 0` is atomic and does not lose updates. The database still locks the row, but only for the duration of the UPDATE."
+    },
+    {
+      "title": "The transaction that calls the world",
+      "body": [
+        "Someone put the card charge inside the transaction: the row stays locked while the payment gateway answers, 40 ms more. Now each purchase holds the row for 50 ms, and the row handles only ~20 per second.",
+        "Waits explode, purchases hit the time limit and errors rise. Lower the extra time to zero (charge before opening the transaction, or after, with a reservation) and watch the row cope again."
+      ],
+      "callout": "Never call the network while holding a lock. The transaction time becomes the service time of the whole row, and a slow dependency stalls everyone who wants that row."
+    },
+    {
+      "title": "Optimistic, and splitting the row",
+      "body": [
+        "Optimistic control does not lock: each row has a version, and the write only goes through if the version is still the one it read (`UPDATE ... WHERE version = 7`). If someone else wrote first, the write aborts and the app retries. Great when conflicts are rare; here, with everyone on the same row, more than a third of the writes abort.",
+        "The way out for a hot row is to have fewer people on it. Split the stock into several rows (each with part of the tickets) and pick one at random per purchase. Raise **Split the row into** and watch conflicts drop: with 8 rows, each one gets an eighth of the contention."
+      ],
+      "callout": "A split counter is the same trick social networks use for likes and views: N rows that get summed on read, instead of one row fought over by everyone."
+    },
+    {
+      "title": "Ticket sales open",
+      "body": [
+        "It is the tour opening: 150 purchases per second for the same concert. The app was written without concurrency control and charges the card with the transaction open (30 ms more).",
+        "Sell without losing a single update, without aborting purchases and answering fast."
+      ],
+      "callout": "A locked row handles 1 ÷ (time with the transaction open). How much is that here, and how many rows do you need for 150 per second?",
+      "goal": "No lost updates, fewer than 1% aborted writes, errors under 1% and p95 under 300 ms."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Two purchases read \"10 left\", each one subtracts one and writes 9. What happened?",
+      "options": ["Nothing wrong, 9 are left", "A lost update: two sales and only one subtraction", "A deadlock", "A stale read from the replica"],
+      "why": "Both writes were based on the same read and the second overwrote the first without seeing it."
+    },
+    {
+      "q": "Each purchase holds the row lock for 25 ms. At most, how many purchases per second can that row handle?",
+      "options": ["~25", "~40", "~400", "It depends on the number of database connections"],
+      "why": "With a lock, the row’s writes go through one at a time: 1 ÷ 0.025 s = 40 per second. More connections only lengthen the wait queue."
+    },
+    {
+      "q": "When is optimistic control a bad choice?",
+      "options": [
+        "When two writes almost never contend for the same row",
+        "When many writes contend for the same row at the same time",
+        "When the database has replicas",
+        "When transactions are short"
+      ],
+      "why": "With high contention, most attempts abort and are redone, which costs more work than waiting for the lock."
+    }
+  ]
+}

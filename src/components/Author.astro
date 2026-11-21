@@ -1,14 +1,17 @@
 ---
-import { AUTHOR_BIO, AUTHOR_NAME, AUTHOR_URL } from '../lib/site';
+import { AUTHOR_NAME, AUTHOR_URL, authorBio } from '../lib/site';
+import { dict, langOf } from '../i18n';
+const lang = langOf(Astro.url.pathname);
+const t = dict(lang);
 const initials = AUTHOR_NAME.split(/\s+/).slice(0, 2).map((w) => w[0]).join('');
 ---
 
 <section class="author" aria-labelledby="author-title">
   <span class="author__avatar" aria-hidden="true">{initials}</span>
   <div>
-    <p class="eyebrow">Quem fez</p>
+    <p class="eyebrow">{t.author.eyebrow}</p>
     <h2 class="author__name" id="author-title">{AUTHOR_NAME}</h2>
-    <p class="author__bio">{AUTHOR_BIO}</p>
-    {AUTHOR_URL && <a href={AUTHOR_URL} rel="me noopener" target="_blank">Saiba mais sobre o autor</a>}
+    <p class="author__bio">{authorBio(lang)}</p>
+    {AUTHOR_URL && <a href={AUTHOR_URL} rel="me noopener" target="_blank">{t.author.more}</a>}
   </div>
 </section>

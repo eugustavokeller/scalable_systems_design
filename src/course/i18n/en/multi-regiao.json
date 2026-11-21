@@ -1,0 +1,81 @@
+{
+  "source": "7ff402c6",
+  "title": "Multi-region and failover",
+  "summary": "When the whole region goes down: active-passive, active-active, how long it takes to notice and how much capacity the other region needs.",
+  "goals": [
+    "Why a region is a single point of failure",
+    "Active-passive: the standby region and the time to detect the failure",
+    "Active-active: latency for those served far away, in exchange for a painless failover",
+    "Sizing the standby region for the whole load"
+  ],
+  "steps": [
+    {
+      "title": "The whole region",
+      "body": [
+        "Four servers, health checks, everything redundant, inside **one** cloud region. At 5 s, the São Paulo region goes down: a power failure, a network failure or a provider configuration error.",
+        "All the redundancy was in the same place. 100% of requests fail until the region comes back, and there is nothing to do but wait."
+      ],
+      "callout": "Regions go down a few times a year at the big providers. If the product cannot be down for hours, a single region is a single point of failure."
+    },
+    {
+      "title": "Active-passive",
+      "body": [
+        "A second region, in Virginia, stands by. The global load balancer sends everything to São Paulo while it answers health checks; when it fails twice in a row, it starts sending to Virginia. It is the [[failover]] between regions.",
+        "Notice two things. The switch is not instant: for ~2 s requests still go to the dead region. And the standby has only 2 servers, because sitting idle is expensive: it receives 300 requests per second and handles 200. Raise Virginia’s servers until the standby region can cope."
+      ],
+      "callout": "The standby must handle the **whole** load, not the average. A small standby turns a total outage into a long partial one."
+    },
+    {
+      "title": "How long to notice",
+      "body": [
+        "The time until failover is health check interval × required failures. Checking every 1 s with 2 failures, that is ~2 s of errors. Lower the interval: the error window shrinks.",
+        "Checking too fast has another cost: a half-second network hiccup becomes a whole region switch, and switching back takes time too. In real life, a region failover is usually decided over tens of seconds or by a person, precisely to avoid switching for nothing."
+      ],
+      "callout": "RTO (Recovery Time Objective) is how long the system can be down; RPO (Recovery Point Objective), how much data can be lost. With asynchronous replication between regions, the writes within the last replication lag vanish in the failover."
+    },
+    {
+      "title": "Active-active",
+      "body": [
+        "Instead of leaving Virginia idle, both regions serve all the time: the load balancer splits the load. Failover becomes \"stop sending to one of them\", and the other is already warm.",
+        "The cost shows up before the failure: half the users are served in Virginia, ~120 ms further away, and everyone’s p95 goes up. When São Paulo goes down, the change is small. In global products, active-active usually serves each user from the nearest region, and then that latency disappears."
+      ],
+      "callout": "Active-active with writes in both regions brings back the data problems: conflicts, consistency and quorums across continents. Often only reads are active-active."
+    },
+    {
+      "title": "The right standby",
+      "body": [
+        "Active-passive, São Paulo goes down at 5 s and does not come back. Tune the standby region and the detection.",
+        "After the crash, users must be well served by Virginia, without spending more than $1,300 per month with everything on."
+      ],
+      "callout": "Each server handles ~100 requests/s and costs $140. How many does the standby need for 300/s?",
+      "goal": "After the crash: errors under 1%, p95 under 300 ms and a cost of up to $1,300/month."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Why do four servers with health checks in the same region not protect against a region failure?",
+      "options": [
+        "Because health checks are slow",
+        "Because they all depend on the region’s same power, network and control plane",
+        "Because four servers are too few",
+        "Because the load balancer does not know about regions"
+      ],
+      "why": "Redundancy has to be outside of what can fail together. Inside one region, a failure of the region itself takes down every copy."
+    },
+    {
+      "q": "A health check every 2 s, switching regions after 3 failures. At minimum, how long are the errors in a crash?",
+      "options": ["~2 s", "~6 s", "~0 s", "~30 s"],
+      "why": "Interval × required failures: 2 s × 3 ≈ 6 s until the load balancer gives up on the region that went down."
+    },
+    {
+      "q": "What is the main disadvantage of active-active compared with active-passive?",
+      "options": [
+        "Slower failover",
+        "Cost and complexity all the time: two warm regions, higher latency for those served far away and data in two places",
+        "It cannot survive losing a region",
+        "It does not work with health checks"
+      ],
+      "why": "Active-active pays before the failure (latency, cost, consistency) so that the failure is almost a non-event."
+    }
+  ]
+}

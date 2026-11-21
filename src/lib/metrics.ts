@@ -1,4 +1,6 @@
 import type { GroupMetricKey, MetricKey, Snapshot, WatchKey } from './sim/types';
+import type { Lang } from '@/i18n';
+import { GROUP_LABEL_EN, METRIC_TEXT_EN } from './metrics.en';
 
 export type Level = 'good' | 'warn' | 'bad' | 'none';
 
@@ -291,14 +293,31 @@ const splitGroupKey = (k: GroupMetricKey) => {
   return { metric: k.slice(0, i) as 'errorRate' | 'throughput' | 'p50' | 'p95', group: k.slice(i + 1) };
 };
 
+/**
+ * A métrica em outro idioma: rótulo e explicação do dicionário, números com ponto decimal e
+ * dólar como "$" (o formato pt-BR usa vírgula e "US$"; nenhum formato daqui usa separador de milhar).
+ */
+const inLang = (d: MetricDef, k: MetricKey, lang: Lang): MetricDef => {
+  if (lang === 'pt') return d;
+  const [label, hint] = METRIC_TEXT_EN[k];
+  return { ...d, label, hint, fmt: (v) => d.fmt(v).replace(',', '.').replace('US$ ', '$') };
+};
+
 /** Definição de uma métrica do painel, incluindo as de grupo (`errorRate@catalogo`). */
-export function metricDef(k: WatchKey): MetricDef {
-  if (!isGroupKey(k)) return METRICS[k];
+export function metricDef(k: WatchKey, lang: Lang = 'pt'): MetricDef {
+  if (!isGroupKey(k)) return inLang(METRICS[k], k, lang);
   const { metric, group } = splitGroupKey(k);
-  const base = METRICS[metric];
+  const base = inLang(METRICS[metric], metric, lang);
+  if (lang === 'en') {
+    const g = GROUP_LABEL_EN[group] ?? group;
+    return { ...base, label: `${base.label} · ${g}`, hint: `${base.hint} Only ${g} requests.` };
+  }
   const g = GROUP_LABEL[group] ?? group;
   return { ...base, label: `${base.label} · ${g}`, hint: `${base.hint} Só os pedidos de ${g}.` };
 }
+
+/** Para os testes: os grupos com nome em português. */
+export const GROUP_KEYS = () => Object.keys(GROUP_LABEL);
 
 export function metricValue(s: Snapshot, k: WatchKey): number | null {
   if (!isGroupKey(k)) return s[k] as number | null;

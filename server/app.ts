@@ -1,3 +1,4 @@
+import { MAIL, asLang, errorText, langOfPath, langOfReq, page, type Lang } from './i18n.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { DB } from './db.ts';
@@ -35,6 +36,8 @@ export interface CheckoutInfo {
   paymentIntent: string | null;
   /** metadata.produto do checkout: só PRODUCT libera o curso (a conta Stripe pode vender outras coisas) */
   product: string | null;
+  /** idioma da página em que a compra começou (metadata.idioma): o do e-mail de boas-vindas */
+  lang?: Lang;
 }
 /** `eventId`: id do evento no Stripe, para processar cada um uma vez só (o Stripe reenvia). */
 export type PaymentEvent = { eventId?: string } & (
@@ -48,7 +51,7 @@ export type PaymentEvent = { eventId?: string } & (
 );
 export const PRODUCT = 'curso-completo';
 export interface Payments {
-  createCheckout(o: { email?: string; successUrl: string; cancelUrl: string }): Promise<{ url: string }>;
+  createCheckout(o: { email?: string; successUrl: string; cancelUrl: string; lang?: Lang }): Promise<{ url: string }>;
   getCheckout(id: string): Promise<CheckoutInfo>;
   /** Valida a assinatura do webhook e traduz o evento. Lança erro se a assinatura for inválida. */
   parseWebhook(raw: Buffer, signature: string): PaymentEvent;
@@ -157,7 +160,7 @@ export function createApp(deps: Deps) {
   // por e-mail, além do limite por IP: um bot com muitos IPs não usa o SMTP do site para mandar e-mails a alguém
   const loginEmailLimit = limiter(cache, 'login-email', 3, 60 * 60);
   /** O link de login aponta para uma página com um botão "Entrar" (POST): scanners de e-mail que abrem links não o gastam. */
-  const loginUrl = (t: string) => `${baseUrl}/entrar#t=${t}`;
+  const loginUrl = (t: string, lang: Lang = 'pt') => `${baseUrl}${page(lang, 'signin')}#t=${t}`;
 
   const addCookie = (res: ServerResponse, c: string) => {
     const prev = res.getHeader('Set-Cookie');
@@ -214,15 +217,12 @@ export function createApp(deps: Deps) {
     // e-mail de boas-vindas, uma vez por compra: é o que diz a quem pagou com Pix, ou fechou a aba, como entrar
     if (await db.get('update purchases set welcome_sent = 1 where stripe_session = ? and welcome_sent = 0 returning user_id', c.id)) {
       try {
-        const link = loginUrl(await createLoginLink(db, email, '/conta?bemvindo=1', now(), WELCOME_LINK_TTL));
+        const lang = c.lang ?? 'pt';
+        const link = loginUrl(await createLoginLink(db, email, `${page(lang, 'account')}?bemvindo=1`, now(), WELCOME_LINK_TTL), lang);
         await mailer.send({
           to: email,
-          subject: 'Compra confirmada: Sistemas que Escalam',
-          text:
-            `Obrigado pela compra! O curso completo já está liberado para ${email}.\n\n` +
-            `Para entrar, abra este link (vale por 3 dias e só uma vez):\n\n${link}\n\n` +
-            `Depois disso, entre quando quiser em ${baseUrl}/conta com este e-mail (pedindo um novo link) ou com uma conta Google deste mesmo e-mail.\n\n` +
-            `Você tem 7 dias de garantia: se não gostar, responda este e-mail e devolvemos o valor (${baseUrl}/reembolso).`,
+          subject: MAIL[lang].welcomeSubject,
+          text: MAIL[lang].welcomeText({ email, link, account: `${baseUrl}${page(lang, 'account')}`, refund: `${baseUrl}${page(lang, 'refund')}` }),
         });
       } catch (e) {
         // o acesso já está liberado; o e-mail falhar não pode desfazer a compra nem fazer o Stripe reenviar
@@ -290,7 +290,7 @@ export function createApp(deps: Deps) {
         return res.end();
       }
       const back = safeBack(req.headers['x-forwarded-uri']) ?? '/app';
-      res.writeHead(302, { Location: `/entrar?volta=${encodeURIComponent(back)}`, 'cache-control': 'no-store' });
+      res.writeHead(302, { Location: `${page(langOfPath(back), 'signin')}?volta=${encodeURIComponent(back)}`, 'cache-control': 'no-store' });
       return res.end();
     }
 
@@ -307,11 +307,12 @@ export function createApp(deps: Deps) {
     }
 
     if (m === 'GET' && path === '/api/auth/google') {
-      if (!deps.google) return redirect(res, '/conta?erro=google');
+      const backLang = langOfPath(url.searchParams.get('volta'));
+      if (!deps.google) return redirect(res, `${page(backLang, 'account')}?erro=google`);
       const state = randomBytes(16).toString('base64url');
       const nonce = randomBytes(16).toString('base64url');
       const { verifier, challenge } = pkce();
-      const back = Buffer.from(safeBack(url.searchParams.get('volta')) ?? '/conta?ok=1').toString('base64url');
+      const back = Buffer.from(safeBack(url.searchParams.get('volta')) ?? `${page(backLang, 'account')}?ok=1`).toString('base64url');
       addCookie(res, `${OAUTH_COOKIE}=${state}.${verifier}.${nonce}.${back}; Max-Age=600; ${oauthAttrs}`);
       return redirect(res, deps.google.authUrl({ state, codeChallenge: challenge, nonce, redirectUri: `${baseUrl}/api/auth/google/callback` }));
     }
@@ -319,22 +320,24 @@ export function createApp(deps: Deps) {
     if (m === 'GET' && path === '/api/auth/google/callback') {
       addCookie(res, `${OAUTH_COOKIE}=; Max-Age=0; ${oauthAttrs}`);
       const [state, verifier, nonce, back] = (cookies(req)[OAUTH_COOKIE] ?? '').split('.');
+      const backPath = safeBack(Buffer.from(back ?? '', 'base64url').toString('utf8'));
+      const failed = `${page(langOfPath(backPath), 'account')}?erro=google`;
       const code = url.searchParams.get('code');
       // state confere com o cookie deste navegador: ninguém faz você entrar na conta dele (CSRF de login)
-      if (!deps.google || !code || !state || !safeEqual(state, url.searchParams.get('state') ?? '')) return redirect(res, '/conta?erro=google');
+      if (!deps.google || !code || !state || !safeEqual(state, url.searchParams.get('state') ?? '')) return redirect(res, failed);
       let g;
       try {
         g = await deps.google.exchange({ code, codeVerifier: verifier, redirectUri: `${baseUrl}/api/auth/google/callback` });
       } catch (e) {
         log(`google: ${e instanceof Error ? e.message : String(e)}`);
-        return redirect(res, '/conta?erro=google');
+        return redirect(res, failed);
       }
-      if (g.nonce !== nonce || !g.emailVerified || !validEmail(normalizeEmail(g.email))) return redirect(res, '/conta?erro=google');
+      if (g.nonce !== nonce || !g.emailVerified || !validEmail(normalizeEmail(g.email))) return redirect(res, failed);
       const u = await upsertGoogleUser(db, g, new Date(now()));
       await markEmailVerified(db, cache, u, new Date(now()));
       await forgetUser(cache, u.id);
       setSession(res, await createSession(db, u.id, now()));
-      return redirect(res, safeBack(Buffer.from(back ?? '', 'base64url').toString('utf8')) ?? '/conta?ok=1');
+      return redirect(res, backPath ?? `${page('pt', 'account')}?ok=1`);
     }
 
     if (m === 'POST' && path === '/api/perfil') {
@@ -389,13 +392,10 @@ export function createApp(deps: Deps) {
       await loginEmailLimit(email);
       // a conta só nasce quando o link for usado (consumeLoginLink)
       const t = await createLoginLink(db, email, safeBack(b.volta), now());
-      await mailer.send({
-        to: email,
-        subject: 'Seu link de acesso: Sistemas que Escalam',
-        text: `Para entrar, abra este link e clique em "Entrar" (vale por 30 minutos e só uma vez):\n\n${loginUrl(t)}\n\nSe não foi você quem pediu, ignore este e-mail.`,
-      });
+      const lang = b.lang === undefined ? langOfReq(req) : asLang(b.lang);
+      await mailer.send({ to: email, subject: MAIL[lang].loginSubject, text: MAIL[lang].loginText(loginUrl(t, lang)) });
       // mesma resposta exista a conta ou não
-      return json(res, 200, deps.exposeLoginLink ? { ok: true, devLink: `/entrar#t=${t}` } : { ok: true });
+      return json(res, 200, deps.exposeLoginLink ? { ok: true, devLink: `${page(lang, 'signin')}#t=${t}` } : { ok: true });
     }
 
     // o clique no botão da página /entrar: só um POST gasta o link (um GET de scanner de e-mail não)
@@ -406,7 +406,7 @@ export function createApp(deps: Deps) {
       const u = await upsertUser(db, link.email, new Date(now()));
       await markEmailVerified(db, cache, u, new Date(now()));
       setSession(res, await createSession(db, u.id, now()));
-      return json(res, 200, { ok: true, volta: safeBack(link.back) ?? '/conta?ok=1' });
+      return json(res, 200, { ok: true, volta: safeBack(link.back) ?? `${page(langOfReq(req), 'account')}?ok=1` });
     }
     // links antigos (/api/login/verificar?token=...) vão para a página com o botão
     if (m === 'GET' && path === '/api/login/verificar') {
@@ -431,30 +431,35 @@ export function createApp(deps: Deps) {
 
     if (m === 'POST' && path === '/api/checkout') {
       if (!deps.payments) throw new HttpError(503, 'Pagamentos ainda não configurados.');
-      await readJson(req);
+      const b = await readJson(req);
+      const lang = b.lang === undefined ? langOfReq(req) : asLang(b.lang);
       const u = await user();
-      if (hasAccess(u)) return json(res, 200, { url: '/conta' });
+      if (hasAccess(u)) return json(res, 200, { url: page(lang, 'account') });
       const { url: to } = await deps.payments.createCheckout({
         email: u?.email,
-        successUrl: `${baseUrl}/api/checkout/sucesso?session_id={CHECKOUT_SESSION_ID}`,
-        cancelUrl: `${baseUrl}/assinar?cancelado=1`,
+        successUrl: `${baseUrl}/api/checkout/sucesso?session_id={CHECKOUT_SESSION_ID}${lang === 'pt' ? '' : `&lang=${lang}`}`,
+        cancelUrl: `${baseUrl}${page(lang, 'buy')}?cancelado=1`,
+        lang,
       });
       return json(res, 200, { url: to });
     }
 
     if (m === 'GET' && path === '/api/checkout/sucesso') {
-      if (!deps.payments) return redirect(res, '/assinar');
+      const lang = asLang(url.searchParams.get('lang'));
+      const buy = page(lang, 'buy');
+      const account = page(lang, 'account');
+      if (!deps.payments) return redirect(res, buy);
       const id = url.searchParams.get('session_id') ?? '';
-      if (!/^cs_[A-Za-z0-9_]+$/.test(id)) return redirect(res, '/assinar');
+      if (!/^cs_[A-Za-z0-9_]+$/.test(id)) return redirect(res, buy);
       const c = await deps.payments.getCheckout(id);
       const u = await grant(c);
       // Pix pode confirmar depois: o webhook libera quando o pagamento cair
-      if (!u) return redirect(res, c.paid && c.product === PRODUCT ? '/conta' : '/assinar?pendente=1');
+      if (!u) return redirect(res, c.paid && c.product === PRODUCT ? account : `${buy}?pendente=1`);
       // o retorno entra na conta UMA vez: o session_id fica no histórico do navegador e não pode virar senha
       const first = await db.get('update purchases set return_used = 1 where stripe_session = ? and return_used = 0 returning user_id', c.id);
-      if (!first) return redirect(res, '/conta?bemvindo=1');
+      if (!first) return redirect(res, `${account}?bemvindo=1`);
       const current = await user();
-      if (current?.id === u.id) return redirect(res, '/conta?bemvindo=1');
+      if (current?.id === u.id) return redirect(res, `${account}?bemvindo=1`);
       /*
        * O e-mail do checkout é digitado no Stripe, que não confere se ele é de quem paga. Só entra direto
        * quando a conta nasceu desta compra e nunca foi usada. Se o e-mail já tinha conta, quem pagou
@@ -462,9 +467,9 @@ export function createApp(deps: Deps) {
        */
       if (u.origin_checkout === c.id && !(await accountWasUsed(db, u))) {
         setSession(res, await createSession(db, u.id, now()));
-        return redirect(res, '/conta?bemvindo=1');
+        return redirect(res, `${account}?bemvindo=1`);
       }
-      return redirect(res, '/conta?bemvindo=1&link=1');
+      return redirect(res, `${account}?bemvindo=1&link=1`);
     }
 
     if (m === 'POST' && path === '/api/stripe/webhook') {
@@ -597,9 +602,9 @@ export function createApp(deps: Deps) {
     try {
       await route(req, res);
     } catch (e) {
-      if (e instanceof HttpError) return json(res, e.status, { error: e.message });
+      if (e instanceof HttpError) return json(res, e.status, { error: errorText(e.message, langOfReq(req)) });
       log(`erro: ${e instanceof Error ? e.stack : String(e)}`);
-      if (!res.headersSent) json(res, 500, { error: 'Erro interno.' });
+      if (!res.headersSent) json(res, 500, { error: errorText('Erro interno.', langOfReq(req)) });
     }
   };
 }

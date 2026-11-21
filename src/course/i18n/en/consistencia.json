@@ -1,0 +1,139 @@
+{
+  "source": "c7e6d840",
+  "title": "Consistency",
+  "summary": "What each user sees after writing and when re-reading, and what it costs to guarantee it.",
+  "goals": [
+    "Why a low global rate of stale reads can hide a per-user problem",
+    "Guarantee that users see their own write: primary window or caught-up replica, and what each costs",
+    "Monotonic reads: why the difference between replicas makes users go back in time",
+    "Sticky session: what it guarantees, what it does not and what happens when the replica goes down",
+    "Combining the guarantees without turning the primary into the read database"
+  ],
+  "steps": [
+    {
+      "title": "I saved and it did not show up",
+      "body": [
+        "In the previous lesson you measured the [[replication lag]] and the fraction of [[stale read]]s. That fraction is **global**: it adds up everyone’s reads and does not say who was hurt.",
+        "Think of one user. They save their profile and the page reloads right after, reading the same record. It is the read most likely to land on a replica that has not received the write yet. Measured per [[session]], this failure is a violation of [[read-your-writes]]: “Own write missing” is the fraction of re-reads in which the user did not see what they had just written.",
+        "Here there are 200 users, 10% writes, replicas 300 ms behind and the page reloads **100 ms** after saving. Only about 10% of the system’s reads are stale (the rate swings from 4% to 20%), but **more than 90%** of the re-reads right after saving come back without the write. Every reload is real traffic: the database load goes from 250 to about 275 requests/s.",
+        "Play with the controls. With the reload at 250 ms or later, or with a lag of 100 ms or less, the problem goes away (under 1%): the read only fails if it arrives **before** the replica catches up. Doing nothing is the cheapest option and, for a visit counter, it is enough; here the user sees their own data vanish."
+      ],
+      "callout": "A low global rate does not prove the user is fine: whoever saves and re-reads is a small slice of the traffic, precisely the most exposed one. The rates use a 10 s window; after changing a control, wait or use the skip-10-s button."
+    },
+    {
+      "title": "Reading from the primary after writing",
+      "body": [
+        "The way out mentioned in the previous lesson: after the user writes, **their** reads go to the [[primary]], which is never behind itself. The period during which that applies is the [[primary read window]]. Choose “Primary for a window” and increase the window.",
+        "See where the effect begins. With a window up to 100 ms, almost nothing changes (more than 90% own write missing): the reload arrives about 150 ms after the write, already outside it. From 200 ms on, “Own write missing” stays near 0%. Notice that 200 ms is less than the 300 ms lag: the window only has to cover the time **until the user re-reads**, not the whole lag.",
+        "The cost lands on the primary, which already carries every write. “Reads on the primary” rises from about 12% (200 ms window) to 20% (1 s), 30% (2 s) and 50% (5 s). p95 barely moves at first (100 to 140 ms up to 1 s). Near saturation it swings a lot from one run to the next: at 3 s it goes past 200 ms much of the time and, at 5 s, it stays above 650 ms, with errors ranging from a few percent to more than 10%. That is the primary saturating. On top of that, the session’s reads now depend on the primary being up."
+      ],
+      "callout": "You need to predict when the user re-reads. Too short a window does not protect; too long wears out the primary. p95 only warns you once the damage is large: watch “Reads on the primary”."
+    },
+    {
+      "title": "The right window",
+      "body": [
+        "Now the page reloads **400 ms** after saving (fixed in this step) and the replicas lag 1 s behind. The window is at 0. Your task: find a window that covers the re-read without clogging the primary.",
+        "Size it by the re-read, not by the lag: the window has to cover the time until the user re-reads, plus some slack for the network (the reload does not arrive at exactly the control’s instant). Increase the window little by little and watch both metrics: “Own write missing” drops for good at one point, and after it every extra millisecond only increases “Reads on the primary”."
+      ],
+      "callout": "Start from the time until the re-read and add some slack. Pushing the slider all the way does not work: the primary saturates, p95 shoots up and errors appear.",
+      "goal": "Own write missing under 2%, with fewer than 25% of reads on the primary and p95 under 200 ms."
+    },
+    {
+      "title": "Reading from whoever has caught up",
+      "body": [
+        "The window bets on when the user comes back. Here it is at 300 ms and the lag is 1 s. Turn on “Primary for a window”: with the reload at 100 ms it works. Now raise the reload to 400 ms: own write missing comes back (above 85%), because the re-read fell between the end of the window and the end of the lag.",
+        "The alternative is to ask the replica. The app keeps, per session, a [[version token]] (the version of its last write) and knows each replica’s [[replication position]]. In “Caught-up replica” mode, it picks a live replica whose position is already past the token and only uses the primary if none is. It does not depend on predicting the user: set the reload to any value and own write missing stays at 0%.",
+        "The cost: with a fast reload the narrow window is cheaper (about 13% of reads on the primary, against 21% for the caught-up replica). And the caught-up replica grows with the lag: about 13% at 300 ms, 30% at 2 s and close to 45% at 4 s, when p95 also climbs a lot and errors may appear. It also requires a token per session and known positions; in this simulation the app knows them for free, in real life it discovers them with a delay."
+      ],
+      "callout": "The token covers only the session’s last write, not what it has already read. That is why “Caught-up replica” does not guarantee monotonic reads: with large lags, going back in time shows up. That is the subject of the next step."
+    },
+    {
+      "title": "Going back in time",
+      "body": [
+        "Each replica has its own lag. With reads in rotation, the user reads a key on a replica that is ahead and, on the next read, lands on one further behind and sees an **older** value than they had already seen: the comment appears and disappears. That violates [[monotonic reads]]. Here, 4 users re-read hot keys, with replicas at 100, 400 and 800 ms: “Back in time” sits around 12% of re-reads (9% to 16%, depending on the moment).",
+        "The cause is not the lag, but the **difference** between replicas. Make the three lags equal (800 ms on all): back in time goes to 0%, even with dozens of percent of stale reads (the rate swings quite a bit). With equal lags, each replica’s position only moves forward, so whoever reads in sequence never goes back.",
+        "Doing nothing is still cheap, but now the price is a defect the user sees."
+      ],
+      "callout": "A stale read and going back in time are different problems: with equal lags, many reads are stale and nobody goes back in time. After changing the lags, wait for the 10 s window to refresh."
+    },
+    {
+      "title": "One replica per session",
+      "body": [
+        "If the problem is jumping between replicas at different positions, stop jumping: with a [[sticky session]], each user always reads from the same replica, whose position only moves forward. Choose “Sticky session”: back in time drops from about 12% to **0%**, even with different lags.",
+        "The first cost is uneven load. With 4 users and 3 replicas, Replica 1 serves 2 of them and averages about 67 requests/s; the others, about 34. In rotation it was about 45 each. The values swing from moment to moment, but Replica 1 almost always gets twice as much. With a few heavy users, whoever landed on the same replica pays together.",
+        "The second is what it does **not** do: “Own write missing” stays around 10% (7% to 17%; the swing comes from which replica each user landed on, not from a guarantee). Pinning the replica does not make the write reach it sooner."
+      ],
+      "callout": "A sticky session trades one problem for another: monotonicity in exchange for uneven load and dependence on a specific replica. The next step shows what happens when it goes down."
+    },
+    {
+      "title": "When the session’s replica goes down",
+      "body": [
+        "With sticky sessions, each user depends on one replica. Take down **Replica 2** (600 ms lag): only its user moves, to the next live one, Replica 3, which is 1.5 s behind. Reads do not stop, but there is a puff of errors at the moment of the crash (0% to about 4%, for a second or two: the requests that were in flight) and both costs show up.",
+        "First, load: Replica 3 goes from about 34 to about 67 requests/s, double. Second, going back in time: the user who moved lands on a replica much further behind, and back in time spikes for a second or two and disappears. The size of the spike depends on the moment of the crash: in tests it ranged from 0% to about 10%, with a median near 5%. It only exists because the neighbor is older: take down Replica 3 (neighbor: Replica 1, only 100 ms behind) and it does not appear.",
+        "Also watch who inherits. Taking down Replica 1, which had 2 users, sends Replica 2 from about 34 to about 100 requests/s. This metrics window is 1 s, so the spike shows; larger windows dilute it into the average."
+      ],
+      "callout": "Plan N−1 by the neighbor, not by the average: whoever inherits the sessions of the busiest replica gets the worst of it, and the order of the replicas decides who inherits."
+    },
+    {
+      "title": "A consistent and cheap session",
+      "body": [
+        "Now combine the two guarantees. There are 30 users who write often (6% of requests) and re-read the same hot keys, reload at 100 ms and replicas at 100, 600 and 1500 ms. There are three read modes and two routings; the “primary” mode uses a 1.5 s window, equal to the largest lag, to be fair to it.",
+        "Test the combinations. Each one breaks a different target: one lets the user go back in time, another clogs the primary. Think about what each technique cost and what it does not guarantee."
+      ],
+      "callout": "Even with the right combination some back in time remains (in tests it stayed between 1% and 4%, with a median near 2%, against 10% to 17% with rotation): if the pinned replica is not caught up, the read goes to another one further ahead, and returning to the pinned one may read something older. The token keeps only the last write; closing the gap requires a causal token, which also carries what the session has already read and has its own cost.",
+      "goal": "Own write missing under 2%, back in time under 5% and fewer than 15% of reads on the primary."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Only 10% of the system’s reads are stale, but almost every user who saves and reloads sees the old data. Why?",
+      "options": [
+        "The primary lost some writes during replication to the read replicas",
+        "The browser cache keeps the old page and ignores the server’s new response after the write",
+        "The rate is global: whoever re-reads right after saving is a small slice of the traffic",
+        "The replicas have no lag, but the load balancer sends the user to the wrong server"
+      ],
+      "why": "The stale read rate measures everyone together. Read-your-writes is per session and concentrates on the reads that come right after a write, precisely the ones most exposed to lag."
+    },
+    {
+      "q": "The primary window is 300 ms, the replicas lag 1 s and the user reloads the page 400 ms after saving. What happens?",
+      "options": [
+        "The re-read falls after the window and before the replica catches up, and the write disappears",
+        "The window covers the re-read because 300 ms is less than the lag, so the write shows up",
+        "The primary blocks all reads during the window and the page reloads with an error",
+        "The replica speeds up applying the write when the primary receives the session’s read"
+      ],
+      "why": "The window has to cover the moment the user re-reads, and you do not control that. Outside it, the read goes back to a replica that has not received the write, and the lag (longer than the window) does not help at all."
+    },
+    {
+      "q": "Why does “caught-up replica” alone not guarantee monotonic reads?",
+      "options": [
+        "Because it ignores the lag and sends the read to a randomly chosen replica",
+        "Because it only works with one replica and loses the guarantee when there are more",
+        "Because the position requires synchronous replication between the primary and every replica",
+        "Because the token keeps only the session’s last write, not what it has already read"
+      ],
+      "why": "Being caught up with the last write does not mean being ahead of the last read. Guaranteeing monotonicity requires a sticky session or a causal token."
+    },
+    {
+      "q": "All three replicas have the same fixed lag and reads are in rotation. What should you expect from going back in time?",
+      "options": [
+        "A lot, because rotation switches replicas on every read and the new one may be older",
+        "None, because any replica’s position only moves forward over time",
+        "As many as stale reads, since every stale read is a step back in time",
+        "Proportional to the lag: the larger the lag, the more going back in time"
+      ],
+      "why": "Going back in time comes from the difference in position between replicas, not from the lag itself. With equal lags, reading in sequence never goes back, even if many reads are stale."
+    },
+    {
+      "q": "What is the cost of a sticky session when a replica goes down?",
+      "options": [
+        "Every session goes without reads until the replica comes back up and is reassigned",
+        "The app sends every read to the primary until the replica responds again",
+        "Sessions move to the neighbor, which inherits the load and may cause going back in time",
+        "The sticky session starts guaranteeing read-your-writes, because the app rebuilds the state"
+      ],
+      "why": "Only the dead replica’s sessions move. The neighbor takes the extra load and, if it lags much more, the user who moved goes back in time for a moment."
+    }
+  ]
+}

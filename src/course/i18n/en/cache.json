@@ -1,0 +1,112 @@
+{
+  "source": "fe97339c",
+  "title": "Caching",
+  "summary": "Keeping close what is read a lot, and understanding what happens when that memory disappears.",
+  "goals": [
+    "How cache-aside works and why it relieves the database",
+    "Why the hit rate depends on the access distribution and the capacity",
+    "The price of TTL: fresh data vs. hits",
+    "What happens when the cache goes down and comes back empty"
+  ],
+  "steps": [
+    {
+      "title": "Every request goes to the database",
+      "body": [
+        "The app is light, but every request makes a database query. This database handles about **160 queries per second**; beyond that, the queue grows, latency explodes and requests hit the timeout.",
+        "Raise the load and notice: the **App** barely works, the one saturating is the **Database**. Scaling the app here would not help at all."
+      ],
+      "callout": "Most of these queries ask for the **same** data again and again. The database recomputes answers it just gave."
+    },
+    {
+      "title": "Cache-aside: ask memory first",
+      "body": [
+        "In the [[cache-aside]] pattern, the app checks the cache before the database. If the key is there (a **hit**), the response comes out in ~1 ms. If it is not (a **miss**), the app goes to the database and stores the result in the cache for next time.",
+        "Same load as the previous step, now with a 200-key cache. Watch the [[hit rate]] and how much of the load no longer reaches the database. Then set the capacity to zero to see the cache “turned off”."
+      ],
+      "callout": "Every hit is a query the database does **not** have to run. With a 70% hit rate, the database sees only 30% of the reads."
+    },
+    {
+      "title": "Why caching works: concentrated access",
+      "body": [
+        "Users do not read keys at random. A minority of items (the home page, the product on sale, the famous profile) gets most of the accesses. This pattern follows a [[zipf distribution]].",
+        "The skew control changes that: at **0** all 2,000 keys are equally likely; at **1.2** a few dozen dominate. With uniform access, a 200-key cache covers only 10% of what is requested and the database drowns again."
+      ],
+      "callout": "Before adding a cache, measure the access distribution. A cache over data read only once is just cost and complexity."
+    },
+    {
+      "title": "Relieve the database",
+      "body": [
+        "The cache has room for only 50 keys. When it is full, it evicts the key used longest ago ([[LRU]]) to make room, and with so little room it evicts hot keys that will soon be requested again.",
+        "Increase the capacity until the database can breathe. After changing it, wait a few seconds: a new cache starts as a [[cold cache]] and only warms up as the misses get filled in."
+      ],
+      "callout": "The curve has diminishing returns: the first few hundred keys are worth a lot, the last ones cover items almost nobody reads.",
+      "goal": "Bring the database load under 75 queries/s, with p95 under 150 ms."
+    },
+    {
+      "title": "TTL and writes: freshness has a price",
+      "body": [
+        "Cached data is a copy, and copies get old. The [[TTL]] says how long an entry is valid: a short TTL = fresher data, but more misses and more database load. A long TTL = more hits, but the user may see an outdated price or stock level.",
+        "Here, every write goes through the cache and performs an [[invalidation]] of the key: it deletes the entry so the next read fetches the new value. That avoids serving stale data, but every write becomes a future miss. Raise the writes and lower the TTL and watch the hit rate drop."
+      ],
+      "callout": "Invalidating is safer than updating the cache on write: two concurrent writes can leave the cache with the wrong value forever (until the TTL)."
+    },
+    {
+      "title": "The cache went down",
+      "body": [
+        "The cache was absorbing more than 80% of the reads, and the database was sized for the remaining 20%. When the cache goes down, **all** traffic hits the database directly, which receives at once far more than it can handle.",
+        "The damage spreads: every request holds a slot in the App while it waits for the database, so the App fills up too and starts rejecting. And when the cache comes back, it comes back **empty**: for a few seconds almost everything is still a miss, and simultaneous misses on the same hot key form a [[thundering herd]]."
+      ],
+      "callout": "If the database can only handle the load **with** the cache, the cache is no longer an optimization; it is a critical dependency. Treat it as such: replicas, warming before going live and coalescing misses on the same key."
+    },
+    {
+      "title": "A cache bigger than memory",
+      "body": [
+        "The cache stores ready-made reports of ~20 MB each, and it is configured for 1,500 of them: 30 GB. But it runs on a small 4 GB machine. Like Redis with a memory limit, it does not swap: it **evicts** items to fit. In practice, it keeps only about 175.",
+        "Look at the cache’s RAM pinned at 100% and the hit rate at ~60%. The configuration says 1,500, but memory is in charge. Switch machines: on the memory one (32 GB) all 1,500 fit, the hit rate rises to ~90% and the database receives a quarter of the reads."
+      ],
+      "callout": "Cache capacity is measured in bytes, not items. Items = free memory ÷ average item size; and large items are the first that deserve compression."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "In cache-aside, what happens on a miss (the key is not in the cache)?",
+      "options": [
+        "The request returns an error and the client retries",
+        "The app reads from the database and writes the result into the cache",
+        "The cache blocks until the database pushes the data to it",
+        "The app reads from the database and never writes to the cache"
+      ],
+      "why": "The app itself fills the cache, on demand: it reads from the database and keeps the answer for the next requests for the same key."
+    },
+    {
+      "q": "A 500-key cache has a 90% hit rate in one system and 15% in another, with the same data size. The most likely difference is…",
+      "options": [
+        "The second uses a TTL that is too long",
+        "The second has a slower database",
+        "The first has access heavily concentrated on a few keys; the second, almost uniform",
+        "The first uses LRU and the second does not"
+      ],
+      "why": "The hit rate depends on how much of the traffic falls on the set of keys that fits in the cache. With uniform access, 500 keys cover a small slice of what is requested."
+    },
+    {
+      "q": "You lowered the TTL from 60 s to 1 s so users see updated prices. What side effect should you expect?",
+      "options": [
+        "None, TTL only affects memory",
+        "Fewer hits and more load on the database",
+        "More hits, because the cache stays cleaner",
+        "Consistency errors between replicas"
+      ],
+      "why": "Each entry expires faster, so more reads become misses and go to the database. Freshness and hit rate pull in opposite directions."
+    },
+    {
+      "q": "Why can a cache coming back from an outage cause more trouble than the outage itself?",
+      "options": [
+        "Because it comes back with corrupted data",
+        "Because it comes back empty and the simultaneous misses on hot keys hammer the database",
+        "Because LRU has to be recomputed",
+        "Because the TTL is reset and everything expires twice"
+      ],
+      "why": "A cold cache = almost everything is a miss. Many requests for the same hot key go to the database at the same time (thundering herd) until the cache warms up."
+    }
+  ]
+}

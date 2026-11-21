@@ -1,5 +1,9 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { startProgressSync } from './progress';
+import { dict, langOf, signinPath } from '@/i18n';
+
+/** Idioma da página atual (no servidor, português). */
+const here = () => (typeof location === 'undefined' ? 'pt' : langOf(location.pathname));
 
 /** Conta do aluno vista pelo navegador. A verdade está na API (/api/me); aqui é só um cache. */
 export interface Profile {
@@ -70,13 +74,14 @@ export async function refreshAccount(): Promise<Account> {
 export const googleLoginUrl = (back?: string) =>
   `/api/auth/google?volta=${encodeURIComponent(back ?? (typeof location === 'undefined' ? '/app' : location.pathname + location.hash))}`;
 
+
 let pending: Promise<Account> | null = null;
 /** Pergunta à API uma vez por página (as ilhas React e a casca dividem a mesma resposta). */
 export const loadAccount = () => (pending ??= refreshAccount());
 
 /** Login com volta para `back` (por padrão, a página atual). */
 export const loginUrl = (back?: string) =>
-  `/entrar?volta=${encodeURIComponent(back ?? (typeof location === 'undefined' ? '/app' : location.pathname + location.search + location.hash))}`;
+  signinPath(here(), back ?? (typeof location === 'undefined' ? '/app' : location.pathname + location.search + location.hash));
 
 function get(): Account {
   if (!fetched && typeof window !== 'undefined') {
@@ -109,15 +114,16 @@ export async function api<T = unknown>(path: string, body?: unknown, headers: Re
   const r = await fetch(path, {
     method: body === undefined ? 'GET' : 'POST',
     credentials: 'same-origin',
-    headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+    // a API responde os erros no idioma da página
+    headers: { accept: 'application/json', 'x-lang': here(), ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   let j: { error?: string } = {};
   try {
     j = await r.json();
   } catch {
-    throw new Error('Serviço indisponível. Tente de novo em instantes.');
+    throw new Error(dict(here()).api.unavailable);
   }
-  if (!r.ok) throw new Error(j.error ?? 'Algo deu errado.');
+  if (!r.ok) throw new Error(j.error ?? dict(here()).api.failed);
   return j as T;
 }

@@ -1,12 +1,16 @@
 ---
 import Base from '../layouts/Base.astro';
 import { AccountPage } from '../components/AccountPages.tsx';
+import { dict, langOf } from '../i18n';
+
+const lang = langOf(Astro.url.pathname);
+const t = dict(lang).account;
 ---
 
-<Base title="Minha conta" description="Entre com o seu e-mail para acessar o curso completo." guard={false}>
+<Base title={t.title} description={t.description} guard={false}>
   <header class="page-head">
-    <p class="eyebrow">Conta</p>
-    <h1 class="h2">Minha conta</h1>
+    <p class="eyebrow">{t.eyebrow}</p>
+    <h1 class="h2">{t.title}</h1>
   </header>
-  <AccountPage client:load />
+  <AccountPage client:load lang={lang} />
 </Base>

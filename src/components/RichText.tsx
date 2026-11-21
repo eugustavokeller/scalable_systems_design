@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
-import { GLOSSARY } from '@/course/glossary';
+import { glossaryIn } from '@/course/glossary';
+import type { Lang } from '@/i18n';
 
 /**
  * Markup mínimo e seguro (sem innerHTML): **negrito**, `código`, [[termo]].
@@ -7,7 +8,8 @@ import { GLOSSARY } from '@/course/glossary';
  */
 const TOKEN = /(\*\*[^*]+\*\*|`[^`]+`|\[\[[^\]]+\]\])/g;
 
-export function rich(text: string): ReactNode {
+export function rich(text: string, lang: Lang = 'pt'): ReactNode {
+  const GLOSSARY = glossaryIn(lang);
   return text.split(TOKEN).map((part, i) => {
     if (part.startsWith('**')) return <strong key={i}>{part.slice(2, -2)}</strong>;
     if (part.startsWith('`')) return <code key={i}>{part.slice(1, -1)}</code>;

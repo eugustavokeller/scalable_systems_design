@@ -1,0 +1,86 @@
+{
+  "source": "de7598a1",
+  "title": "Project: a social network feed",
+  "summary": "Build the timeline on read or on write? An end-to-end project: the cost of each choice, the problem of the celebrity with millions of followers and the hybrid model large networks use.",
+  "goals": [
+    "Estimating a feed’s reads and writes",
+    "Fan-out on read: the tail of merging many sources",
+    "Fan-out on write: reading gets cheap, posting gets expensive",
+    "Celebrities and the hybrid model"
+  ],
+  "steps": [
+    {
+      "title": "Building it at read time",
+      "body": [
+        "A social network with 300 timeline opens per second and 20 posts per second: reads are 15 times more frequent than writes. The simplest way to build the timeline is at read time: fetch the recent posts of the people you follow, from each post partition, and merge them.",
+        "Each open asks 6 partitions and waits for the slowest. Each partition pauses now and then (2% of requests take 300 ms longer), and with 6 of them each one’s rare pause becomes everyone’s tail: look at read p95. And the databases receive 6 queries per read."
+      ],
+      "callout": "Interview math: 300 reads/s × 6 partitions = 1,800 queries/s, just for reading. The chance of hitting at least one pause is 1 − 0.98⁶ ≈ 11%, so p95 already lands on the pause."
+    },
+    {
+      "title": "Building it at post time",
+      "body": [
+        "Flipping it: when someone posts, workers copy the post into every follower’s precomputed timeline. Reading becomes fetching a ready-made list, which is almost always in the cache. This is [[fan-out on write]].",
+        "Read p95 drops to tens of ms. The cost moved: each post becomes a job in the queue, and **Job time** shows how long a post takes to show up for all followers. With regular accounts (a few hundred followers), that takes fractions of a second."
+      ],
+      "callout": "It is the classic trade-off between work on read and work on write. Since reads are much more frequent than writes, paying on write usually pays off."
+    },
+    {
+      "title": "The celebrity posts",
+      "body": [
+        "Now, every so often, a celebrity posts. They have millions of followers: one of their posts becomes millions of copies, and a worker takes ~40 s on it. Adding up all the celebrities on the network, one such post arrives every 2.5 s, and that takes up more workers than exist.",
+        "Look at the queue and the job time: they grow nonstop. And it is not just the celebrity who gets delayed. Everyone’s posts wait in the same queue, behind the celebrity’s copies."
+      ],
+      "callout": "Fan-out on write has a cost proportional to the number of followers. The follower distribution is extremely uneven, so the worst case dominates."
+    },
+    {
+      "title": "Hybrid",
+      "body": [
+        "The way out for large networks is to mix both models: regular accounts do fan-out on write; celebrities do not. The celebrity’s post is just stored, and at read time the timeline merges the ready-made list with the recent posts of the few celebrities you follow.",
+        "Turn on **Celebrities without fan-out** and raise the timeline sources to 2. The queue drains and regular posts arrive in fractions of a second again. Reading gets a bit more expensive, because it now asks two sources."
+      ],
+      "callout": "The line between \"regular\" and \"celebrity\" is a business parameter: a few thousand or tens of thousands of followers, tuned by watching the queue."
+    },
+    {
+      "title": "The feed in production",
+      "body": [
+        "A normal day on the network: 400 timeline opens and 30 posts per second, and a celebrity post every ~2 s. Today everything is fan-out on write, with 12 workers ($90 each), and the queue keeps growing.",
+        "Make reads fast, posts appear in under 2 s without leaving the celebrities’ posts out of the timeline, and the monthly bill under $1,600."
+      ],
+      "callout": "More workers do not beat a celebrity: each of their posts holds a worker for 40 s. Change the design, then see how many workers are left.",
+      "goal": "Reads with p95 under 150 ms, the timeline querying the celebrities, job time (p95) under 2 s and a cost under $1,600 per month."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "In a feed, why does fan-out on write usually pay off?",
+      "options": [
+        "Because posting is more frequent than reading",
+        "Because reading is much more frequent than posting, and the work paid on write is reused on every read",
+        "Because it eliminates the queue",
+        "Because it does not need a cache"
+      ],
+      "why": "Building the timeline once per post and reading it many times is cheaper than building it on every open."
+    },
+    {
+      "q": "What is the celebrity problem in fan-out on write?",
+      "options": [
+        "Their posts are bigger",
+        "One post becomes millions of copies, holds workers for a long time and delays everyone’s posts",
+        "They post more than everyone else",
+        "The cache does not keep their posts"
+      ],
+      "why": "The write cost is proportional to followers. With millions, a single post dominates the shared queue."
+    },
+    {
+      "q": "In the hybrid model, what happens when you open the timeline?",
+      "options": [
+        "The system builds everything on the spot, from every account you follow",
+        "The ready-made timeline is read and merged with the recent posts of the celebrities you follow",
+        "Only celebrities’ posts show up",
+        "The read waits for the fan-out to finish"
+      ],
+      "why": "Regular accounts are already in the ready-made list; the few celebrities are fetched at read time."
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "source": "a9b9b2eb",
+  "title": "The tail at scale",
+  "summary": "When a page depends on many services, what is rare for each one becomes common for the user. And how a hedged request cuts that tail.",
+  "goals": [
+    "Why a pause in 1% of requests matters",
+    "Fan-out: the chance of waiting on the slowest grows with the number of calls",
+    "Hedged requests: send again and use the first response",
+    "The cost of hedging too early"
+  ],
+  "steps": [
+    {
+      "title": "What is rare for each one",
+      "body": [
+        "A service answers in ~20 ms, but 1 request in every 100 hits a half-second pause (a garbage collection, a slow disk). With the page calling only it, p95 stays around 90 ms. The pause exists, but it lives beyond p95.",
+        "Now the page needs **ten** such services, called in parallel, and is only ready when the last one answers. Raise the number of services and watch the page’s p95 go past 500 ms. No service got worse."
+      ],
+      "callout": "With N calls, the chance of hitting at least one pause is 1 − 0.99ᴺ: 10% with 10 services, 63% with 100. Each piece’s p99 becomes the whole’s p50."
+    },
+    {
+      "title": "Waiting for the last one",
+      "body": [
+        "With ten services, the page’s median barely changed: most pages hit no pause at all. But one in ten does, and that is why p95 is practically the pause time.",
+        "The page’s p95 with ten services (~560 ms) is practically the whole pause. Improving the services’ average does not help: this is [[tail amplification]], and what matters now is each piece’s tail."
+      ],
+      "callout": "That is why platform teams measure the p99 and p99.9 of internal services: in a system with fan-out, they become the typical latency for whoever is on top."
+    },
+    {
+      "title": "Hedged request",
+      "body": [
+        "The pause is per request, not per server: a second copy of the same request almost never hits a pause too. So, if a service’s response has not arrived in a reasonable time, the page sends **another copy** and uses whichever comes back first. This is the [[hedged request]].",
+        "Turn hedging on at 40 ms, a bit above each service’s normal p95. The page’s p95 plummets from ~560 to ~110 ms, and only ~7% of calls need a copy."
+      ],
+      "callout": "Fire the hedge near the called service’s p95: only the slowest ~5% get a copy, and the extra load stays small."
+    },
+    {
+      "title": "Hedging too early",
+      "body": [
+        "More traffic now: 160 pages per second, services at ~50% utilization. Set the hedge at 10 ms, before even the normal response. Almost every call gets a copy, the load on the services doubles, they saturate, and now **every** response gets slow: the median triples.",
+        "Go back to 80 ms: p95 sits around 150 ms with ~1% of copies. With busier services, their p95 went up, and the right hedging point went up with it. A hedged request is a remedy for the rare; applied to the common, it becomes the disease."
+      ],
+      "callout": "In production, cap hedging with a budget (e.g. at most 5% extra calls) and cancel the losing copy when the service allows it."
+    },
+    {
+      "title": "Cut the tail without paying a lot",
+      "body": [
+        "120 pages per second, ten services per page. Choose when to send the hedge.",
+        "The page’s p95 must stay under 150 ms, and at most 10% of calls may get a copy."
+      ],
+      "callout": "Too early blows up the extra load; too late does not cut the pause. Each service’s normal p95 is ~35 ms.",
+      "goal": "Page p95 under 150 ms with at most 10% hedged requests."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Each service has 1% slow responses. A page calls 50 of them in parallel. Roughly what fraction of pages is slow?",
+      "options": ["1%", "5%", "~40%", "50%"],
+      "why": "1 − 0.99⁵⁰ ≈ 0.39. It takes just one of the 50 being slow for the page to wait."
+    },
+    {
+      "q": "Why do hedged requests work against rare pauses?",
+      "options": [
+        "Because the second copy goes to a faster server",
+        "Because the pause is rare and independent: the copy almost never hits a pause too",
+        "Because it cancels the first request’s pause",
+        "Because it reduces the load on the services"
+      ],
+      "why": "If 1% of requests pause, the chance of both copies pausing is ~0.01%. The first response is almost always fast."
+    },
+    {
+      "q": "What is the best moment to fire the hedged request?",
+      "options": [
+        "Immediately, together with the first one",
+        "Near the called service’s p95",
+        "Only after the timeout",
+        "Near the service’s average"
+      ],
+      "why": "Near p95, only the slowest ~5% get a copy. Earlier than that, extra load grows fast; much later, the tail has already happened."
+    }
+  ]
+}

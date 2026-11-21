@@ -1,0 +1,81 @@
+{
+  "source": "4a75acd6",
+  "title": "APIs: contracts that scale",
+  "summary": "REST, RPC and GraphQL change the syntax; the cost comes from the contract. OFFSET pagination that gets slow deep down, screens that chat too much with the server and responses bigger than anyone needs.",
+  "goals": [
+    "REST, RPC and GraphQL: what changes and what does not",
+    "OFFSET pagination vs. cursor pagination",
+    "APIs that chat too much over the network",
+    "Right-sized responses and compatible versions"
+  ],
+  "steps": [
+    {
+      "title": "Page 300",
+      "body": [
+        "The API lists products with `GET /products?page=N`, which becomes `SELECT ... ORDER BY id LIMIT 100 OFFSET N×100` in the database. Most people stay on the first pages, but integrations and bots go deep: the average page here is 150, and some go past 500.",
+        "`OFFSET` does not skip rows for free: the database reads and discards every row of the previous pages. Page 500 reads 50 thousand rows to return 100. Look at the busy database and the API’s p95."
+      ],
+      "callout": "REST (resources and HTTP verbs), RPC (calling functions, like gRPC) and GraphQL (the client picks the fields) are ways to write the contract. Pagination, response size and number of calls weigh the same in all three."
+    },
+    {
+      "title": "A cursor instead of a page number",
+      "body": [
+        "With cursor pagination, the client does not ask for \"page 500\" but for \"the 100 after id 49,900\": `WHERE id > 49900 ORDER BY id LIMIT 100`. The index goes straight to the spot, and page 500 costs the same as the first.",
+        "Switch to a cursor. The database relaxes and p95 drops. The price is in the contract: you can no longer jump straight to page 37, only to \"the next one\". For infinite lists and system-to-system APIs, that is almost never missed."
+      ],
+      "callout": "The cursor is usually opaque to the client (an encoded string with the last id and the ordering). That way the API can change the implementation without breaking anyone."
+    },
+    {
+      "title": "One screen, four round trips",
+      "body": [
+        "The app’s order screen calls the API four times, one after the other: the order, then the customer, then the items, then shipping. Over the phone network, each call costs ~120 ms of round trip, and the screen waits for all four.",
+        "Reduce the calls per screen: an endpoint that returns what the screen needs at once (the Backend for Frontend pattern, or a GraphQL query) makes a single round trip. The work on the server is the same; what disappears is the network."
+      ],
+      "callout": "The same holds between services: one call per item in a 50-item list is the N+1 from the complexity lesson, now over the network."
+    },
+    {
+      "title": "Fat responses",
+      "body": [
+        "The API returns the product with all 200 fields, ~300 KB per response, when the screen uses 10. The server’s outbound bandwidth (50 Mbps) fills up, and send time grows near 100%, like any queue.",
+        "Shrink the response to ~20 KB (only the fields used, compression) and watch the API’s network relax. In GraphQL, the client picks the fields; in REST, parameters like `?fields=name,price` do the same."
+      ],
+      "callout": "Versions: a new field is compatible; renaming or removing breaks existing users. Add without removing, mark the old one as deprecated, measure who still calls it, and only remove it in a new version (/v2 or a header)."
+    },
+    {
+      "title": "The catalog API",
+      "body": [
+        "The product listing receives 250 requests per second, with OFFSET pagination, and the database cannot keep up. Clients give up after 2 s.",
+        "Make the API answer fast and without errors, without changing the database."
+      ],
+      "callout": "How much does page 150 cost with OFFSET? And with a cursor?",
+      "goal": "p95 under 80 ms and errors under 0.5%."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Why is `LIMIT 50 OFFSET 100000` slow even with an index?",
+      "options": [
+        "Because the index does not work with LIMIT",
+        "Because the database has to read and discard the previous 100 thousand rows",
+        "Because the response is large",
+        "Because OFFSET locks the table"
+      ],
+      "why": "The index finds the start, but OFFSET forces it to walk row by row up to the requested position."
+    },
+    {
+      "q": "A screen makes 5 sequential calls to an API with a 100 ms round trip. What is the minimum it waits on network alone?",
+      "options": ["~100 ms", "~200 ms", "~500 ms", "It depends on the server"],
+      "why": "5 sequential round trips × 100 ms. Aggregating into one endpoint or calling in parallel reduces it."
+    },
+    {
+      "q": "Which change to a public API is compatible with old clients?",
+      "options": [
+        "Renaming a field",
+        "Adding a new, optional field",
+        "Changing a field’s type from number to string",
+        "Removing a rarely used endpoint"
+      ],
+      "why": "Old clients ignore the new field. The other changes break whoever already uses the API."
+    }
+  ]
+}

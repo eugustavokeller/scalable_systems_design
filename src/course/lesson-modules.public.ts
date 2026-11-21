@@ -1,3 +1,4 @@
+import type { LessonText } from './localize';
 import type { Lesson } from './types';
 
 /**
@@ -6,3 +7,6 @@ import type { Lesson } from './types';
  * demanda de /conteudo/<slug>.js, que só quem tem acesso consegue baixar.
  */
 export const modules = import.meta.glob<{ lesson: Lesson }>('./generated/*.ts', { eager: true });
+
+/** Traduções na mesma regra: o texto dos passos pagos fica em /conteudo/en/<slug>.js. */
+export const textsEn = import.meta.glob<LessonText>('./generated/en/*.json', { eager: true, import: 'default' });

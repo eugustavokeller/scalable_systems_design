@@ -6,101 +6,98 @@ import Author from '../components/Author.astro';
 import PriceSection from '../components/PriceSection.astro';
 import Ico from '../components/Ico.astro';
 import '../styles/home.css';
-import { CHAPTERS, LESSONS, lessonsOf } from '../course/curriculum';
-import { PAYWALL, PRICE_LABEL, isFreeLesson } from '../lib/paywall';
+import { chaptersIn, lessonsIn, lessonsOf } from '../course/curriculum';
+import { PAYWALL, priceLabel, isFreeLesson } from '../lib/paywall';
 import { REFUND_DAYS } from '../lib/site';
+import { dict, hoursOf, langOf, lessonPath, signinPath } from '../i18n';
 
+const lang = langOf(Astro.url.pathname);
+const t = dict(lang);
+const LESSONS = lessonsIn(lang);
+const PRICE_LABEL = priceLabel(lang);
 const totalMin = LESSONS.reduce((s, l) => s + l.minutes, 0);
 const totalSteps = LESSONS.reduce((s, l) => s + l.steps.length, 0);
 const challenges = LESSONS.reduce((s, l) => s + l.steps.filter((x) => x.challenge || x.lockedChallenge).length, 0);
-const hours = String(Math.round(totalMin / 6) / 10).replace('.', ',');
+const hours = hoursOf(lang, totalMin);
 const first = LESSONS[0];
-const chapters = CHAPTERS.filter((c) => lessonsOf(c.id).length);
+const chapters = chaptersIn(lang).filter((c) => lessonsOf(c.id).length);
 // as lições ficam no app (só com conta): o login volta direto para a lição escolhida
-const enter = (slug: string) => `/entrar?volta=${encodeURIComponent(`/licoes/${slug}`)}`;
+const enter = (slug: string) => signinPath(lang, lessonPath(lang, slug));
 const num = (slug: string) => String(LESSONS.findIndex((l) => l.slug === slug) + 1).padStart(2, '0');
 ---
 
-<Site
-  title="Sistemas que Escalam"
-  description="Curso interativo de system design: cada conceito é uma simulação ao vivo em que você mexe nos parâmetros, derruba servidores e vê as métricas reagirem."
->
+<Site title={t.home.title} description={t.home.description}>
   <section class="hero">
     <div class="hero__copy">
-      <p class="eyebrow">Curso interativo de system design</p>
+      <p class="eyebrow">{t.home.eyebrow}</p>
       <h1 class="h1">
-        Não leia sobre escala.<br /><span class="grad">Quebre um sistema</span> e veja o que acontece.
+        {t.home.h1a}<br /><span class="grad">{t.home.h1b}</span>{t.home.h1c}
       </h1>
-      <p class="lead">
-        Cada lição é uma simulação real: pedidos de verdade, filas de verdade, falhas de verdade. Você mexe nos parâmetros e o p95, os erros e o custo
-        respondem na hora.
-      </p>
+      <p class="lead">{t.home.lead}</p>
       <div class="hero__cta">
         <a class="btn btn--primary btn--lg" href={enter(first.slug)}>
-          {PAYWALL ? 'Começar grátis pela lição 1' : 'Começar pela lição 1'}
+          {PAYWALL ? t.home.ctaFree : t.home.cta}
           <Ico name="arrow" size={16} />
         </a>
-        {PAYWALL ? <a class="btn btn--lg" href="#preco">Ver o curso completo</a> : <a class="btn btn--lg" href="#programa">Ver o programa</a>}
+        {PAYWALL ? <a class="btn btn--lg" href="#preco">{t.home.seeFull}</a> : <a class="btn btn--lg" href="#programa">{t.home.seeProgram}</a>}
       </div>
       {
         PAYWALL && (
-          <p class="hero__price">
-            Lição 1 e Laboratório grátis com uma conta, sem cartão. Curso completo por {PRICE_LABEL}, pagamento único, com {REFUND_DAYS} dias de garantia.
-          </p>
+          <p class="hero__price">{t.home.priceLine(PRICE_LABEL, REFUND_DAYS)}</p>
         )
       }
     </div>
     <div class="hero__demo">
       <div class="panel-head">
-        <span>Simulação ao vivo · balanceador com 3 servidores</span>
-        <span class="live-badge">ao vivo</span>
+        <span>{t.home.demoHead}</span>
+        <span class="live-badge">{t.home.live}</span>
       </div>
-      <HeroDemo client:load />
-      <p class="hero__caption">Experimente: suba o tráfego até o p95 ficar amarelo e derrube um servidor.</p>
+      <HeroDemo client:load lang={lang} />
+      <p class="hero__caption">{t.home.demoHint}</p>
     </div>
   </section>
 
-  <dl class="stats" aria-label="O curso em números">
+  <dl class="stats" aria-label={t.home.statsAria}>
     <div class="stat card">
-      <dt>Lições</dt>
-      <dd>{LESSONS.length} <small>em {chapters.length} capítulos</small></dd>
+      <dt>{t.home.statLessons}</dt>
+      <dd>{LESSONS.length} <small>{t.home.statLessonsSub(chapters.length)}</small></dd>
     </div>
     <div class="stat card">
-      <dt>Passos simulados</dt>
-      <dd>{totalSteps} <small>todos interativos</small></dd>
+      <dt>{t.home.statSteps}</dt>
+      <dd>{totalSteps} <small>{t.home.statStepsSub}</small></dd>
     </div>
     <div class="stat card">
-      <dt>Desafios</dt>
-      <dd>{challenges} <small>com meta medida</small></dd>
+      <dt>{t.home.statChallenges}</dt>
+      <dd>{challenges} <small>{t.home.statChallengesSub}</small></dd>
     </div>
     <div class="stat card">
-      <dt>Duração total</dt>
-      <dd>~{hours} h <small>no seu ritmo</small></dd>
+      <dt>{t.home.statHours}</dt>
+      <dd>~{hours} h <small>{t.home.statHoursSub}</small></dd>
     </div>
   </dl>
 
   <section class="pillars" id="como-funciona" aria-labelledby="pillars-title">
     <div class="section-head">
       <div>
-        <h2 id="pillars-title">Como funciona</h2>
-        <p>Aprenda mexendo. Cada número na tela sai do motor de simulação.</p>
+        <h2 id="pillars-title">{t.home.howTitle}</h2>
+        <p>{t.home.howLead}</p>
       </div>
     </div>
     <div class="pillars__grid">
       <article class="card">
         <span class="icon-tile"><Ico name="flask" /></span>
-        <h3>Simulação, não animação</h3>
-        <p>Um motor de eventos discretos modela filas, concorrência, timeouts e retries. As métricas surgem dos parâmetros, ninguém escreveu os números à mão.</p>
+        <h3>{t.home.pillar1}</h3>
+        <p>{t.home.pillar1Text}</p>
       </article>
       <article class="card">
         <span class="icon-tile"><Ico name="wrench" /></span>
-        <h3>Você no controle</h3>
-        <p>Sliders, estratégias e botões de falha em cada passo. Teste a hipótese antes de ler a resposta.</p>
+        <h3>{t.home.pillar2}</h3>
+        <p>{t.home.pillar2Text}</p>
       </article>
       <article class="card">
         <span class="icon-tile"><Ico name="target" /></span>
-        <h3>Desafios e quiz</h3>
-        <p>Metas mensuráveis (“p95 abaixo de 200 ms sem erros”) e um quiz no fim de cada lição: aprender exige recuperar, não só assistir.</p>
+        <h3>{t.home.pillar3}</h3>
+        <p>{t.home.pillar3Text}</p>
       </article>
     </div>
   </section>
@@ -110,20 +107,20 @@ const num = (slug: string) => String(LESSONS.findIndex((l) => l.slug === slug) +
   <section class="course" id="programa" aria-labelledby="curso-title">
     <div class="section-head section-head--lg">
       <div>
-        <p class="eyebrow">Programa</p>
-        <h2 class="h2" id="curso-title">Do servidor único à falha em cascata</h2>
-        <p>Uma rota prática do primeiro pedido até sistemas resilientes em escala.</p>
+        <p class="eyebrow">{t.home.programEyebrow}</p>
+        <h2 class="h2" id="curso-title">{t.home.programTitle}</h2>
+        <p>{t.home.programLead}</p>
       </div>
     </div>
 
 
     {
       chapters.map((ch) => {
-        const ls = lessonsOf(ch.id);
+        const ls = lessonsOf(ch.id, lang);
         return (
           <section class="chapter" id={`cap-${ch.id}`} style={`--chapter:${ch.hue}`} aria-labelledby={`cap-${ch.id}-t`}>
             <header class="chapter__meta">
-              <span class="chapter__num">Capítulo {ch.num}</span>
+              <span class="chapter__num">{t.chapterN(ch.num)}</span>
               <h3 id={`cap-${ch.id}-t`}>{ch.title}</h3>
               <p>{ch.blurb}</p>
             </header>
@@ -141,15 +138,15 @@ const num = (slug: string) => String(LESSONS.findIndex((l) => l.slug === slug) +
                     <span class="lesson-card__tags">
                       {PAYWALL &&
                         (isFreeLesson(l.slug) ? (
-                          <span class="chip chip--accent">Grátis</span>
+                          <span class="chip chip--accent">{t.free}</span>
                         ) : (
-                          <span class="lesson-card__lock" title="1º passo grátis com conta; o resto no curso completo">
+                          <span class="lesson-card__lock" title={t.previewTitle}>
                             <Ico name="lock" size={11} />
-                            prévia
+                            {t.preview}
                           </span>
                         ))}
-                      <span class="chip">{l.level}</span>
-                      <span class="chip">{l.minutes} min</span>
+                      <span class="chip">{t.level[l.level]}</span>
+                      <span class="chip">{t.minutes(l.minutes)}</span>
                     </span>
                   </a>
                 </li>

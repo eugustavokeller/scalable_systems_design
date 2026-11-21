@@ -1,36 +1,37 @@
 ---
 import Site from '../layouts/Site.astro';
 import { BuyPage } from '../components/AccountPages.tsx';
-import { LESSONS } from '../course/curriculum';
+import { chaptersIn, lessonsIn, lessonsOf } from '../course/curriculum';
 import { isFreeLesson } from '../lib/paywall';
 import Faq from '../components/Faq.astro';
-import { CHAPTERS, lessonsOf } from '../course/curriculum';
+import { dict, hoursOf, langOf } from '../i18n';
 
-const chapters = CHAPTERS.filter((c) => lessonsOf(c.id).length);
-
-const minutes = LESSONS.reduce((s, l) => s + l.minutes, 0);
-const hours = String(Math.round(minutes / 6) / 10).replace('.', ',');
+const lang = langOf(Astro.url.pathname);
+const t = dict(lang);
+const LESSONS = lessonsIn(lang);
+const chapters = chaptersIn(lang).filter((c) => lessonsOf(c.id).length);
+const hours = hoursOf(lang, LESSONS.reduce((s, l) => s + l.minutes, 0));
 const paidLessons = LESSONS.filter((l) => !isFreeLesson(l.slug)).length;
 ---
 
-<Site title="Curso completo" description="Todas as lições simuladas, desafios, quiz e certificado, com pagamento único, acesso sem prazo e 7 dias de garantia.">
+<Site title={t.buy.title} description={t.buy.description}>
   <header class="page-head">
-    <p class="eyebrow">Sistemas que Escalam</p>
-    <h1 class="h2">Libere o curso completo</h1>
+    <p class="eyebrow">{t.brand}</p>
+    <h1 class="h2">{t.buy.h1}</h1>
   </header>
   <div class="buy-page">
-    <BuyPage client:load lessons={LESSONS.length} paidLessons={paidLessons} hours={hours} />
+    <BuyPage client:load lang={lang} lessons={LESSONS.length} paidLessons={paidLessons} hours={hours} />
     <aside class="buy-page__what">
-      <h2 class="buy-page__title">O que você leva</h2>
+      <h2 class="buy-page__title">{t.buy.whatTitle}</h2>
       <figure class="buy-page__shot">
-        <img src="/img/licao.jpg" width="1280" height="580" alt="Uma lição do curso: a simulação com servidores, fila e métricas ao lado do roteiro do passo" loading="lazy" />
-        <figcaption>Cada passo é uma simulação que você controla: tráfego, falhas e estratégias, com as métricas reagindo na hora.</figcaption>
+        <img src="/img/licao.jpg" width="1280" height="580" alt={t.buy.shotAlt} loading="lazy" />
+        <figcaption>{t.buy.shotCaption}</figcaption>
       </figure>
       <ol class="pricing__chapters">
         {
           chapters.map((c) => (
             <li style={`--chapter:${c.hue}`}>
-              <span>{c.num}</span> {c.title} <small>{lessonsOf(c.id).length} lições</small>
+              <span>{c.num}</span> {c.title} <small>{t.lessonsCount(lessonsOf(c.id).length)}</small>
             </li>
           ))
         }

@@ -1,0 +1,81 @@
+{
+  "source": "48dd12e2",
+  "title": "Project: payments",
+  "summary": "An end-to-end project where mistakes cost money: double charges from retries, a slow provider in the user’s path, and the asynchronous, idempotent and reconciled design payment companies use.",
+  "goals": [
+    "Why retries charge twice",
+    "An idempotency key all the way to the provider",
+    "Taking the slow provider out of the user’s path",
+    "Ledger, reconciliation and auditing"
+  ],
+  "steps": [
+    {
+      "title": "Charged twice",
+      "body": [
+        "The API calls the payment service provider (PSP) and waits for the answer. The PSP takes ~0.5 s, sometimes much longer; the app gives up after 1 s and retries, as it was programmed to do.",
+        "Except the PSP did not give up: it completes the first charge **and** the second. Look at **Duplicate effects**: some customers paid twice. No errors in the log, and support finds out through chargebacks."
+      ],
+      "callout": "A timeout is not a failure: it is not knowing. After a timeout, the charge may have happened, and retrying without protection is gambling with the customer’s money."
+    },
+    {
+      "title": "The same key to the end",
+      "body": [
+        "The app generates an [[idempotency key]] per payment and sends it on every attempt; the API passes it on to the PSP (Stripe, Adyen and the like accept an `Idempotency-Key` header). The PSP remembers the key and returns the same answer instead of charging again.",
+        "Turn on idempotency at the PSP. Duplicates go to zero, even with the retries continuing."
+      ],
+      "callout": "The key is born on the client, before the first attempt, and it is the same at every hop. Generating a new key on each retry protects nothing."
+    },
+    {
+      "title": "The provider in the user’s path",
+      "body": [
+        "Friday: the PSP is slow (~1.5 s per charge). With the API waiting, every payment exceeds the app’s timeout, the retries triple the load on the PSP, and customers see errors even when the charge went through.",
+        "The problem is the design: the user is waiting on an external dependency you do not control."
+      ],
+      "callout": "It is the circuit breaker lesson with money in the middle: here, a degraded answer will not do. The payment has to happen, it just does not have to happen while the user waits."
+    },
+    {
+      "title": "Record now, charge later",
+      "body": [
+        "The API records the payment as **pending** and answers right away (\"we are processing it\"). A charger consumes the queue, calls the PSP with the idempotency key and updates the status; the app polls or gets notified (webhook, push) when it is confirmed.",
+        "Change the API to charge in the background. The user’s p95 drops to milliseconds, the app’s retries disappear, and **Job time** shows how long until confirmation. Tune the chargers: 30 charges per second × 1.5 s call for more than 45 in parallel."
+      ],
+      "callout": "Every payment becomes entries in an immutable ledger (debit and credit, never an UPDATE of the balance). Every day, a reconciliation compares the ledger with the PSP’s and the bank’s statements: whatever does not match becomes an investigation."
+    },
+    {
+      "title": "Black Friday for payments",
+      "body": [
+        "40 payments per second, the PSP at ~1.5 s per charge, and the app with a 1 s timeout and retries. Today the API calls the PSP and waits, and the queue’s charger (ready, but stopped) is not idempotent.",
+        "No customer can pay twice, the app has to answer fast, and the payment has to be confirmed within a few seconds."
+      ],
+      "callout": "Three decisions: who waits for the PSP, whether the charger retries safely, and how many chargers can handle 40/s × 1.5 s.",
+      "goal": "No duplicate effects, app p95 under 200 ms and confirmation (job time p95) under 5 s."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "The app timed out waiting for the PSP. What is known about the charge?",
+      "options": ["That it failed", "That it succeeded", "Nothing: it may or may not have happened", "That it was refunded"],
+      "why": "A timeout is a lack of response. That is why the retry needs the same idempotency key."
+    },
+    {
+      "q": "Why does a ledger record entries instead of updating the balance?",
+      "options": [
+        "Because it is faster",
+        "Because the immutable history allows auditing, reconciling and rebuilding any balance",
+        "Because databases do not accept UPDATE",
+        "Because it takes up less space"
+      ],
+      "why": "The balance is derived from the entries. An UPDATE erases how you got there."
+    },
+    {
+      "q": "What is the advantage of charging in the background, with the payment recorded as pending?",
+      "options": [
+        "The payment gets cheaper",
+        "The user does not wait on the external provider, and attempts can be repeated calmly and with the same key",
+        "Idempotency is no longer needed",
+        "The PSP gets faster"
+      ],
+      "why": "The provider’s slowness leaves the user’s path. Idempotency is still needed, because the queue also delivers more than once."
+    }
+  ]
+}

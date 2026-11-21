@@ -1,0 +1,76 @@
+{
+  "source": "7a152e94",
+  "title": "CDNs and edge caching",
+  "summary": "Distance is latency too. Bringing content close to the user: what the edge solves, what it does not and how much origin bandwidth it saves.",
+  "goals": [
+    "Why physical distance shows up in latency",
+    "Edge caching: serving close to the user",
+    "What the edge does not solve: long tail, dynamic content and misses",
+    "Origin bandwidth: the gain that does not show up in latency"
+  ],
+  "steps": [
+    {
+      "title": "The speed of light does not negotiate",
+      "body": [
+        "The origin is in Brazil. For users in Brazil, p50 is ~60 ms. For users in Asia, every request crosses half the world and back: ~110 ms each way, network alone. Asia’s p50 goes past 270 ms, with the server idling.",
+        "No bigger machine fixes that. Light in fiber travels ~200 km per millisecond, and there are routers along the way. To lower this latency, the **content** has to get close to the user."
+      ],
+      "callout": "São Paulo to Tokyo is ~18,500 km: even in a straight line through fiber, ~90 ms one way."
+    },
+    {
+      "title": "A copy near every user",
+      "body": [
+        "A [[CDN]] has [[edge]] servers spread around the world. The user in Asia talks to the Asian edge, a few milliseconds away. If the edge already has that content, it answers right away; if not, it fetches it from the origin once and keeps it.",
+        "Turn the edge on. Asia’s p50 drops from ~280 ms to ~30 ms, with ~88% hits. Notice p95: it barely changes. The 12% not on the edge still cross the world, and they are what forms the tail."
+      ],
+      "callout": "The edge is a geographic cache-aside: everything from the caching lesson applies here, such as TTL, invalidation, cold cache and concentrated access."
+    },
+    {
+      "title": "What the edge does not keep",
+      "body": [
+        "The edge only helps with what repeats. Spread the access (lower the skew): with [[long tail]] content, such as personalized pages or searches, most requests are unique, the hit rate collapses and Asia’s p50 goes back to around 270 ms, now paying for both the edge and the origin.",
+        "Dynamic content (the cart, the balance) can almost never be served from the edge. In those cases, the way is to bring the application itself closer (regional replicas), with all the consistency problems from the data section."
+      ],
+      "callout": "A CDN speeds up what is the same for many people. For what belongs to each one, it is just one more hop."
+    },
+    {
+      "title": "The bandwidth the origin does not spend",
+      "body": [
+        "The least visible gain is at the origin. Every edge hit is a response the origin does **not** have to send. With 500 KB images and Asia making 250 requests per second, the origin would need more than 1.2 Gbps outbound, and its card has 1 Gbps.",
+        "With the edge off, the origin’s network goes past 100% and even Brazil gets slow. Turn the edge on: the origin’s outbound drops to less than half, and Brazil, which does not even use the CDN, improves too."
+      ],
+      "callout": "In production, egress bandwidth is one of the biggest cloud bills. Serving from the CDN is usually cheaper per GB than serving from the origin."
+    },
+    {
+      "title": "Protect the origin",
+      "body": [
+        "Same scenario: large images, heavy Asia, an origin with 1 Gbps. The edge is off, and whoever configured it before left the TTL at 2 s and room for only 50 items.",
+        "Turn on and tune the edge so Asia is fast and the origin has network headroom."
+      ],
+      "callout": "Every edge miss becomes a large response leaving the origin. The higher the hit rate, the lower the bandwidth bill.",
+      "goal": "Asia p50 under 60 ms, Brazil p95 under 150 ms and origin network under 55%."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "The origin has headroom, but users on the other side of the world see 300 ms of latency. What helps the most?",
+      "options": ["A bigger machine at the origin", "Serving the content from close to them (edge)", "More workers", "A faster database"],
+      "why": "The latency is network latency, caused by distance. Only bringing the content (or the application) closer reduces it."
+    },
+    {
+      "q": "With 88% edge hits, p50 dropped a lot, but p95 barely changed. Why?",
+      "options": [
+        "The edge is overloaded",
+        "The 12% of misses still go to the distant origin and form the tail",
+        "p95 does not measure network latency",
+        "The TTL is too high"
+      ],
+      "why": "More than 5% of requests still cross the world, so p95 is their latency. The edge improves the typical case; the tail depends on the miss rate."
+    },
+    {
+      "q": "What kind of content does a CDN speed up best?",
+      "options": ["Each user’s cart", "Personalized search results", "Images and files that are the same for many users", "Database writes"],
+      "why": "The edge only helps with what repeats across users and can be stored. Personalized or constantly changing content almost always goes to the origin."
+    }
+  ]
+}

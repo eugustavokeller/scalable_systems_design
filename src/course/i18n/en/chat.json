@@ -1,0 +1,81 @@
+{
+  "source": "95b8222f",
+  "title": "Project: real-time chat",
+  "summary": "A kind of load the rest of the course does not have: connections open all the time. What they cost, the reconnection storm when a gateway goes down and the headroom that prevents the domino effect.",
+  "goals": [
+    "Persistent connections: the cost is memory, not requests per second",
+    "The reconnection storm after a crash",
+    "Jitter and backoff on reconnection",
+    "N+1 headroom for connections"
+  ],
+  "steps": [
+    {
+      "title": "Whoever is online takes up memory",
+      "body": [
+        "A chat cannot wait for the app to ask \"any new messages?\". Each online user keeps a connection open (WebSocket) to a gateway, and the server pushes messages through it. Here there are 600 users online across 3 gateways, sending 100 messages per second in total (small numbers to fit the simulator; the proportion is what matters).",
+        "Open gateway 1’s resource bars: the CPU barely works, but memory is at ~75%. Each open connection holds buffers, TLS state and session state, ~5.8 MB here (exaggerated on purpose, so 600 connections fill the machine). A gateway’s capacity is measured in **connections**, not requests per second."
+      ],
+      "callout": "Interview math: 10 million users online × ~100 KB per connection (on a well-tuned server) ≈ 1 TB of RAM just for connections, spread across hundreds of gateways."
+    },
+    {
+      "title": "A gateway goes down",
+      "body": [
+        "Gateway 1 goes down. Its 200 users lose the connection at the same time, and everyone’s app does the obvious thing: reconnects immediately. That is 200 expensive handshakes arriving together at the two remaining gateways.",
+        "Watch what happens: the handshakes fill the queues, time out, the app retries immediately, and the attempts pile up. And each remaining gateway now tries to hold 300 connections: memory goes past the limit and the operating system kills the process (OOM). Another gateway goes down, its connections move to the ones left, and the dominoes keep falling. One gateway going down became the chat going down."
+      ],
+      "callout": "It is the [[thundering herd]] again, now with connections: every client reacts to the same event at the same instant."
+    },
+    {
+      "title": "Each one in its own time",
+      "body": [
+        "The app does not need to reconnect in the same millisecond as everyone else. With a random wait (the [[jitter]]) between 0 and 5 s, doubling the window on each failure, the 200 reconnections become ~40 per second, which the gateways absorb.",
+        "Switch to **Random wait** and repeat the crash. Handshakes arrive spread out and almost none time out. But look at the connected fraction: it still plummets. The 200 connections arrive slowly, but they all arrive at the two remaining gateways, and their memory overflows just the same. Jitter solves the storm, not the lack of room."
+      ],
+      "callout": "The server can help too: rejecting handshakes above a limit with \"try again in X s\" is load shedding applied to connections."
+    },
+    {
+      "title": "Headroom to lose one",
+      "body": [
+        "If losing a gateway makes the others start swapping, the fleet is sized for a good day. The rule is N+1: have enough gateways that, without one of them, the rest still fit in memory.",
+        "Turn on the fourth gateway and repeat the crash. With 4, each holds ~150 connections; without one of them, ~200, and memory stays far from the limit. The price is one extra gateway all the time."
+      ],
+      "callout": "A gateway that comes back stays almost empty, because connections do not move on their own. Rebalancing requires disconnecting some users from the full gateways, calmly, so they reconnect to the new one."
+    },
+    {
+      "title": "The chat in production",
+      "body": [
+        "In production, every 12 s some gateway goes down and stays out for 5 s (deploys, failures, system updates). With 3 gateways and immediate reconnection, every crash becomes a storm.",
+        "Make the crashes go almost unnoticed: few failing reconnections, fast messages and the bill under $1,100 per month. The metrics look at the last 20 s, so they always catch a crash."
+      ],
+      "callout": "Two adjustments from this lesson, one in the app and one in the fleet.",
+      "goal": "Fewer than 10% of connections failing, more than 85% of users connected on average, messages with p95 under 200 ms and a cost under $1,100 per month."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "What usually limits how many users a WebSocket gateway can handle?",
+      "options": [
+        "Requests per second",
+        "The memory and file descriptors of the open connections",
+        "The disk",
+        "The number of messages per user"
+      ],
+      "why": "Most connections sit idle most of the time, but each one takes up memory all the time."
+    },
+    {
+      "q": "Why does reconnecting immediately after a crash make things worse?",
+      "options": [
+        "Because the new connection is slower",
+        "Because every client reconnects at the same instant, and the expensive handshakes overload the remaining gateways",
+        "Because the gateway that went down comes back faster",
+        "Because messages get lost"
+      ],
+      "why": "It is a synchronized wave. Failures generate new immediate attempts, and the wave feeds itself."
+    },
+    {
+      "q": "4 gateways at 70% memory each. One goes down. What happens to the others?",
+      "options": ["They stay at ~70%", "They go to ~93%", "They go to ~140%", "They go to ~50%"],
+      "why": "The crashed one’s connections spread across the remaining 3: 70% × 4 ÷ 3 ≈ 93%. Close to the limit, but it fits. With 3 gateways at 70%, it would be 105%."
+    }
+  ]
+}

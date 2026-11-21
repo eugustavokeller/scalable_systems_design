@@ -526,3 +526,53 @@
     padding-bottom: 0 !important;
   }
 }
+
+/* ---- idioma (ADR 0017) ---- */
+.langswitch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 var(--s-2);
+  border-radius: var(--radius-xs);
+  font: 500 var(--text-xs) / 1 var(--font-mono);
+  letter-spacing: var(--tracking-label);
+  color: var(--muted);
+  text-decoration: none;
+}
+.langswitch:hover,
+.langswitch:focus-visible {
+  color: var(--text);
+  background: var(--accent-soft);
+}
+.langswitch--full {
+  height: auto;
+  min-width: 0;
+  padding: 0;
+  font: inherit;
+  letter-spacing: normal;
+  text-decoration: underline;
+}
+.langswitch--full:hover {
+  background: none;
+}
+.langhint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-3);
+  margin: 0;
+  padding: var(--s-2) var(--s-4);
+  font-size: var(--text-sm);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.langhint[hidden] {
+  display: none;
+}
+.langhint a {
+  color: inherit;
+  font-weight: 600;
+}

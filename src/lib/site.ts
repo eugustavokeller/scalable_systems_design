@@ -18,9 +18,17 @@ export const AUTHOR_BIO =
   v(env.PUBLIC_AUTHOR_BIO) ??
   'Escreveu o motor de simulação deste curso e cada uma das lições, para ensinar system design do jeito que ele gostaria de ter aprendido: mexendo e vendo quebrar.';
 export const AUTHOR_URL = v(env.PUBLIC_AUTHOR_URL);
+/** Apresentação do autor em inglês (PUBLIC_AUTHOR_BIO_EN); a padrão, traduzida, se não houver. */
+const AUTHOR_BIO_EN =
+  v(env.PUBLIC_AUTHOR_BIO_EN) ??
+  (v(env.PUBLIC_AUTHOR_BIO)
+    ? null
+    : 'Wrote this course’s simulation engine and every lesson, to teach system design the way it is best learned: by tinkering and watching things break.');
+export const authorBio = (lang: 'pt' | 'en') => (lang === 'en' ? (AUTHOR_BIO_EN ?? AUTHOR_BIO) : AUTHOR_BIO);
 
 /** Data da última revisão das políticas (termos, privacidade, reembolso). */
 export const POLICIES_UPDATED = '20 de novembro de 2026';
+export const POLICIES_UPDATED_EN = 'November 21, 2026';
 
 /** Dias para desistir da compra com reembolso integral (o CDC, art. 49, garante pelo menos 7). */
 export const REFUND_DAYS = 7;

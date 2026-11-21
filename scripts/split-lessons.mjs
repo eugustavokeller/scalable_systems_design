@@ -20,6 +20,9 @@ import ts from 'typescript';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const lessonsDir = join(root, 'src/course/lessons');
 const generatedDir = join(root, 'src/course/generated');
+/** Traduções (ADR 0017): src/course/i18n/<lang>/<slug>.json, só texto. */
+const TRANSLATED = ['en'];
+const textDir = (lang) => join(root, 'src/course/i18n', lang);
 
 /** Regras do acesso pago lidas de src/lib/paywall.ts (fonte única). */
 export function readRules(paywallSource) {
@@ -29,6 +32,18 @@ export function readRules(paywallSource) {
   return {
     freeLessons: [...free[1].matchAll(/'([^']+)'/g)].map((m) => m[1]),
     previewSteps: Number(preview[1]),
+  };
+}
+
+/**
+ * Versão pública de uma tradução de lição paga: o texto dos `previewSteps` primeiros passos inteiro,
+ * dos outros só o título; sem quiz. Igual à regra do português.
+ */
+export function previewText(text, previewSteps) {
+  return {
+    ...text,
+    steps: text.steps.map((s, i) => (i < previewSteps ? s : { title: s.title })),
+    quiz: [],
   };
 }
 
@@ -84,7 +99,16 @@ function generate() {
   rmSync(generatedDir, { recursive: true, force: true });
   mkdirSync(generatedDir, { recursive: true });
   const paid = [];
+  for (const lang of TRANSLATED) mkdirSync(join(generatedDir, lang), { recursive: true });
   for (const f of readdirSync(lessonsDir).filter((x) => x.endsWith('.ts'))) {
+    const slugT = f.replace(/\.ts$/, '');
+    for (const lang of TRANSLATED) {
+      const src = join(textDir(lang), `${slugT}.json`);
+      if (!existsSync(src)) continue;
+      const text = JSON.parse(readFileSync(src, 'utf8'));
+      const out = rules.freeLessons.includes(slugT) ? text : previewText(text, rules.previewSteps);
+      writeFileSync(join(generatedDir, lang, `${slugT}.json`), JSON.stringify(out));
+    }
     const source = readFileSync(join(lessonsDir, f), 'utf8');
     const slug = f.replace(/\.ts$/, '');
     const header = '// Gerado por scripts/split-lessons.mjs: não edite. A lição de verdade está em ../lessons.\n';
@@ -114,6 +138,30 @@ async function bundle(paid) {
       alias: { '@': join(root, 'src') },
       logLevel: 'warning',
     });
+    // a mesma lição completa, com o texto de cada tradução (o player em /en/ baixa /conteudo/en/<slug>.js)
+    for (const lang of TRANSLATED) {
+      const text = join(textDir(lang), `${slug}.json`);
+      if (!existsSync(text)) continue;
+      await build({
+        stdin: {
+          contents: [
+            `import { lesson as base } from ${JSON.stringify(join(lessonsDir, `${slug}.ts`))};`,
+            `import text from ${JSON.stringify(text)};`,
+            `import { localizeLesson } from ${JSON.stringify(join(root, 'src/course/localize.ts'))};`,
+            `export const lesson = localizeLesson(base, text, ${JSON.stringify(lang)});`,
+          ].join('\n'),
+          resolveDir: root,
+          loader: 'ts',
+        },
+        bundle: true,
+        format: 'esm',
+        minify: true,
+        target: 'es2022',
+        outfile: join(outDir, lang, `${slug}.js`),
+        alias: { '@': join(root, 'src') },
+        logLevel: 'warning',
+      });
+    }
   }
   console.log(`split-lessons: ${paid.length} lições pagas empacotadas em dist/conteudo/`);
 }

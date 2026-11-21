@@ -1,0 +1,86 @@
+{
+  "source": "da2bce82",
+  "title": "Project: notifications",
+  "summary": "Emails, pushes and SMS at scale: priorities that cannot wait behind the campaign, providers with rate limits, and deliveries that must not arrive twice.",
+  "goals": [
+    "Priority: separate queues for what is urgent",
+    "Respecting providers’ rate limits",
+    "Deduplication: the same notification only once",
+    "Preferences, grouping and schedules"
+  ],
+  "steps": [
+    {
+      "title": "The login code behind the campaign",
+      "body": [
+        "Marketing fired off a campaign: 300 notifications per second, more than the 20 parallel sends can handle (~200/s). The queue grows. And the login codes (OTP), 20 per second, go into the **same** queue.",
+        "Look at the queue’s job time: the person who asked for a code to sign in waits behind hundreds of promotions. After a few seconds the code expires, and they try again, making the queue worse."
+      ],
+      "callout": "It is the same reasoning as the bulkhead and load shedding: what is urgent and what can wait must not compete for the same resource."
+    },
+    {
+      "title": "A queue for what is urgent",
+      "body": [
+        "Split by priority: login codes get their own queue, with their own workers. The campaign can be delayed minutes without a problem; the OTP has to go out in seconds.",
+        "Send the codes to the OTP queue. Its card shows its own job time: seconds become milliseconds, even with the campaign still piling up in the other one."
+      ],
+      "callout": "Priority comes from the notification type, defined in the product: transactional (OTP, receipt, security alert) before engagement (reminders) before marketing."
+    },
+    {
+      "title": "The provider has a limit",
+      "body": [
+        "To drain the campaign, someone raised the sends to 40 in parallel. But the contract with the provider allows 150 sends per second. Above that it answers 429, the send fails and goes back to the queue, and the worker tries again right after.",
+        "Look at the queue: more workers do not increase throughput, only rejections (on the limit card). Lower the sends until the pace fits the limit (~15 workers × 10 per second each): the queue drains at the same pace, without banging on the provider’s door."
+      ],
+      "callout": "A provider that receives too many 429s may block the account. Limit on your side (a token bucket shared among the workers) and respect Retry-After."
+    },
+    {
+      "title": "The same code twice",
+      "body": [
+        "The OTP provider got slow (~0.9 s per send, often more than 1 s), and the OTP queue redelivers the message if the worker does not acknowledge within 1 s. The original worker keeps sending, and another worker picks up the copy: the person gets two codes, and sometimes the first one is no longer valid.",
+        "Turn on deduplication for OTP sends (the key is the notification id). Copies are now discarded before reaching the provider."
+      ],
+      "callout": "Preferences (channel, quiet hours, max frequency) and grouping (\"you have 5 likes\" instead of 5 pushes) also sit in the path, before sending. They are what keep notifications useful."
+    },
+    {
+      "title": "Campaign and login on the same day",
+      "body": [
+        "Campaign day: 300 marketing notifications per second, login codes in the same queue, a slow OTP provider (~0.9 s, sometimes more), with redelivery after 1 s.",
+        "Login codes have to arrive fast and only once, with the campaign going at its own pace."
+      ],
+      "callout": "Splitting the queue fixes the wait; redelivery calls for deduplication.",
+      "goal": "OTP queue with job time (p95) under 5 s and no duplicate effects."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Why separate transactional notifications (OTP, receipts) from marketing?",
+      "options": [
+        "Because they use different providers",
+        "Because what is urgent cannot wait behind volume that can be delayed",
+        "Because marketing is more expensive",
+        "Because the OTP is bigger"
+      ],
+      "why": "In the same queue, arrival order rules. Separate queues give each priority its own pace."
+    },
+    {
+      "q": "The provider accepts 100 sends per second. What happens if the workers try 300?",
+      "options": [
+        "It queues the excess",
+        "It rejects the excess (429), the sends go back and are retried, without increasing throughput",
+        "It gets 3× faster",
+        "It charges more and accepts"
+      ],
+      "why": "Throughput stays at the provider’s limit. The excess only generates rejections and rework, and may get the account blocked."
+    },
+    {
+      "q": "How do you avoid the same notification being sent twice because of queue redelivery?",
+      "options": [
+        "Reduce the number of workers",
+        "Deduplicate by the notification id before sending",
+        "Turn off the queue",
+        "Increase the app timeout"
+      ],
+      "why": "The queue delivers at least once. Deduplication by key turns that into a single effect."
+    }
+  ]
+}

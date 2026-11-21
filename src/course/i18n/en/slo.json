@@ -1,0 +1,72 @@
+{
+  "source": "527c2a66",
+  "title": "SLOs and error budgets",
+  "summary": "Choosing what to measure, promising a number and spending the error budget consciously: the yardstick that decides when to move fast and when to stop and fix.",
+  "goals": [
+    "SLI: what counts as a good request",
+    "SLO: the promise, and the error budget it leaves",
+    "Burn rate: how fast the budget runs out",
+    "Using the budget to decide, not just to measure"
+  ],
+  "steps": [
+    {
+      "title": "99.9% of what?",
+      "body": [
+        "The dashboard says 0% errors and support gets complaints about slowness. \"No errors\" is not what the user feels. An [[SLI]] defines what a **good** request is from their point of view: here, it succeeded **and** answered within 200 ms.",
+        "Raise the load. At 125 requests/s, good requests drop to ~95%; at 135, to almost zero, and errors **stay at 0%**: the queue makes requests slow, but does not drop them. For the user, a 2 s request is almost as bad as an error."
+      ],
+      "callout": "Good SLIs measure what the user sees: availability and latency at the edge, not an internal server’s CPU."
+    },
+    {
+      "title": "The error budget",
+      "body": [
+        "The [[SLO]] is the promise: 99% good requests over the window. The remaining 1% is the [[error budget]]: the number of bad requests you **can** spend, on deploys, experiments or incidents, without breaking the promise.",
+        "Every 20 s, Server D gets slow for 8 s. With round robin, a quarter of the requests land on it. Watch the budget melt: at the first incident it already goes negative. The promise was broken, and the message to the team is clear: stop shipping new things and fix reliability."
+      ],
+      "callout": "Every nine costs more: 99% allows ~7 hours down per month; 99.9%, ~43 minutes; 99.99%, ~4 minutes. Promise what the user needs, not the maximum possible."
+    },
+    {
+      "title": "Burn rate",
+      "body": [
+        "The budget says how much is left; the [[burn rate]] says **how fast** it is running out. A burn rate of 1× spends the budget exactly over the window. 10× exhausts it in a tenth of the time.",
+        "Tune how slow Server D gets. At ~150 ms, the burn rate stays under 1×: you can live with it and fix it this week. At 400 ms, it goes past 5×: that is for waking someone up now. The same metric separates the fire from the slow leak."
+      ],
+      "callout": "Burn rate alerts usually have two levels: fast burn (e.g. 14× over 1 h) pages someone immediately; slow burn (e.g. 1× over 3 days) becomes a ticket for the team."
+    },
+    {
+      "title": "Defend the budget",
+      "body": [
+        "An SLO of 95% good requests. Server D keeps getting slow for 8 s every 20 s, and its permanent fix will take a while. Meanwhile, change how the load balancer distributes the load so the budget survives the incidents."
+      ],
+      "callout": "Which strategy notices that a server is taking a long time to return requests? (Load balancing lesson.)",
+      "goal": "After the first incident: budget left above 30% and burn rate under 2×."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "The dashboard shows 0% errors, but half the requests take more than 2 s. The \"good requests\" SLI is…",
+      "options": [
+        "At 100%, because there are no errors",
+        "Low, if the SLI counts latency above the limit as bad",
+        "Undefined",
+        "At 50% errors"
+      ],
+      "why": "A latency SLI counts slow requests as bad. That is why availability alone is not enough."
+    },
+    {
+      "q": "An SLO of 99.9% over a 30-day month. Roughly how much total downtime fits in the budget?",
+      "options": ["~4 minutes", "~43 minutes", "~7 hours", "~3 days"],
+      "why": "0.1% of 43,200 minutes ≈ 43 minutes. Each extra nine divides the budget by ten."
+    },
+    {
+      "q": "The burn rate is at 10×. What does that mean?",
+      "options": [
+        "That 10% of requests failed",
+        "That, at this pace, the whole month’s budget runs out in about 3 days",
+        "That the SLO went up tenfold",
+        "That there are 10 open alerts"
+      ],
+      "why": "Burn rate is speed: 10× spends the 30-day budget in ~3 days. It is a signal to act now."
+    }
+  ]
+}

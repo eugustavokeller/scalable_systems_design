@@ -1,0 +1,30 @@
+---
+/**
+ * Troca de idioma: link para a mesma página no outro idioma (ADR 0017). Quem clica fixa a escolha
+ * (localStorage `dss:lang`), e o aviso "este site também está em…" não aparece mais.
+ */
+import { LANGS, dict, langOf, translatePath } from '../i18n';
+
+interface Props {
+  /** Nome do idioma por extenso (rodapé); sem isso, a sigla (barra do topo). */
+  full?: boolean;
+}
+const { full = false } = Astro.props;
+const lang = langOf(Astro.url.pathname);
+const others = LANGS.filter((l) => l !== lang);
+---
+
+{
+  others.map((l) => (
+    <a
+      class:list={['langswitch', { 'langswitch--full': full }]}
+      href={translatePath(Astro.url.pathname, l)}
+      hreflang={l}
+      lang={l}
+      data-lang-link={l}
+      title={dict(l).langName}
+    >
+      {full ? dict(l).langName : l.toUpperCase()}
+    </a>
+  ))
+}

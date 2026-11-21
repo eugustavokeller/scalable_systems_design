@@ -8,3 +8,4 @@ data/
 .env
 src/course/generated
 .env.dev
+i18n-work/

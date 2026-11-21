@@ -17,6 +17,7 @@ services:
         SITE_URL: http://localhost:8080
         # valores de mentira, só para o build local com acesso pago passar
         PUBLIC_PRICE_LABEL: 'R$$ 197'
+        PUBLIC_PRICE_LABEL_EN: 'US$$37'
         PUBLIC_SUPPORT_EMAIL: suporte@teste.dev
         PUBLIC_SELLER_NAME: Vendedor de Teste
         PUBLIC_SELLER_DOC: 'CNPJ 00.000.000/0001-00'

@@ -1,0 +1,97 @@
+{
+  "source": "2a4fa409",
+  "title": "Queues and asynchronous work",
+  "summary": "Getting slow work out of the user’s path: answer now, process later, and what that costs.",
+  "goals": [
+    "Why slow work inside the request takes the API down",
+    "Answering fast and leaving the work to workers",
+    "Reading the backlog: when the queue only grows, workers are missing",
+    "At-least-once delivery, idempotency and bounded queues"
+  ],
+  "steps": [
+    {
+      "title": "The user waiting for the email to go out",
+      "body": [
+        "When a purchase is completed, the API generates the invoice PDF and sends the confirmation email **before** answering. That takes almost a second per order, and each order occupies one of the server’s 4 slots the whole time.",
+        "With 8 purchases per second the server can only handle about 4. The internal queue fills up, the wait exceeds the client’s [[timeout]] and within a few seconds practically every purchase fails. The server stays 100% busy, just processing requests from clients who already gave up.",
+        "Lower the work time or the load and see how much is missing for the system to breathe."
+      ],
+      "callout": "The user does not need to wait for the PDF to be ready. They need to know the order was accepted."
+    },
+    {
+      "title": "Answer now, process later",
+      "body": [
+        "The API now does only the essentials: it validates, writes a message to the [[message queue]] and answers **202 Accepted**. A separate process, the [[worker]], takes messages off the queue and does the heavy work at its own pace.",
+        "Notice the two latencies: the API’s (p95) drops to tens of milliseconds, and the **job time** measures how long the real work takes from click to done. They are now independent."
+      ],
+      "callout": "The queue decouples whoever produces from whoever consumes: one can get slower, go down or scale without the other noticing right away."
+    },
+    {
+      "title": "Workers that cannot keep up",
+      "body": [
+        "Now there are only 2 workers, each taking 700 ms per job: capacity for about 3 jobs per second with 8 arriving. The API stays fast (it only enqueues), but the [[backlog]] grows nonstop and job time explodes.",
+        "This is the treacherous failure mode of queues: no error shows up, no API latency alarm fires, and the email still arrives an hour later. Monitor the backlog and the job time, not just the API."
+      ],
+      "callout": "Rule of thumb: workers needed ≈ arrival rate × time per job. Here, 8/s × 0.7 s ≈ 6, plus headroom.",
+      "goal": "Keep the backlog under 30 messages and the job time under 3 s."
+    },
+    {
+      "title": "The queue as a spike absorber",
+      "body": [
+        "A campaign fires and, for 3 seconds, 50 orders per second arrive, against a capacity of 20 in the workers. In a synchronous system, that would be a wave of timeouts.",
+        "With the queue, the excess becomes backlog: the API keeps answering fast, job time rises during the spike and the backlog drains right after. You size the workers for the **average**, not the peak, as long as the peak is short."
+      ],
+      "callout": "Absorbing only works if the spike ends. A load permanently above capacity is just a slowly growing backlog."
+    },
+    {
+      "title": "A worker dies mid-job",
+      "body": [
+        "The workers go down for a few seconds. The jobs that were running were not acknowledged, so the queue puts them back and they will be delivered again when the workers return. Nothing is lost: the backlog just grows while nobody consumes.",
+        "The price of this guarantee, called [[at-least-once]], is that a job may run **twice**: the worker may have sent the email and died before acknowledging. That is why processing needs [[idempotency]], such as a key per order that the worker checks before acting.",
+        "Take the workers down and bring them back yourself and follow the backlog."
+      ],
+      "callout": "“Exactly once” end to end is, in practice, almost always at least once plus an idempotent consumer."
+    },
+    {
+      "title": "An unbounded queue is an empty promise",
+      "body": [
+        "Producers send 20 jobs per second to workers that do 10. The queue accepts everything (the default limit is 5,000 messages), so the API answers “accepted” for jobs that will only run several minutes from now. Nobody finds out the system is behind.",
+        "Limiting the queue size is a form of [[backpressure]]: when it fills up, the API rejects right away (e.g. **503**, “try again later”), and the producer can slow down, save it for later or warn the user. Rejecting early is more honest than accepting and not delivering."
+      ],
+      "callout": "The queue’s max size is, in practice, the max delay you accept: limit ≈ capacity × tolerable delay.",
+      "goal": "Without touching the workers, make sure no accepted job waits more than 5 s (p95), the backlog stays under 60 and the queue rejects the excess (503) instead of hiding it."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "After moving email sending to a queue, API latency dropped, but customers complain the confirmation arrives hours later. Which metric shows the problem?",
+      "options": ["API p95", "API error rate", "Backlog and job time", "Monthly cost"],
+      "why": "The API only enqueues, so it stays fast. When workers are missing, the delay shows up in a growing backlog and in job time."
+    },
+    {
+      "q": "30 jobs/s arrive and each job takes 0.5 s on a worker. At minimum, how many workers keep the backlog from growing forever?",
+      "options": ["5", "15", "30", "60"],
+      "why": "One worker’s capacity = 1 / 0.5 s = 2 jobs/s. For 30 jobs/s that is 15 workers, and in practice a few more for headroom."
+    },
+    {
+      "q": "A worker sent the charge to the payment gateway and went down before acknowledging the message. What happens in an at-least-once queue?",
+      "options": [
+        "The message is lost",
+        "The message goes back to the queue and may charge the customer again, unless the worker is idempotent",
+        "The queue finds out the charge was already made and discards the message",
+        "The producer gets an error and resends"
+      ],
+      "why": "The queue only knows there was no acknowledgment. It redelivers, and avoiding the duplicate effect is the consumer’s responsibility (e.g. an idempotency key)."
+    },
+    {
+      "q": "Why limit the size of a queue instead of letting it grow at will?",
+      "options": [
+        "To save disk, the only real reason",
+        "So the queue processes faster",
+        "To turn overload into immediate rejection, instead of accepting work that will be delayed indefinitely",
+        "To guarantee exactly-once delivery"
+      ],
+      "why": "A bounded queue applies backpressure: the producer finds out right away that the system is full and can react, instead of receiving a promise that will not be kept in time."
+    }
+  ]
+}

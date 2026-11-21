@@ -1,0 +1,128 @@
+{
+  "source": "f164f9a2",
+  "title": "Circuit breaker",
+  "summary": "How a slow dependency takes down even those who do not depend on it, and the three defenses: timeouts between services, opening the circuit and answering in a degraded way.",
+  "goals": [
+    "Why a slow dependency takes down parts of the system that do not even use it",
+    "Timeouts between services: freeing the slot without waiting forever",
+    "Circuit breaker: closed, open and half open",
+    "Fallback: trading the error for a worse, but useful, answer"
+  ],
+  "steps": [
+    {
+      "title": "Shipping hung and the catalog went down",
+      "body": [
+        "The store serves two kinds of request. The **catalog** only uses the store itself. **Checkout** calls the shipping service to quote the delivery. Shipping is checkout’s problem, right?",
+        "At 2 s shipping hangs: each quote now takes 3 seconds. Watch the errors of the catalog, which never calls shipping, rise together with checkout’s. The store has 16 execution slots, and each checkout holds its slot while waiting for shipping. Within a few seconds every slot is stuck waiting, and the catalog has nowhere to run.",
+        "Look at the store’s resources: the CPU barely works. It is not missing processors, it is missing slots, all stuck waiting. This is a [[cascading failure]]: a dependency’s defect spreads to whoever calls it and, from there, to everything that shares resources with it. Use the control to bring shipping back to its normal 60 ms and watch everything recover."
+      ],
+      "callout": "A service is only as available as the slowest dependency it waits on without limit. Slow is contagious; down at least fails fast."
+    },
+    {
+      "title": "Timeouts between services",
+      "body": [
+        "In the timeouts lesson, the timeout belonged to the user. Here it belongs to the **store**, on the call to shipping: if the response does not come within X ms, the store gives up, frees the slot and returns an error.",
+        "Shipping is hung from the start. Lower the call timeout from 5 s to about 300 ms. Catalog errors drop to zero: the slots start turning again. Checkout keeps failing, but now it fails in 300 ms instead of holding everything.",
+        "Notice the cost: each checkout still waits the whole timeout, and shipping keeps receiving **all** the load: in the diagram, it stays 100% busy. The store gives up, but shipping does not know that and keeps working on requests nobody will read anymore."
+      ],
+      "callout": "Calibrate the timeout by the healthy dependency’s tail (a bit above its p99). Too short fails good requests; too long protects nothing."
+    },
+    {
+      "title": "Opening the circuit",
+      "body": [
+        "If almost every call to shipping is failing, why keep calling? The [[circuit breaker]] counts failures in a window. Past the threshold, it **opens**: calls fail immediately, with no network and no wait.",
+        "After some time open, it goes [[half open]] and lets a few test calls through. If they succeed, it **closes** and traffic returns. If they fail, it opens again.",
+        "Now there are 30 checkouts per second. Turn on the breaker. Checkout’s p95 drops from ~360 ms to about 90 ms (the network and the store itself) and shipping stops receiving load, except for the probes. The error remains, but now it is cheap. Make the open time very short and the probes, which still wait for the timeout, weigh on p95 again."
+      ],
+      "callout": "The name comes from the breaker in your house: when the current goes past the limit, it trips to protect the wiring. Here, what it protects is the caller and, as a bonus, the dependency."
+    },
+    {
+      "title": "Letting the dependency breathe",
+      "body": [
+        "Now checkout is heavy: 70 requests/s, with immediate retries of up to 4 attempts. Shipping handles ~130/s. At 2 s it gets slow for 3 seconds and then goes back to normal.",
+        "Without a breaker, the system does not come back. Shipping’s queue filled up with requests whose timeout already expired, and each failure becomes 3 more attempts: it is the [[metastable failure]] from the timeouts lesson, now between two services.",
+        "Turn on the breaker and repeat (`R`). While the circuit is open, shipping receives almost nothing, drains its queue, and the probes find a healthy service. The breaker is not just the caller’s protection: it is the pause the dependency needs to get out of the hole."
+      ],
+      "callout": "The breaker lives in each caller instance. With 50 instances, each one learns on its own that shipping went down, and each one sends its own probes."
+    },
+    {
+      "title": "Calibrate the breaker",
+      "body": [
+        "Shipping is healthy, but it flickers: it goes out for 150 ms every 4 s (deploys, connection swaps). Checkout already has retries with backoff, which on their own hide those flickers. But someone configured the breaker out of fear: it opens at 2% failures and stays open for 10 s. Every flicker takes checkout down for 10 seconds.",
+        "Tune the threshold and the open time so the flickers do not open the circuit, or, if they do, it comes back quickly. The breaker stays on: it still has to open when shipping really goes down."
+      ],
+      "callout": "The threshold has to sit above the dependency’s normal noise. Measure its error rate on a good day before choosing.",
+      "goal": "With shipping flickering, keep checkout errors under 2% without turning off the breaker."
+    },
+    {
+      "title": "Failing gracefully",
+      "body": [
+        "With the circuit open, checkout fails fast. But is failing the only option? Often there is a **worse, but useful** answer: a shipping estimate by region, the last stored quote, \"we will calculate it in the next step\".",
+        "That is the [[fallback]]. Shipping is down. Turn on the fallback: checkout errors go to zero and the **Degraded responses** metric appears, the fraction of successes that came from plan B.",
+        "The cost is a product cost, not a machine cost: someone has to decide that an estimated shipping price is acceptable. And the fallback hides the failure from the user **and** from your error alarm. If nobody looks at the degraded responses, shipping can stay down for days without anyone noticing."
+      ],
+      "callout": "A fallback that calls another remote service is just one more dependency. Plan B has to be local and cheap, or it goes down too."
+    },
+    {
+      "title": "Black Friday with flaky shipping",
+      "body": [
+        "Peak day: 30 checkouts per second. At 2 s shipping hangs and does not come back. The store is as it was at the start of the lesson: no call timeout, no breaker, no fallback.",
+        "Combine the three defenses so the catalog stays up, checkout shows no errors and, as a bonus, answers fast. Test each one alone first: each defense solves a part, and none solves everything."
+      ],
+      "callout": "The timeout protects the slots, the breaker removes the wait and the load, and the fallback trades the error for an answer. Which target does each one meet?",
+      "goal": "With shipping hung, catalog and checkout errors under 1% and checkout p95 under 150 ms."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Only checkout calls the shipping service, but when shipping gets slow the catalog goes down too. Why?",
+      "options": [
+        "The catalog uses the same database as shipping",
+        "The checkouts waiting for shipping take up every store slot, and the catalog has nowhere to run",
+        "The load balancer sends the catalog to shipping",
+        "Shipping returns errors that the catalog repeats"
+      ],
+      "why": "Shared resources (threads, connections, slots) get stuck waiting for the slow dependency. Whoever shares those resources suffers too, even without calling it."
+    },
+    {
+      "q": "With a 300 ms timeout on the call to the hung shipping service, the catalog came back. What is still wrong?",
+      "options": [
+        "Nothing, the timeout fixes everything",
+        "The catalog got slow",
+        "Each checkout still waits 300 ms to fail, and shipping keeps receiving all the load",
+        "Shipping started receiving twice the calls"
+      ],
+      "why": "The timeout frees the slot, but does not stop calling. The breaker is what cuts the calls and turns the 300 ms failure into an immediate one."
+    },
+    {
+      "q": "What does a circuit breaker do in the half-open state?",
+      "options": [
+        "Rejects every call",
+        "Lets a few test calls through: if they succeed it closes, if they fail it opens again",
+        "Sends half the calls to another server",
+        "Restarts the dependency"
+      ],
+      "why": "Half open is the way to find out whether the dependency came back without releasing all the traffic onto it at once."
+    },
+    {
+      "q": "The breaker opens at every 150 ms flicker of shipping and takes checkout down for 10 s. Which adjustment makes the most sense?",
+      "options": [
+        "Turning off the breaker",
+        "Lowering the threshold so it opens even earlier",
+        "Raising the threshold above the normal noise and shortening the open time",
+        "Increasing the timeout to 10 s"
+      ],
+      "why": "An overly sensitive breaker becomes the outage itself. The threshold must sit above the dependency’s normal error, and a short open time limits the damage of a false alarm."
+    },
+    {
+      "q": "What is the biggest risk of a fallback nobody monitors?",
+      "options": [
+        "It makes the system slower",
+        "It hides the failure from the user and from the alarm, and the dependency may stay down for a long time without anyone noticing",
+        "It generates extra retries",
+        "It increases the load on the database"
+      ],
+      "why": "A degraded response is a success for the error metric. Without tracking the rate of degraded responses, the problem becomes invisible."
+    }
+  ]
+}

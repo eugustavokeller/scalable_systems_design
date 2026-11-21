@@ -1,0 +1,81 @@
+{
+  "source": "521dd148",
+  "title": "Requirements and estimation",
+  "summary": "Before the diagram, the numbers: what the system does, how fast and available it must be, how much traffic arrives at peak and how to turn that into machines and a latency budget.",
+  "goals": [
+    "Separate functional and non-functional requirements",
+    "Go from users per day to requests per second",
+    "Size for the peak, not the average",
+    "Split a latency budget across the layers"
+  ],
+  "steps": [
+    {
+      "title": "Sized for the average",
+      "body": [
+        "Every design starts with two lists. **Functional requirements** say what the system does: create an account, post, search. **Non-functional** ones say how: answer in under 250 ms, stay up 99.9% of the time, survive the Friday night peak. The non-functional ones decide the architecture.",
+        "This service has 1 million daily active users, each making ~20 requests: 20 million ÷ 86,400 s ≈ 230 requests per second on average. Someone divided by 100 (what one server handles) and turned on 3 servers. The simulator compresses a day into 30 s: watch the quiet night and the evening peak, at twice the average, take everything down."
+      ],
+      "callout": "Shortcut for the math: a day has ~86,400 s, almost 100 thousand. 1 million events per day ≈ 12 per second. Then multiply by your product’s peak factor."
+    },
+    {
+      "title": "For the peak, with headroom",
+      "body": [
+        "The right math uses the peak: 2 × 230 ≈ 460 requests per second. At 100 per server, that is 4.6 servers. With 5, each goes past 90% utilization at peak, and the queue (Little’s Law) stretches p95. A common target is 60 to 75% at peak.",
+        "Change the number of servers on and look for the smallest one with no errors and a low p95 across the whole day. Note that the metric looks at the last 30 s, that is, a full day: passing only at night does not count."
+      ],
+      "callout": "Autoscaling removes the nighttime cost, but the peak still has to fit somewhere. And it scales with a delay: it follows the curve, it does not anticipate it."
+    },
+    {
+      "title": "Latency budget",
+      "body": [
+        "The requirement \"p95 under 250 ms\" applies to the whole request, and it goes through several layers. Split the budget before building: gateway ~10 ms, app ~40 ms, database the rest, with room for the network. When a layer blows its share, you know where to look.",
+        "Here the database scans 200 thousand rows on every query and spends ~400 ms by itself. Turn on the index: the database drops to a few milliseconds and the total p95 is back within budget."
+      ],
+      "callout": "Estimate storage too: 20 million requests per day × 1 KB of logs = 20 GB/day, ~7 TB per year. Numbers like these decide retention, partitioning and cost before the first line of code."
+    },
+    {
+      "title": "Six months from now",
+      "body": [
+        "The product grows 10% a month: in six months, traffic is 1.1⁶ ≈ 1.8 times today’s. A system sized exactly for today will fall over precisely when the product is succeeding.",
+        "With 6 servers, raise the peak to six months from now (~830/s) and see where it breaks. Capacity planning is deciding ahead of time: buy, autoscale or change the architecture."
+      ],
+      "callout": "Seasonality counts too: Black Friday, a championship final, payday. The peak of the year can be several times the peak of an ordinary day."
+    },
+    {
+      "title": "From requirement to number",
+      "body": [
+        "Requirements: 1 million users per day, ~20 requests each, a peak of 2× the average, p95 under 250 ms, fewer than 1% errors. The company approved up to $900 per month for this fleet.",
+        "Turn on the right number of servers: enough for the peak, without going over budget."
+      ],
+      "callout": "Average ≈ 230/s, peak ≈ 460/s, ~100/s per server, and some headroom so the queue does not grow at peak.",
+      "goal": "Across the whole day: errors under 1%, p95 under 250 ms and a cost of up to $900 per month."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Which of these is a non-functional requirement?",
+      "options": [
+        "The user can edit their profile",
+        "Search answers in under 300 ms at p95",
+        "The app sends a welcome email",
+        "The order has a shipping address"
+      ],
+      "why": "Functional requirements say what the system does; non-functional ones, with what quality: latency, availability, security, scale."
+    },
+    {
+      "q": "10 million users per day make 5 requests each. Roughly what is the average requests per second?",
+      "options": ["~60", "~580", "~5,800", "~50,000"],
+      "why": "50 million ÷ 86,400 s ≈ 580 per second. The peak will be a multiple of that."
+    },
+    {
+      "q": "Why not size the servers exactly for the peak, at 100% utilization?",
+      "options": [
+        "Because servers at 100% use more power",
+        "Because near 100% the queue grows without limit and latency explodes; and the real peak fluctuates above the estimate",
+        "Because the load balancer does not allow it",
+        "There is no problem, it is the cheapest option"
+      ],
+      "why": "Queueing delay grows like 1 ÷ (1 − utilization). Headroom at peak is what keeps latency under control."
+    }
+  ]
+}

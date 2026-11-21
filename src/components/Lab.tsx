@@ -27,6 +27,10 @@ import {
 } from './labEditor';
 import { SimView } from './SimView';
 import { SPEEDS, useSimulation } from './useSimulation';
+import { dict } from '@/i18n';
+import { label as tr } from '@/i18n/labels';
+import { withLang, useLang, useT } from '@/i18n/react';
+import { localizeControls } from '@/course/localize';
 
 interface Preset {
   id: string;
@@ -58,7 +62,7 @@ const EVENT_Y = spread(4, 120);
 const CHAT_GW = ['g1', 'g2', 'g3', 'g4'];
 const CHAT_Y = spread(4, 110);
 
-const PRESETS: Preset[] = [
+export const PRESETS: Preset[] = [
   {
     id: 'monolito',
     name: 'Monólito',
@@ -479,7 +483,7 @@ const RETRY = [
 /** Esquema de controles gerado por tipo de nó: qualquer topologia ganha um inspetor. */
 const MACHINE_OPTIONS = MACHINES.map((m) => ({ value: m.id, label: m.label }));
 
-function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
+export function controlsFor(n: NodeSpec, hasSessions = false): Control[] {
   const id = n.id;
   const down: Control = { type: 'down', node: id, label: n.label };
   /** Máquina do catálogo (ADR 0009): trocar aplica vCPU, RAM, rede, disco e custo. */
@@ -712,7 +716,11 @@ const saveCustom = (s: Scenario | null) => {
   }
 };
 
-export default function Lab() {
+function Lab() {
+  const lang = useLang();
+  const T = dict(lang);
+  const t = T.lab;
+  const L = (x: string) => tr(x, lang);
   const [presetId, setPresetId] = useState(PRESETS[1].id);
   const [runs, setRuns] = useState(0);
   const [playing, setPlaying] = useState(true);
@@ -733,7 +741,7 @@ export default function Lab() {
     if (shared) {
       setCustom({ scenario: shared, version: 1 });
       saveCustom(shared);
-      setNotice('Topologia aberta a partir de um link.');
+      setNotice(t.fromLink);
       return;
     }
     const saved = parseScenario(loadCustom());
@@ -781,30 +789,30 @@ export default function Lab() {
     history.replaceState(null, '', `#${hash}`);
     try {
       await navigator.clipboard.writeText(url);
-      setNotice('Link copiado: quem abrir vê esta topologia.');
+      setNotice(t.copied);
     } catch {
-      setNotice('Copie o endereço da barra do navegador para compartilhar.');
+      setNotice(t.copyBar);
     }
   };
   const exportFile = () => {
     const blob = new Blob([JSON.stringify(serialize(current()), null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'topologia.json';
+    a.download = t.fileName;
     a.click();
     URL.revokeObjectURL(a.href);
   };
   const importFile = async (file: File | undefined) => {
-    if (!file || file.size > 200_000) return setNotice('Arquivo grande demais ou inválido.');
+    if (!file || file.size > 200_000) return setNotice(t.tooBig);
     try {
       const parsed = parseScenario(JSON.parse(await file.text()));
-      if (!parsed) return setNotice('Esse arquivo não é uma topologia válida.');
+      if (!parsed) return setNotice(t.invalid);
       saveCustom(parsed);
       setCustom((c) => ({ scenario: parsed, version: (c?.version ?? 0) + 1 }));
       setSelected(parsed.nodes[0].id);
-      setNotice(`Topologia importada: ${parsed.nodes.length} componentes.`);
+      setNotice(t.imported(parsed.nodes.length));
     } catch {
-      setNotice('Esse arquivo não é uma topologia válida.');
+      setNotice(t.invalid);
     }
   };
   const startMission = (m: Mission, scenario = m.start) => {
@@ -821,20 +829,20 @@ export default function Lab() {
     if (window.location.hash.includes('t=')) history.replaceState(null, '', window.location.pathname);
     setSelected(preset.scenario.nodes[0].id);
   };
-  const issues = custom ? warnings(custom.scenario) : [];
+  const issues = custom ? warnings(custom.scenario, t.warn, (n) => L(n.label)) : [];
 
   return (
     <div className="lab">
-      <div className="segmented lab__tabs" role="radiogroup" aria-label="O que abrir">
+      <div className="segmented lab__tabs" role="radiogroup" aria-label={t.open}>
         <button type="button" role="radio" aria-checked={tab === 'modelos'} className={tab === 'modelos' ? 'is-on' : ''} onClick={() => setTab('modelos')}>
-          Modelos prontos
+          {t.presets}
         </button>
         <button type="button" role="radio" aria-checked={tab === 'missoes'} className={tab === 'missoes' ? 'is-on' : ''} onClick={() => setTab('missoes')}>
-          Missões
+          {t.missions}
         </button>
       </div>
       {tab === 'missoes' && <MissionList active={missionId} onStart={(m) => startMission(m)} />}
-      <div className="lab__presets" role="tablist" aria-label="Topologias" hidden={tab !== 'modelos'}>
+      <div className="lab__presets" role="tablist" aria-label={t.topologies} hidden={tab !== 'modelos'}>
         {PRESETS.map((p) => (
           <button
             key={p.id}
@@ -851,8 +859,8 @@ export default function Lab() {
               }
             }}
           >
-            <b>{p.name}</b>
-            <span>{p.blurb}</span>
+            <b>{L(p.name)}</b>
+            <span>{L(p.blurb)}</span>
           </button>
         ))}
       </div>
@@ -862,51 +870,51 @@ export default function Lab() {
           <div className="stage__bar">
             <div className="stage__status">
               <span className={`live${playing ? ' is-on' : ''}`} />
-              {custom ? 'Montando a sua topologia' : 'Clique em um componente para ajustá-lo'}
+              {custom ? t.building : t.clickHint}
             </div>
             <div className="stage__tools">
-              <button type="button" className="iconbtn" onClick={() => setPlaying((p) => !p)} title={playing ? 'Pausar' : 'Continuar'}>
+              <button type="button" className="iconbtn" onClick={() => setPlaying((p) => !p)} title={playing ? t.pause : t.resume}>
                 <Icon name={playing ? 'pause' : 'play'} size={15} />
               </button>
-              <div className="segmented segmented--sm" role="radiogroup" aria-label="Velocidade">
-                {SPEEDS.map((s) => (
-                  <button key={s.v} type="button" role="radio" aria-checked={speed === s.v} className={speed === s.v ? 'is-on' : ''} onClick={() => setSpeed(s.v)}>
-                    {s.label}
+              <div className="segmented segmented--sm" role="radiogroup" aria-label={T.lesson.speed}>
+                {SPEEDS.map((s, i) => (
+                  <button key={s.v} type="button" role="radio" aria-checked={speed === s.v} className={speed === s.v ? 'is-on' : ''} title={T.sim.speeds[i]} onClick={() => setSpeed(s.v)}>
+                    {lang === 'pt' ? s.label : s.label.replace(',', '.')}
                   </button>
                 ))}
               </div>
-              <button type="button" className="iconbtn" onClick={() => sim.fastForward(10_000)} title="Pular 10 s">
+              <button type="button" className="iconbtn" onClick={() => sim.fastForward(10_000)} title={t.skip}>
                 <Icon name="zap" size={15} />
               </button>
-              <button type="button" className="iconbtn" onClick={() => setRuns((r) => r + 1)} title="Reiniciar">
+              <button type="button" className="iconbtn" onClick={() => setRuns((r) => r + 1)} title={t.restart}>
                 <Icon name="reset" size={15} />
               </button>
               {custom ? (
                 <button type="button" className="btn btn--sm" onClick={stopEditing}>
-                  Voltar aos modelos
+                  {t.backToPresets}
                 </button>
               ) : (
                 <button type="button" className="btn btn--sm btn--primary" onClick={startEditing}>
-                  Montar a partir deste
+                  {t.buildFrom}
                 </button>
               )}
             </div>
           </div>
           {custom && (
-            <div className="builder" role="toolbar" aria-label="Adicionar componente">
+            <div className="builder" role="toolbar" aria-label={t.addAria}>
               <span className="builder__share">
                 <button type="button" className="btn btn--sm" onClick={copyLink}>
-                  Copiar link
+                  {t.copyLink}
                 </button>
                 <button type="button" className="btn btn--sm" onClick={exportFile}>
-                  Exportar
+                  {t.export}
                 </button>
                 <label className="btn btn--sm">
-                  Importar
+                  {t.import}
                   <input type="file" accept="application/json,.json" hidden onChange={(e) => importFile(e.target.files?.[0])} />
                 </label>
               </span>
-              <span className="builder__label">Adicionar</span>
+              <span className="builder__label">{t.add}</span>
               {ADDABLE.map((k) => (
                 <button
                   key={k}
@@ -915,14 +923,14 @@ export default function Lab() {
                   onClick={() => {
                     let added = '';
                     edit((s) => {
-                      const r = addNode(s, k);
+                      const r = addNode(s, k, t.kind);
                       added = r.id;
                       return r.scenario;
                     });
                     setSelected(added);
                   }}
                 >
-                  + {KIND_LABEL[k]}
+                  + {t.kind[k] ?? KIND_LABEL[k]}
                 </button>
               ))}
             </div>
@@ -963,8 +971,8 @@ export default function Lab() {
         <aside className="card inspector" aria-live="polite">
           {node ? (
             <>
-              <p className="eyebrow">Inspetor</p>
-              <h2 className="narrative__title">{node.label}</h2>
+              <p className="eyebrow">{t.inspector}</p>
+              <h2 className="narrative__title">{L(node.label)}</h2>
               <InspectorStats id={node.id} snap={sim.snap} />
               <ResourceBars metrics={sim.snap?.nodes[node.id]} params={sim.simRef.current?.node(node.id)?.p ?? node.params} />
               {custom && (
@@ -978,10 +986,10 @@ export default function Lab() {
                   }}
                 />
               )}
-              <ControlList key={`${node.id}:${custom?.version ?? 0}`} controls={controlsFor(node, hasSessions(scenario))} api={api} />
+              <ControlList key={`${node.id}:${custom?.version ?? 0}`} controls={localizeControls(controlsFor(node, hasSessions(scenario)), lang)} api={api} />
             </>
           ) : (
-            <p className="muted">Selecione um componente no diagrama.</p>
+            <p className="muted">{t.select}</p>
           )}
         </aside>
 
@@ -994,17 +1002,19 @@ export default function Lab() {
 }
 
 function MissionList({ active, onStart }: { active: string | null; onStart: (m: Mission) => void }) {
+  const lang = useLang();
+  const t = useT().lab;
   const p = useProgress();
   return (
-    <div className="lab__presets" aria-label="Missões">
+    <div className="lab__presets" aria-label={t.missions}>
       {MISSIONS.map((m) => {
         const done = !!p.challenges[`lab:${m.id}`];
         return (
           <button key={m.id} type="button" className={`preset${active === m.id ? ' is-on' : ''}`} onClick={() => onStart(m)}>
             <b>
-              {m.title} {done && <span className="chip chip--good">cumprida</span>}
+              {tr(m.title, lang)} {done && <span className="chip chip--good">{t.done}</span>}
             </b>
-            <span>{m.brief}</span>
+            <span>{tr(m.brief, lang)}</span>
           </button>
         );
       })}
@@ -1014,6 +1024,10 @@ function MissionList({ active, onStart }: { active: string | null; onStart: (m: 
 
 /** Metas da missão ao vivo: cada condição, a estabilidade exigida e o "cumprida" salvo no navegador. */
 function MissionPanel({ mission, snap, onSolution }: { mission: Mission; snap: ReturnType<typeof useSimulation>['snap']; onSolution: () => void }) {
+  const lang = useLang();
+  const T = useT();
+  const t = T.lab;
+  const L = (x: string) => tr(x, lang);
   const since = useRef<number | null>(null);
   const [held, setHeld] = useState(0);
   const [solved, setSolved] = useState(false);
@@ -1038,33 +1052,35 @@ function MissionPanel({ mission, snap, onSolution }: { mission: Mission; snap: R
     <div className={`challenge mission${solved ? ' is-solved' : ''}`}>
       <div className="challenge__head">
         <Icon name={solved ? 'check' : 'target'} size={16} stroke={2.2} />
-        <b>{solved ? `Missão cumprida: ${mission.title}` : `Missão: ${mission.title}`}</b>
+        <b>{solved ? t.missionDone(L(mission.title)) : t.mission(L(mission.title))}</b>
       </div>
-      <p>{mission.brief}</p>
+      <p>{L(mission.brief)}</p>
       <ul className="challenge__conds">
         {mission.conditions.map((c, i) => (
           <li key={c.label} className={pass[i] ? 'is-pass' : ''}>
             <Icon name={pass[i] ? 'check' : 'x'} size={13} stroke={2.4} />
-            {c.label}
+            {L(c.label)}
           </li>
         ))}
       </ul>
       {!solved && (
-        <div className="challenge__hold" aria-label="Estabilidade">
+        <div className="challenge__hold" aria-label={T.lesson.hold}>
           <span style={{ width: `${held * 100}%` }} />
         </div>
       )}
-      <p className="muted mission__hint">Dica: {mission.hint}</p>
+      <p className="muted mission__hint">
+        {t.hint}
+        {L(mission.hint)}
+      </p>
       {!solved && (
         <button type="button" className="linkbtn" onClick={onSolution}>
-          Ver uma solução
+          {t.seeSolution}
         </button>
       )}
     </div>
   );
 }
 
-const BREAKER_LABEL = { closed: 'fechado', open: 'aberto', 'half-open': 'meio aberto' } as const;
 
 /** Ligações do nó selecionado e o botão de remover (modo "Montar"). Mudar a topologia reinicia a simulação. */
 function LinkEditor({
@@ -1078,9 +1094,13 @@ function LinkEditor({
   onLink: (param: LinkField['param'], value: string | string[] | undefined) => void;
   onRemove: () => void;
 }) {
+  const lang = useLang();
+  const t = useT().lab;
+  const L = (x: string) => tr(x, lang);
   const node = scenario.nodes.find((n) => n.id === id);
   if (!node) return null;
   const p = node.params as Record<string, unknown>;
+  const linkLabel = (f: LinkField) => (f.param === 'downstream' && node.kind !== 'server' ? t.links.downstreamFwd : t.links[f.param]);
   return (
     <div className="builder__links">
       {linkFields(node.kind).map((f) => {
@@ -1089,8 +1109,8 @@ function LinkEditor({
           const cur = (p[f.param] as string[] | undefined) ?? [];
           return (
             <fieldset key={f.param} className="ctl">
-              <legend className="ctl__label">{f.label}</legend>
-              {opts.length === 0 && <span className="muted">Adicione um componente compatível.</span>}
+              <legend className="ctl__label">{linkLabel(f)}</legend>
+              {opts.length === 0 && <span className="muted">{t.compatible}</span>}
               {opts.map((o) => (
                 <label key={o.id} className="builder__check">
                   <input
@@ -1098,7 +1118,7 @@ function LinkEditor({
                     checked={cur.includes(o.id)}
                     onChange={(e) => onLink(f.param, e.target.checked ? [...cur, o.id] : cur.filter((t) => t !== o.id))}
                   />
-                  {o.label}
+                  {L(o.label)}
                 </label>
               ))}
             </fieldset>
@@ -1106,12 +1126,12 @@ function LinkEditor({
         }
         return (
           <label key={f.param} className="ctl">
-            <span className="ctl__label">{f.label}</span>
+            <span className="ctl__label">{linkLabel(f)}</span>
             <select className="ctl__select" value={(p[f.param] as string | undefined) ?? ''} onChange={(e) => onLink(f.param, e.target.value || undefined)}>
-              <option value="">Ninguém</option>
+              <option value="">{t.nobody}</option>
               {opts.map((o) => (
                 <option key={o.id} value={o.id}>
-                  {o.label}
+                  {L(o.label)}
                 </option>
               ))}
             </select>
@@ -1119,28 +1139,30 @@ function LinkEditor({
         );
       })}
       <button type="button" className="btn btn--sm builder__remove" onClick={onRemove}>
-        Remover {node.label}
+        {t.remove(L(node.label))}
       </button>
     </div>
   );
 }
 
 function InspectorStats({ id, snap }: { id: string; snap: ReturnType<typeof useSimulation>['snap'] }) {
+  const T = useT();
+  const t = T.lab.stats;
   const m = snap?.nodes[id];
   if (!m) return null;
   const rows: [string, string][] = [
-    ['Estado', m.down ? 'fora do ar' : m.healthy === false ? 'fora do pool' : 'no ar'],
-    ['Pedidos/s', Math.round(m.rps).toString()],
+    [t.state, m.down ? T.sim.down : m.healthy === false ? T.sim.outOfPool : T.sim.up],
+    [t.rps, Math.round(m.rps).toString()],
   ];
-  if (m.util) rows.push(['Utilização', `${Math.round(m.util * 100)}%`]);
-  if (m.queue) rows.push(['Na fila', String(m.queue)]);
-  if (m.hitRate != null) rows.push(['Acerto', `${Math.round(m.hitRate * 100)}%`]);
-  if (m.limited != null) rows.push(['Limitados/s', Math.round(m.limited).toString()]);
-  if (m.ryw != null) rows.push(['Escrita própria sumida', `${Math.round(m.ryw * 100)}%`]);
-  if (m.monotonic != null) rows.push(['Voltas no tempo', `${Math.round(m.monotonic * 100)}%`]);
-  if (m.rejected != null) rows.push(['Recusas/s (bulkhead)', Math.round(m.rejected).toString()]);
-  if (m.breaker) rows.push(['Circuito', BREAKER_LABEL[m.breaker]]);
-  if (m.breakerOpens != null) rows.push(['Aberturas (janela)', String(m.breakerOpens)]);
+  if (m.util) rows.push([t.util, `${Math.round(m.util * 100)}%`]);
+  if (m.queue) rows.push([t.queue, String(m.queue)]);
+  if (m.hitRate != null) rows.push([t.hit, `${Math.round(m.hitRate * 100)}%`]);
+  if (m.limited != null) rows.push([t.limited, Math.round(m.limited).toString()]);
+  if (m.ryw != null) rows.push([t.ryw, `${Math.round(m.ryw * 100)}%`]);
+  if (m.monotonic != null) rows.push([t.monotonic, `${Math.round(m.monotonic * 100)}%`]);
+  if (m.rejected != null) rows.push([t.rejected, Math.round(m.rejected).toString()]);
+  if (m.breaker) rows.push([t.breaker, T.lab.breaker[m.breaker]]);
+  if (m.breakerOpens != null) rows.push([t.opens, String(m.breakerOpens)]);
   return (
     <dl className="stats">
       {rows.map(([k, v]) => (
@@ -1152,3 +1174,5 @@ function InspectorStats({ id, snap }: { id: string; snap: ReturnType<typeof useS
     </dl>
   );
 }
+
+export default withLang(Lab);

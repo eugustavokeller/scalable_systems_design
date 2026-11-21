@@ -1,0 +1,86 @@
+{
+  "source": "791a94b0",
+  "title": "Event sourcing and CQRS",
+  "summary": "Separating who writes from who reads: commands record facts, projections build the screens. The gain in scale and history, and the price in lag, replays and complexity.",
+  "goals": [
+    "CQRS: different models for writing and for reading",
+    "Projections and eventual consistency",
+    "Event sourcing: the event log as the source of truth",
+    "Rebuilding projections with a replay"
+  ],
+  "steps": [
+    {
+      "title": "One model for everything",
+      "body": [
+        "The order system uses a single database for everything. Commands (create order, pay) are short writes. Dashboard queries join orders, customers and payments (~60 ms of joins each), and there are 250 per second.",
+        "The queries take over the database, and the commands, which are the business, wait in the same queue. Look at write p95: writes pay for everyone else’s reads."
+      ],
+      "callout": "The commands already record each change as an event (\"order created\", \"order paid\") and publish it with an outbox, as in the outbox lesson. A projector consumes those events. They just are not being used yet."
+    },
+    {
+      "title": "Reading from somewhere else",
+      "body": [
+        "CQRS (Command Query Responsibility Segregation) separates the two sides. The write side validates and records. The read side is a **read model**: tables already shaped like each dashboard, built by the projector from the events. Querying becomes reading a ready-made row.",
+        "Send the queries to the read model. Writes are fast again and so are reads, each side on its own database, each sized for its own load."
+      ],
+      "callout": "The read model is eventual: it lags by the projector’s time. Someone who just created an order may not see it on the dashboard for a few moments. The screen has to know how to deal with that."
+    },
+    {
+      "title": "Projection lag",
+      "body": [
+        "The read model’s lag is the **Job time**: from the command until the event is projected. With 100 events per second at 20 ms each, 2 projectors are at the limit, and the lag grows.",
+        "Tune the projectors and watch the lag. It is never zero (the relay and the queue always add something), but it can be fractions of a second."
+      ],
+      "callout": "To read your own write right away, the app can return the new version in the command and show it until the projection catches up, or read from the write side just at that moment."
+    },
+    {
+      "title": "The log is the truth",
+      "body": [
+        "In **event sourcing**, the state is not stored: only the events. An account balance is the sum of every deposit and withdrawal. That gives you full history for free (auditing, \"what did it look like yesterday?\") and lets you create new projections at any time, by reprocessing the log from the start.",
+        "A new projection goes live: the projector is stopped for 8 s while it is deployed and then reprocesses the accumulated history. Watch the queue grow and drain. Raise the projectors so the replay finishes faster."
+      ],
+      "callout": "Long logs make the replay slow; periodic snapshots (the state at a point, plus the events after it) fix that. And events are forever: changing their format requires versioning, like a public API."
+    },
+    {
+      "title": "Near-real-time dashboards",
+      "body": [
+        "End of the month: 300 heavy queries and 120 commands per second, all reading from the write database, with 2 projectors.",
+        "Make commands and queries fast, with the dashboard at most 1 s behind the orders."
+      ],
+      "callout": "Separate the reads and make sure the projector can keep up: 120 events/s × 20 ms.",
+      "goal": "Write and read p95 under 80 ms, and projection lag (p95) under 1 s."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "What does CQRS separate?",
+      "options": [
+        "Reads and writes on different servers of the same model",
+        "The model that receives commands from the model that answers queries",
+        "The data per customer",
+        "The frontend and backend code"
+      ],
+      "why": "Each side has the model and the database that suit its load; the read side is built from the write side."
+    },
+    {
+      "q": "In event sourcing, how do you get an account’s current balance?",
+      "options": [
+        "By reading the balance column",
+        "By applying the account’s events in order (or a snapshot plus the events after it)",
+        "By asking the read model",
+        "It is not possible"
+      ],
+      "why": "The state is derived from the event log, which is the source of truth."
+    },
+    {
+      "q": "What is the main cost of reading from a projection?",
+      "options": [
+        "It is slower than the write database",
+        "It lags behind the commands (eventual consistency)",
+        "It cannot have indexes",
+        "It only works with NoSQL"
+      ],
+      "why": "Between the command and the projection there is the relay, the queue and the projector. The screen has to live with that lag."
+    }
+  ]
+}

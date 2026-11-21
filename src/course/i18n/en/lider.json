@@ -1,0 +1,86 @@
+{
+  "source": "7f921eba",
+  "title": "Leader election and split brain",
+  "summary": "Who decides the leader died, and when. Automatic failover, the timeout that mistakes a pause for death, and the old leader that keeps writing on the other side of a partition.",
+  "goals": [
+    "Automatic failover: detect, elect, promote",
+    "The election timeout: too fast mistakes a pause for a crash",
+    "Split brain: two leaders accepting writes",
+    "Leases: the old leader stops on its own before the new one starts"
+  ],
+  "steps": [
+    {
+      "title": "The leader went down and nobody noticed",
+      "body": [
+        "Database 1 is the leader: all writes from both zones go to it. Database 2 has a copy and is ready to take over, but only someone can promote it, and today that someone is a person on call.",
+        "Database 1 goes down. Writes from both zones fail, 100%, until the person wakes up, understands what happened and promotes the other one. That takes minutes, on a good day."
+      ],
+      "callout": "The replication lesson showed a manual [[failover]]. Here the goal is for the machine to decide on its own, and decide right."
+    },
+    {
+      "title": "Heartbeat and election",
+      "body": [
+        "A coordinator (ZooKeeper, etcd, or the cluster itself with Raft) receives a [[heartbeat]] from the leader every 100 ms. If the **election timeout** passes without one, it elects database 2, increments the **term** (the number of the mandate) and notifies the apps. Database 2 takes half a second to take over.",
+        "The scenario already has a 3 s timeout. Writes come back on their own: the outage lasts the timeout plus the promotion. Lower the timeout to 1 s and watch the error window shrink."
+      ],
+      "callout": "With asynchronous replication, whatever the old leader acknowledged and had not yet sent to database 2 is lost in the failover. Automatic failover is fast, not free."
+    },
+    {
+      "title": "A pause is not death",
+      "body": [
+        "Database 1 has garbage collection pauses: every 5 s, it stops for 0.8 s. It did not go down, it just stopped. With a 0.5 s timeout, the coordinator cannot tell the difference: it elects the other one at every pause. Look at the **failovers**.",
+        "And notice **Split-brain writes**: the writes that were stuck inside database 1 finish when it wakes up, and it still believes it is the leader. Two machines accepted writes in the same term. Raise the timeout to 1.5 s: the pauses stop turning into elections."
+      ],
+      "callout": "The timeout must be longer than the worst normal pause (GC, disk, network) and shorter than the unavailability you accept. The two limits pull in opposite directions."
+    },
+    {
+      "title": "On the other side of the partition",
+      "body": [
+        "Now the network splits every 10 s, for 4 s: database 1 and the zone A app end up on one side, the coordinator, database 2 and the zone B app on the other. The coordinator stops hearing database 1 and elects 2. Zone B starts writing to it.",
+        "But zone A does not hear the coordinator and keeps writing to database 1, which also does not know it lost the job. Two leaders, two versions of the data: that is [[split brain]]. Turn on **leases**: the leader only accepts writes while the lease the coordinator renews is valid (1 s), and the election waits for that lease to expire. Split brain goes to zero; the price is that zone A has no writes during the partition."
+      ],
+      "callout": "Leases depend on clocks that tick at the same rate. The stronger defense is the fencing token: the term travels with every write, and storage rejects any write from an old term."
+    },
+    {
+      "title": "One leader at a time",
+      "body": [
+        "Production: 1.2 s GC pauses every 5 s on the leader, and a 4 s network partition every 15 s. The election timeout is 0.4 s and there are no leases.",
+        "Tune the election so there are never two leaders accepting writes, without elections at every pause, and with zone B (the majority side) writing almost all the time."
+      ],
+      "callout": "Two decisions: the timeout has to separate a pause from a crash, and the old leader has to stop on its own before the new one starts.",
+      "goal": "No split-brain writes, at most 2 failovers in the window (20 s) and zone B errors under 30%."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Why is an election timeout that is too short dangerous?",
+      "options": [
+        "Because failover gets slow",
+        "Because normal pauses (GC, disk) turn into elections, and the paused leader may come back thinking it is still in charge",
+        "Because the coordinator goes down",
+        "Because heartbeats stop"
+      ],
+      "why": "The coordinator cannot tell a slow leader from a dead one. Every pause longer than the timeout becomes an election, with the risk of two leaders."
+    },
+    {
+      "q": "In a partition, the old leader is isolated with some clients. Without leases or fencing, what happens?",
+      "options": [
+        "It stops accepting writes immediately",
+        "It keeps accepting those clients’ writes while the other side elects a new leader: split brain",
+        "Its clients are redirected to the new leader",
+        "The coordinator shuts it down remotely"
+      ],
+      "why": "On the isolated side nobody knows about the election. Both sides accept writes, and the data diverges."
+    },
+    {
+      "q": "With leases, what is the cost of avoiding split brain?",
+      "options": [
+        "None",
+        "The isolated side has no writes, and the election waits for the old leader’s lease to expire",
+        "Reads become stale",
+        "Replication has to be turned off"
+      ],
+      "why": "It is CAP in practice: during the partition, the minority side chooses consistency and stops writing."
+    }
+  ]
+}

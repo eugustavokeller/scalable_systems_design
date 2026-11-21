@@ -1,0 +1,86 @@
+{
+  "source": "a05db808",
+  "title": "Serverless",
+  "summary": "Functions that spin up on demand and charge by use: great for irregular traffic, with three traps: cold starts, cost at high volume and the explosion of database connections.",
+  "goals": [
+    "Paying per use instead of per server that is on",
+    "Cold starts and provisioned instances",
+    "When the per-invocation cost exceeds a server",
+    "Too many functions for too few connections"
+  ],
+  "steps": [
+    {
+      "title": "Servers waiting for the peak",
+      "body": [
+        "An internal API has very irregular traffic: nothing at night, a peak of 120 requests per second in the afternoon. Two servers stay on all day to handle the peak, at $300 each.",
+        "Look at the cost and the average throughput: for most of the \"day\" (30 s here), the servers are idle, and the bill is the same."
+      ],
+      "callout": "Autoscaling helps, but with a minimum of one server and boots that take minutes. Serverless takes the idea to the extreme: zero instances when there is no traffic, and one per concurrent request at the peak."
+    },
+    {
+      "title": "Paying per invocation",
+      "body": [
+        "Send the traffic to the function. The provider spins up one instance per concurrent request, up to hundreds, and tears them down when they sit idle. Billing is per invocation (and execution time): with no traffic, the cost is close to zero.",
+        "Compare the cost. For this traffic pattern, the function comes out much cheaper, and it scales the peak without anyone sizing anything."
+      ],
+      "callout": "The function keeps no state between invocations: sessions, files and caches go to external services. It is the same discipline as the stateless server, taken seriously."
+    },
+    {
+      "title": "The first request waits",
+      "body": [
+        "Now traffic is low and spread out: ~3 requests per second. Instances sit idle, get shut down, and every request that arrives after that waits for a new instance to start: ~0.8 s of **cold start** (downloading the code, starting the runtime, opening connections).",
+        "Look at p99 and the fraction of cold starts. Keep provisioned instances (always warm): cold starts disappear, and the price becomes fixed again, a bit like having servers."
+      ],
+      "callout": "Runtimes with heavy initialization (large frameworks, an untuned JVM) make cold starts worse. Lean code and minimal dependencies matter more here than on servers."
+    },
+    {
+      "title": "Too many functions, too few connections",
+      "body": [
+        "The peak is now 600 requests per second. The function scales without complaint, to dozens of instances, and each one opens its own connection to the database, which accepts 20. Beyond that, the database refuses (\"too many connections\") and errors appear precisely at the peak.",
+        "The way out is a shared pool in front of the database (a connection proxy, such as RDS Proxy or PgBouncer): the functions ask the proxy for a connection, and it keeps only a few open to the database. Here, limit the function’s concurrent connections to the database."
+      ],
+      "callout": "The same applies to third-party APIs with rate limits: scaling without limits is a fast way to become someone’s noisy neighbor."
+    },
+    {
+      "title": "The partner API",
+      "body": [
+        "An integration receives calls from a partner in bursts: up to 400 per second at the peak, almost nothing the rest of the day. Today two servers handle it, and at the peak they cannot keep up.",
+        "Handle the peak without errors, with a low p95 and the bill under $1,000 per month."
+      ],
+      "callout": "Who serves the traffic, and how does the function talk to the database?",
+      "goal": "Across the whole day: errors under 1%, p95 under 300 ms and a cost under $1,000 per month."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "For what kind of traffic is serverless usually most advantageous?",
+      "options": [
+        "High and constant all day",
+        "Irregular, with long periods without use and unpredictable peaks",
+        "Connections open all the time (WebSocket)",
+        "Processing that runs for hours nonstop"
+      ],
+      "why": "You pay only for use. With high, constant traffic, servers that are on usually come out cheaper."
+    },
+    {
+      "q": "What is a cold start?",
+      "options": [
+        "A freshly restarted database",
+        "The time for a new function instance to start before serving the request",
+        "An empty cache",
+        "The first deploy of the day"
+      ],
+      "why": "With no free warm instance, the request waits for the runtime to start and the code to load."
+    },
+    {
+      "q": "Why can functions that scale a lot take the database down?",
+      "options": [
+        "Because functions are slow",
+        "Because each instance opens its own connections, and the database has a connection limit",
+        "Because functions do not use indexes",
+        "Because the database does not accept HTTPS"
+      ],
+      "why": "Scaling the function multiplies the connections. A connection proxy keeps the number of real connections under control."
+    }
+  ]
+}

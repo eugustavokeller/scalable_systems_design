@@ -1,0 +1,86 @@
+{
+  "source": "148198e9",
+  "title": "Load testing and chaos",
+  "summary": "Finding the limits before the users do: increasing load up to the breaking point, long tests that find leaks, and turning things off on purpose to see whether the system holds up.",
+  "goals": [
+    "Load testing: finding the knee of the curve",
+    "Stress testing and what happens past the limit",
+    "Long tests (soak): the problems only time shows",
+    "Chaos engineering: failures on purpose, under control"
+  ],
+  "steps": [
+    {
+      "title": "What is the limit?",
+      "body": [
+        "Launch is next week, and nobody knows how much the system can take. Unit tests pass, staging works, but staging has never received more than 20 requests per second.",
+        "A **load test** increases the load little by little and measures latency and errors at each step. Raise the load generator and look for the knee of the curve: the point where p95 stops growing slowly and shoots up."
+      ],
+      "callout": "Test with the real mix of requests (reads, writes, searches), production-sized data and clients that behave like users: with pauses, retries and timeouts."
+    },
+    {
+      "title": "Past the limit",
+      "body": [
+        "A **stress test** goes past the limit on purpose, to see how the system fails. Here the load is at 380 per second, above the ~300 three servers can handle. Failing with fast 503s and recovering on its own when the load drops is a good result; hanging and staying hung is a bad one.",
+        "Lower the load to 200 and see whether the system recovers. Then raise it again and watch goodput: it should stay at the ceiling, not collapse."
+      ],
+      "callout": "If goodput drops when the load goes past the limit, the system has overload collapse: retries, queues that are too long, wasted work. The load shedding and retries lessons show how to avoid it."
+    },
+    {
+      "title": "The test that runs for hours",
+      "body": [
+        "Some problems do not show up in ten minutes. A small memory leak (here, 60 MB per second of simulation) only takes the server down when memory runs out and it starts swapping. A **long test** (soak) runs normal load for hours to find that, and connections that never close, log files that fill the disk, caches that only grow.",
+        "Let it run and look at server A’s memory bars, and p95 climbing without the load changing. Turn server A off and on: memory goes back to the start, and the count starts over. Restarting hides the leak; only fixing it solves it."
+      ],
+      "callout": "That is why alerts look at trends (memory growing nonstop), not just limits."
+    },
+    {
+      "title": "Turning things off on purpose",
+      "body": [
+        "**Chaos engineering** turns things off in production, on purpose, with a hypothesis and a rollback plan: \"if a server goes down, nobody notices\". Here server B is shut down at 2 s. Errors rise and do not come back. Worse: with the least connections strategy, the dead server answers with an error immediately, looks like the freest of all and receives most of the requests.",
+        "The test found the defect before a real incident: the LB has no health checks. Turn them on and repeat. The dead server leaves the rotation in under a second, and the two remaining ones absorb the load."
+      ],
+      "callout": "Start small: at a time when people are watching, with a fraction of the traffic, one failure at a time. Then automate it, like Netflix’s Chaos Monkey."
+    },
+    {
+      "title": "Chaos day",
+      "body": [
+        "The plan for chaos day: at 240 requests per second, turn off a server and have nothing happen for the user. The fleet has 3 servers on, without health checks.",
+        "Prepare the system to pass the test."
+      ],
+      "callout": "Two questions: does the LB notice the crash? And can the remaining ones handle the load on their own?",
+      "goal": "After the crash: errors under 1% and p95 under 250 ms."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "What does a load test with increasing steps look for?",
+      "options": [
+        "Logic bugs",
+        "The point where latency shoots up and errors begin (the knee of the curve)",
+        "Security problems",
+        "The monthly cost"
+      ],
+      "why": "Knowing where the knee is means knowing how much headroom you have, and when you need to scale."
+    },
+    {
+      "q": "What kind of problem does a long test (soak) usually reveal?",
+      "options": [
+        "Traffic spikes",
+        "Memory, connection and disk leaks that only accumulate over time",
+        "Compilation errors",
+        "Missing indexes"
+      ],
+      "why": "These problems grow slowly and only take the system down after hours."
+    },
+    {
+      "q": "What sets chaos engineering apart from simply breaking things?",
+      "options": [
+        "Nothing",
+        "A clear hypothesis, controlled scope, observation and a rollback plan",
+        "Only being done in staging",
+        "Using paid tools"
+      ],
+      "why": "It is an experiment: you predict what should happen, inject the failure carefully and learn from the difference."
+    }
+  ]
+}

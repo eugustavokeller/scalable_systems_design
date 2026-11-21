@@ -2,9 +2,12 @@ import { useState } from 'react';
 import type { QuizQuestion } from '@/course/types';
 import { Icon } from './Icon';
 import { rich } from './RichText';
+import { useLang, useT } from '@/i18n/react';
 
 /** Prática de recuperação: o original não tinha nenhuma forma de checar o que foi aprendido. */
 export function Quiz({ questions, onFinish }: { questions: QuizQuestion[]; onFinish: (score: number) => void }) {
+  const lang = useLang();
+  const t = useT().quiz;
   const [picked, setPicked] = useState<(number | null)[]>(() => questions.map(() => null));
   const answered = picked.filter((p) => p !== null).length;
   const score = picked.filter((p, i) => p === questions[i].answer).length;
@@ -18,7 +21,7 @@ export function Quiz({ questions, onFinish }: { questions: QuizQuestion[]; onFin
           <fieldset key={qi} className="quiz__q" disabled={pick !== null}>
             <legend>
               <span className="quiz__num">{qi + 1}</span>
-              {rich(q.q)}
+              {rich(q.q, lang)}
             </legend>
             <div className="quiz__opts">
               {q.options.map((o, oi) => {
@@ -31,7 +34,7 @@ export function Quiz({ questions, onFinish }: { questions: QuizQuestion[]; onFin
                     onClick={() => setPicked((p) => p.map((v, i) => (i === qi ? oi : v)))}
                   >
                     <span className="quiz__letter">{String.fromCharCode(65 + oi)}</span>
-                    <span>{rich(o)}</span>
+                    <span>{rich(o, lang)}</span>
                     {state === 'is-right' && <Icon name="check" size={16} stroke={2.4} />}
                     {state === 'is-wrong' && <Icon name="x" size={16} stroke={2.4} />}
                   </button>
@@ -40,7 +43,7 @@ export function Quiz({ questions, onFinish }: { questions: QuizQuestion[]; onFin
             </div>
             {pick !== null && (
               <p className={`quiz__why ${pick === q.answer ? 'is-right' : 'is-wrong'}`}>
-                <b>{pick === q.answer ? 'Isso.' : 'Não exatamente.'}</b> {rich(q.why)}
+                <b>{pick === q.answer ? t.right : t.wrong}</b> {rich(q.why, lang)}
               </p>
             )}
           </fieldset>
@@ -48,10 +51,11 @@ export function Quiz({ questions, onFinish }: { questions: QuizQuestion[]; onFin
       })}
       <div className="quiz__foot">
         <span className="quiz__score">
-          {answered}/{questions.length} respondidas{done ? ` · ${score} certas` : ''}
+          {t.answered(answered, questions.length)}
+          {done ? t.correct(score) : ''}
         </span>
         <button type="button" className="btn btn--primary" disabled={!done} onClick={() => onFinish(score)}>
-          Concluir lição <Icon name="check" size={16} stroke={2.2} />
+          {t.finish} <Icon name="check" size={16} stroke={2.2} />
         </button>
       </div>
     </div>

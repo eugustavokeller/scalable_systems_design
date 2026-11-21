@@ -1,0 +1,70 @@
+---
+import Site from '../../layouts/Site.astro';
+import { POLICIES_UPDATED_EN, REFUND_DAYS, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../../lib/site';
+---
+
+<Site title="Terms of use" description="The rules for using the Break the Systems site and full course.">
+  <header class="page-head">
+    <p class="eyebrow">Policies</p>
+    <h1 class="h2">Terms of use</h1>
+  </header>
+  <article class="legal">
+    <p class="legal__updated">Updated on {POLICIES_UPDATED_EN}.</p>
+    <p class="legal__box">
+      This is an English translation provided for convenience. The <a href="/termos" hreflang="pt-BR">Portuguese version</a> is the governing text; if
+      the two differ, the Portuguese version prevails.
+    </p>
+
+    <h2>1. Who we are</h2>
+    <p>
+      Break the Systems (Sistemas que Escalam in Portuguese) is an online system design course offered by {SELLER_NAME}{SELLER_DOC ? `, ${SELLER_DOC}` : ''}, based in
+      Brazil. Contact: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. By using the site you agree to these terms and to the
+      <a href="/en/privacy">privacy policy</a>.
+    </p>
+
+    <h2>2. What is free and what is paid</h2>
+    <p>
+      With a free account, you can use the whole first lesson, the Lab, the Glossary and the first step of every other lesson. The full course (every
+      lesson, challenge, quiz and the certificate) is unlocked by a one-time payment, for the amount shown on the <a href="/en/pricing">Full course</a>
+      page at the time of purchase.
+    </p>
+
+    <h2>3. Purchase and access</h2>
+    <ul>
+      <li>Payment is processed by Stripe. We do not store card details.</li>
+      <li>Access is tied to the email entered at checkout. You sign in with that email (a link sent by email) or with a Google account for the same email.</li>
+      <li>Access does not expire and includes lessons added to the course later. If the course is ever discontinued, we will notify you by email at least 60 days in advance.</li>
+      <li>One-time payment: there is no subscription or recurring charge.</li>
+      <li>Prices may include or exclude taxes depending on your country; the final amount is shown by Stripe before you pay.</li>
+    </ul>
+
+    <h2>4. Guarantee</h2>
+    <p>You have {REFUND_DAYS} days to cancel your purchase for a full refund. The details are in the <a href="/en/refund">refund policy</a>.</p>
+
+    <h2>5. Permitted use</h2>
+    <ul>
+      <li>The license is personal and non-transferable: one person per purchase. Do not share your account or your sign-in link.</li>
+      <li>You may not copy, resell or redistribute the paid content (texts, simulations, challenges and quizzes), or try to bypass the access control.</li>
+      <li>You may quote short excerpts with credit and a link to the course, and share Lab topologies through the share link.</li>
+      <li>In case of abuse (such as reselling or mass sharing of access), access may be suspended, with notice by email.</li>
+    </ul>
+
+    <h2>6. Certificate</h2>
+    <p>
+      The certificate of completion is generated from your progress and attests that you completed the lessons and quizzes on this site. It is not an
+      academic degree or an accredited qualification.
+    </p>
+
+    <h2>7. Content and liability</h2>
+    <p>
+      The simulations are teaching models: the numbers show the typical behavior of each technique and do not predict the performance of any specific
+      real system. We do our best to keep the site available and the content correct; if you find a mistake, use the suggestion button in each lesson.
+    </p>
+
+    <h2>8. Changes to these terms</h2>
+    <p>
+      We may update these terms. Changes that affect existing buyers will be announced by email and will never reduce what was purchased. These terms
+      are governed by Brazilian law, including the Consumer Defense Code, without prejudice to mandatory consumer protections of your country of residence.
+    </p>
+  </article>
+</Site>

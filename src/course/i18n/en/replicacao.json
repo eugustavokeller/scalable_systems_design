@@ -1,0 +1,113 @@
+{
+  "source": "b3c5411f",
+  "title": "Replication",
+  "summary": "Copies of the database to split the reads, and the price of reading a copy that does not know about the latest write yet.",
+  "goals": [
+    "Why read replicas scale reads but not writes",
+    "Asynchronous replication, lag and stale reads",
+    "The problem of reading your own write",
+    "Planning capacity for when a replica goes down"
+  ],
+  "steps": [
+    {
+      "title": "One database for everything",
+      "body": [
+        "A single database serves reads and writes. It handles about **160 queries per second**; the app, much more than that. Raise the load and the database saturates first: queue, timeouts and errors.",
+        "Traffic is 95% reads. A cache helps when access is concentrated, but here we want **any** read to scale, including the long tail no cache covers."
+      ],
+      "callout": "A bigger database buys time, not a solution: there is a machine ceiling, and it is still a single point of failure."
+    },
+    {
+      "title": "Read replicas",
+      "body": [
+        "Every write still goes to the [[primary]]. It records each change in a log and sends that log to the [[read replicas]], which apply the same changes and end up with a copy of the data.",
+        "The app splits the traffic: **writes → primary**, **reads → replicas** (in rotation). With two replicas, the same load that took the database down now has room to spare. Raise the requests and find the new limit."
+      ],
+      "callout": "Each replica adds read capacity almost linearly. The cost grows linearly too: look at the cost per month."
+    },
+    {
+      "title": "Too many reads for one replica",
+      "body": [
+        "The load rose to 360 requests/s and only **Replica 1** is in the pool: it receives every read and drowns, while the primary barely works. Replicas 2 and 3 were already created and synced, but they are turned off.",
+        "Bring replicas online until latency is back to normal. Do the math before clicking: each replica handles ~160 reads/s."
+      ],
+      "callout": "Size to run below ~70% utilization. Near 100%, the queue (and p95) grows much faster than the load.",
+      "goal": "Get p95 under 200 ms with no errors."
+    },
+    {
+      "title": "Replication lag and stale reads",
+      "body": [
+        "In [[asynchronous replication]], the primary acknowledges the write as soon as it stores it and only then sends it to the replicas. During that interval, the [[replication lag]], a replica answers with the old value: a [[stale read]].",
+        "Increase the lag and the writes and watch the fraction of stale reads rise. Popular keys suffer more: they are written often **and** read right afterwards.",
+        "The case that annoys users the most is reading their own write: they save their profile, the page reloads on a lagging replica and shows the old name. The [[read-your-writes]] guarantee fixes that, for example by reading from the primary for a few seconds after that user’s write."
+      ],
+      "callout": "Synchronous replication eliminates the lag, but each write then waits for the slowest replica, and a replica that is down blocks writes. You almost always accept [[eventual consistency]] and protect only the sensitive flows."
+    },
+    {
+      "title": "When a replica goes down",
+      "body": [
+        "The app only sends reads to live replicas. Take Replica 1 down: the other two absorb its share and the system keeps going. Take another down and the last replica gets everything on its own.",
+        "Now take down the **primary**. Reads keep working, but every write fails. Promoting a replica to primary, the [[failover]], fixes it, except the chosen replica may not have received the latest writes, and they are lost."
+      ],
+      "callout": "Plan for N−1: with one replica fewer, the remaining ones must handle the peak on their own."
+    },
+    {
+      "title": "Writes do not scale with replicas",
+      "body": [
+        "Every replica has to apply **every** write, so adding replicas does not split the write work: it stays entirely on the primary. Each write costs the database twice as much as a read.",
+        "Raise the write fraction. The replicas sit idle while the primary saturates and latency across the whole system shoots up, because the app waits on the slow writes."
+      ],
+      "callout": "To scale writes you have to split the **data**, not copy it: each primary holds a slice of the keys. That is [[sharding]], and it brings its own problems."
+    },
+    {
+      "title": "The weakest replica",
+      "body": [
+        "To save money, replica 2 was created on a smaller machine: 1 vCPU, against replica 1’s 4. The app keeps splitting reads in rotation, half to each, without knowing that.",
+        "Replica 2 runs with its CPU above 100% and becomes the [[bottleneck]]: half the reads wait on it, the queue overflows and the whole system starts timing out, with replica 1 idling. Switch replica 2’s machine to medium and watch p95 recover. The other way out would be load balancing that weighs each replica’s capacity."
+      ],
+      "callout": "In a rotation, the group moves at the pace of its slowest member. Replicas should run on the same machine, or routing has to know they do not."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Your system is 50% writes and the primary is saturated. Adding three read replicas will…",
+      "options": [
+        "Divide the write load by four",
+        "Relieve only the reads; writes all stay on the primary",
+        "Eliminate replication lag",
+        "Make the primary redundant, at no write cost"
+      ],
+      "why": "Every replica applies every write. Replicas split reads; to split writes you need to partition the data (sharding)."
+    },
+    {
+      "q": "A user changes their email and, on reloading the page, sees the old email. Most likely cause?",
+      "options": [
+        "The browser cache",
+        "The read went to a replica that had not yet applied the write",
+        "The primary lost the write",
+        "The load balancer sent it to the wrong server"
+      ],
+      "why": "With asynchronous replication, the replica lags a few milliseconds (or seconds) behind the primary. It is the classic read-your-writes violation."
+    },
+    {
+      "q": "Why not always use synchronous replication and be done with stale reads?",
+      "options": [
+        "Because it does not work in relational databases",
+        "Because it doubles the cost of reads",
+        "Because every write waits for the replicas, getting slower and blocking if a replica goes down",
+        "Because synchronous replicas cannot serve reads"
+      ],
+      "why": "Synchronous replication trades read lag for write latency and availability: the primary only acknowledges when the replicas do."
+    },
+    {
+      "q": "Three replicas run at 80% utilization at peak. One goes down. What should you expect?",
+      "options": [
+        "Nothing, the app ignores dead replicas",
+        "The other two go past 100% and latency explodes",
+        "The primary takes over the reads automatically with no impact",
+        "Writes stop"
+      ],
+      "why": "The dead replica’s share goes to the other two: 80% × 3/2 = 120%. Without headroom for N−1, one failure becomes overload."
+    }
+  ]
+}

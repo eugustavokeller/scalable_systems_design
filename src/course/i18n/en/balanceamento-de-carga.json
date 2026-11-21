@@ -1,0 +1,92 @@
+{
+  "source": "717994a0",
+  "title": "Load balancing",
+  "summary": "One front door for many servers, and the rules that decide who serves each request.",
+  "goals": [
+    "Why more servers do not help without a load balancer",
+    "Round robin vs. least connections, and when each one fails",
+    "Health checks to route around dead servers",
+    "Why the load balancer itself has to be redundant"
+  ],
+  "steps": [
+    {
+      "title": "Three servers, one address",
+      "body": [
+        "We bought two more servers, but DNS only points to **Server A**. All the traffic lands on it while B and C sit idle, and you pay for all three.",
+        "Raise the load and watch A saturate: the queue grows, latency shoots up and requests start to fail."
+      ],
+      "callout": "Capacity the traffic cannot reach is just cost."
+    },
+    {
+      "title": "A load balancer in front",
+      "body": [
+        "The [[load balancer]] becomes the only public address. The client talks only to it, and it forwards each request to a server in the **pool** and returns the response.",
+        "The same load, now split three ways. Servers can join and leave the pool without the client noticing."
+      ],
+      "callout": "The load balancer decouples “how many servers exist” from “which address the client knows”."
+    },
+    {
+      "title": "Round robin: everyone takes a turn",
+      "body": [
+        "The simplest rule is [[round robin]]: A, B, C, A, B, C… In slow motion you can follow each request.",
+        "It is cheap and fair **if** the servers are identical and requests cost roughly the same. Keep that “if” in mind."
+      ],
+      "callout": "**Weighted** round robin gives bigger slices to bigger machines (e.g. 2 : 1 : 1)."
+    },
+    {
+      "title": "When servers are not identical",
+      "body": [
+        "Server C is an old machine: half the cores and almost twice the time per request. Round robin does not know that and keeps sending it a third of the traffic.",
+        "C saturates and builds a queue, while A and B still have headroom. **p95** is set by the worst server, not the average."
+      ],
+      "callout": "Round robin counts requests, not work. It does not know how busy each server is."
+    },
+    {
+      "title": "Adapt to the real load",
+      "body": [
+        "With [[least connections]], the load balancer counts how many requests are open on each server and sends the next one to the least busy. A slow server holds connections longer, so it gets less new work **automatically**.",
+        "“Two random choices” (power of two choices) picks two servers at random and uses the less busy one. It works almost as well and scales to thousands of backends."
+      ],
+      "goal": "Get p95 under 200 ms with no errors, without changing the hardware."
+    },
+    {
+      "title": "Health checks route around failures",
+      "body": [
+        "Server C went down. Without a [[health check]], the load balancer keeps sending a third of the requests to a dead machine, and a third of the users see errors.",
+        "Turn health checks on: every few seconds the load balancer runs a `GET /health` on each server and removes from the pool whoever fails several times in a row. Then take servers down and bring them back at will."
+      ],
+      "callout": "Health checks + spare capacity = no single server is a single point of failure.",
+      "goal": "Bring errors to zero with Server C still down."
+    },
+    {
+      "title": "Who balances the load balancer?",
+      "body": [
+        "We removed one single point of failure and created another: now **every** request goes through the load balancer. Take it down: the servers stay healthy, but nobody reaches them.",
+        "In practice, you run two load balancers (active and standby) that share a virtual IP and exchange heartbeats. Or you use a managed load balancer (AWS ALB, Google Cloud LB), which is already redundant across zones."
+      ],
+      "callout": "Anything every request depends on must be redundant."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Your servers have different hardware and requests vary a lot in cost. Which strategy tends to give the lowest p95?",
+      "options": ["Round robin", "Least connections", "Client IP hash", "Random"],
+      "why": "Least connections reacts to the real state: a slow or busy server holds connections and therefore gets less new work."
+    },
+    {
+      "q": "A server died and 1/3 of users see errors, even though two healthy ones remain. What is missing?",
+      "options": ["More servers", "A cache", "Health checks on the load balancer", "Weighted round robin"],
+      "why": "Without health checks the load balancer does not know the server died and keeps sending its slice there."
+    },
+    {
+      "q": "Why does putting a single load balancer in front not solve availability on its own?",
+      "options": [
+        "Because it adds too much latency",
+        "Because it becomes a single point of failure",
+        "Because it does not support HTTPS",
+        "Because round robin is unfair"
+      ],
+      "why": "Every request goes through it. If it goes down, the whole system goes down, which is why an active/standby pair or a managed LB is used."
+    }
+  ]
+}

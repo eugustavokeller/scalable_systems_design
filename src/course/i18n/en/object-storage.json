@@ -1,0 +1,86 @@
+{
+  "source": "648c144e",
+  "title": "Large files and object storage",
+  "summary": "Photos, videos and backups do not fit in the API’s path. Metadata in the database, bytes in object storage, direct uploads with signed URLs and downloads through the CDN.",
+  "goals": [
+    "Why large files suffocate the API",
+    "Metadata in the database, bytes in object storage",
+    "Direct uploads with a signed URL",
+    "Downloads through the CDN and the file lifecycle"
+  ],
+  "steps": [
+    {
+      "title": "Photos going through the API",
+      "body": [
+        "The app receives 4 MB photos, and the upload goes through the API, which relays the bytes. It is only 15 uploads per second, but that is ~480 Mbps, more than the API’s 400 Mbps network card. While the bytes flow, each upload also holds a slot.",
+        "Look at the p95 of the API’s regular calls, which have nothing to do with photos: they wait in the same queue and on the same network. Open the API’s resource bars: the bottleneck is the network."
+      ],
+      "callout": "Storing files in the database (BLOB columns) has the same problem, at a higher price: huge backups, slow replicas and the database cache full of bytes nobody queries."
+    },
+    {
+      "title": "Straight to storage",
+      "body": [
+        "Object storage (S3, GCS, R2, MinIO) stores files by key, with bandwidth and durability an application server will never have. The API only does its own job: it checks permission and returns a **signed URL**, valid for a few minutes, so the app sends the bytes straight to storage. The database keeps only the row with the metadata (owner, size, key).",
+        "Change where the upload goes. The API answers fast again, and the upload improves too, because now it does not fight over anyone’s network card."
+      ],
+      "callout": "Very large files go in parts (multipart upload): each part is sent, and retried on its own if it fails, and you can resume where you left off."
+    },
+    {
+      "title": "Viewing the photos",
+      "body": [
+        "Now uploads go direct, but the photos are **viewed** 300 times per second, at 400 KB each, and the API serves them by reading from storage. More than 900 Mbps outbound on a 400 Mbps API.",
+        "Change where the photos are served from. Straight from storage already takes the API out of the path. With the CDN in front, popular photos come from the edge, close to the user, and storage is barely called."
+      ],
+      "callout": "Private photos can go through the CDN too, with short-lived signed URLs or signed cookies. The rule still holds: the API decides who may; the bytes travel another path."
+    },
+    {
+      "title": "A file’s lifecycle",
+      "body": [
+        "Files grow forever unless someone decides otherwise. Object storage has storage classes (hot, cold, archive), with a price per GB that drops a lot and access time that rises. Lifecycle rules move objects on their own: after 30 days to the cold class, after a year to the archive, and they delete what the policy says to delete.",
+        "Also notice what the API no longer does: it does not transfer bytes, does not keep files on local disk (which would break horizontal scaling), and does not need a big machine because of uploads."
+      ],
+      "callout": "Processing the file (thumbnails, video transcoding, antivirus) becomes a job: storage publishes \"object created\" and workers do the rest, as in the queues lesson."
+    },
+    {
+      "title": "Launching the photo app",
+      "body": [
+        "Launch day: 25 uploads and 300 views per second, plus the regular calls. Today everything goes through the API.",
+        "Make the API, the uploads and the views fast."
+      ],
+      "callout": "Two paths to take out of the API: the bytes coming in and the bytes going out.",
+      "goal": "API p95 under 100 ms, uploads under 800 ms and views under 150 ms."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "What usually stays in the database when files go to object storage?",
+      "options": [
+        "The whole file, for safety",
+        "The metadata: owner, name, size and the object key",
+        "Nothing",
+        "A thumbnail of the file"
+      ],
+      "why": "The database keeps what gets queried; the bytes live where storing them is cheap and durable."
+    },
+    {
+      "q": "What does a signed URL allow?",
+      "options": [
+        "Anyone to read the whole bucket",
+        "The client to upload or download a specific object straight from storage, for a limited time, without going through the API",
+        "The API to relay the bytes faster",
+        "The file to be encrypted"
+      ],
+      "why": "The API decides the permission and signs; the heavy traffic goes directly between client and storage."
+    },
+    {
+      "q": "Why does keeping uploads on the application server’s local disk hinder scaling?",
+      "options": [
+        "Because local disks are slow",
+        "Because the file only exists on that machine: another server cannot find it, and it disappears when the machine is replaced",
+        "Because the operating system does not allow it",
+        "It does not hinder it"
+      ],
+      "why": "Servers must be replaceable. State, files included, goes to a shared service."
+    }
+  ]
+}

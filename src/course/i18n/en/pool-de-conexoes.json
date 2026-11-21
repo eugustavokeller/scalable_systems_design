@@ -1,0 +1,76 @@
+{
+  "source": "3a79c325",
+  "title": "Connection pools",
+  "summary": "Database connections are expensive to open and limited in total. How a pool reuses them, why too small stalls the app and why too large takes the database down.",
+  "goals": [
+    "Why opening one connection per request is expensive",
+    "Small pool: the app waits for a connection while the database idles",
+    "Large pool: the sum across instances exceeds the database limit",
+    "Sizing the pool by the database, not by the app"
+  ],
+  "steps": [
+    {
+      "title": "One connection per request",
+      "body": [
+        "Each request opens a new connection to the database: TCP handshake, TLS, authentication. That is ~30 ms before the first query, on every request, added to the latency the user sees.",
+        "A [[connection pool]] opens the connections once and reuses them: the request takes a free one, uses it and returns it. Compare p50 with the next step, which already uses a pool."
+      ],
+      "callout": "Opening a connection also costs the database: each one is a process or thread, with its own memory. That is why the database limits how many it accepts."
+    },
+    {
+      "title": "Pool too small",
+      "body": [
+        "Each instance has a pool of **one** connection. Queries take ~12 ms with the network: one connection serves at most ~80 per second, and each instance receives 100. Requests wait in the pool’s queue, exceed the max wait and become errors.",
+        "Look at the database: CPU with plenty of room. The database could take much more; what stalls is the app, with no connection to use. Raise the instances’ pool and watch the wait disappear."
+      ],
+      "callout": "An idle database with a slow app and \"waiting for connection\" in the logs: the bottleneck is the pool, not the database."
+    },
+    {
+      "title": "Pool too large",
+      "body": [
+        "Someone raised the pool to 40 \"just in case\". Each instance opens all 40 connections at startup and keeps them, idle or not. Four instances ask for 160 connections, and the database accepts 100.",
+        "App 3 only gets 20, and App 4 none: every request that lands on it fails, with the database idling. Shrink the pools until the sum fits in the database. The same happens when autoscaling brings up new instances: each one brings its own pool."
+      ],
+      "callout": "Total connections = instances × pool. Calculate with the maximum number of instances autoscaling can turn on, not with the ones on right now."
+    },
+    {
+      "title": "Sizing by the database",
+      "body": [
+        "How many connections does the database actually use at the same time? By Little’s Law: 400 queries/s × ~12 ms ≈ 5 busy connections, across all instances. A pool of 3 to 5 per instance is already plenty.",
+        "More connections than the database has cores to serve do not increase throughput: they just put more queries fighting over the same CPU. A well-known starting rule is database cores × 2, divided across the instances. Try pools from 2 to 10 and compare p95."
+      ],
+      "callout": "With many instances, a connection proxy (such as PgBouncer) merges every instance’s pool into one, close to the database."
+    },
+    {
+      "title": "The right pool",
+      "body": [
+        "Peak day: 600 queries per second and a database that accepts only 40 connections. The four instances have a pool of 15 and one of them cannot connect.",
+        "Choose each instance’s pool so none is left without a connection and none is left waiting."
+      ],
+      "callout": "Two calculations: does the sum of the pools fit in 40? And does each instance have connections for ~150 queries/s of ~12 ms?",
+      "goal": "Errors under 1% and p95 under 100 ms with 600 queries per second."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "The app is slow, the logs say \"timeout waiting for connection\" and the database is at 20% CPU. What is the bottleneck?",
+      "options": ["The database", "The app’s connection pool", "The network", "The load balancer"],
+      "why": "The database has headroom, but the app has no free connections to send queries. Increasing the pool (within the database limit) fixes it."
+    },
+    {
+      "q": "10 instances, a pool of 30 each, a database limited to 200 connections. What happens?",
+      "options": ["Nothing, the pool only opens what it needs", "Some instances cannot connect", "The database gets faster", "The limit rises on its own"],
+      "why": "10 × 30 = 300 connections requested for 200 available. Pools usually open and keep their connections; the last instances go without."
+    },
+    {
+      "q": "Why does a giant pool not make the database faster?",
+      "options": [
+        "Because idle connections consume CPU",
+        "Because throughput is limited by the database’s cores; more connections just fight over the same CPU",
+        "Because the pool has a fixed limit of 10",
+        "Because the load balancer refuses"
+      ],
+      "why": "Beyond what the database can process in parallel, extra connections become a queue inside the database, with memory and context-switching costs."
+    }
+  ]
+}

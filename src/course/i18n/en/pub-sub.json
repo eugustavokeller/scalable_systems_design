@@ -1,0 +1,85 @@
+{
+  "source": "d0ee7d26",
+  "title": "Publish and subscribe",
+  "summary": "When an event matters to several services: stop calling each one, publish the event and let each subscriber move at its own pace.",
+  "goals": [
+    "Why calling every interested party ties checkout to the slowest one",
+    "Publishing an event to one queue per subscriber",
+    "Reading the lag per subscriber, not just the total",
+    "Adding subscribers without touching the publisher"
+  ],
+  "steps": [
+    {
+      "title": "Checkout calls everyone",
+      "body": [
+        "When an order is paid, three services need to know: email (sends the receipt), inventory (deducts the items) and analytics (records the sale). Checkout calls all three in parallel and only answers the buyer when all of them answer.",
+        "Analytics is slow and sometimes hangs for 2 s. Checkout’s p95 is analytics’, and some purchases hit the timeout. Take analytics down: **no** purchase completes, because of a report nobody is looking at right now."
+      ],
+      "callout": "Whoever calls N services and waits for all of them has the latency of the slowest and the availability of the product of all: 99.9% × 99.9% × 99.9% ≈ 99.7%."
+    },
+    {
+      "title": "Publishing the event",
+      "body": [
+        "Checkout stops calling the services and **publishes** the \"order paid\" event. Each interested party is a [[subscriber]] with its own queue: checkout only waits for the enqueues, which take milliseconds.",
+        "Checkout’s p95 drops to tens of milliseconds. Take the analytics workers down: purchases keep going. Analytics events pile up in its queue (look at the node in the diagram) and will be processed when it comes back."
+      ],
+      "callout": "The technical name is [[pub/sub]]: the publisher does not know who subscribes. Kafka, SNS + SQS and RabbitMQ with exchanges do this with one queue (or partition) per consumer group."
+    },
+    {
+      "title": "The subscriber that fell behind",
+      "body": [
+        "Analytics now has only 3 workers, half of what it needs: 8 events/s × 0.6 s ≈ 5 workers busy all the time. Its queue grows nonstop and its lag goes past 9 s.",
+        "Look at the other queues in the diagram: email and inventory are still caught up. That is decoupling working, and also its risk: the global **Job time** mixes everyone. Track each subscriber’s lag, or one of them falls hours behind without anyone noticing."
+      ],
+      "callout": "In production, a subscriber’s most useful alert is its lag (consumer lag): how old the oldest event it has not processed yet is."
+    },
+    {
+      "title": "A new subscriber",
+      "body": [
+        "The risk team wants to analyze every purchase. With direct calls, that would mean changing checkout, testing and deploying, and checkout would depend on one more service.",
+        "With events, all it takes is creating a new queue subscribed to the same event. Turn on the fourth subscriber: checkout does not even notice, and fraud check starts receiving everything. The cost is operational: each subscriber is one more queue to monitor and one more consumer that needs [[idempotency]]."
+      ],
+      "callout": "Publishing events inverts the dependency: checkout no longer knows the interested parties. That makes growing easier, but makes it harder to answer \"what happens when an order is paid?\" by reading a single place."
+    },
+    {
+      "title": "Everyone caught up",
+      "body": [
+        "Four subscribers, 8 purchases per second. Two of them are undersized and piling up events. Tune the workers so every queue is caught up."
+      ],
+      "callout": "Workers needed ≈ events per second × time per job, plus headroom. Do the math for each subscriber.",
+      "goal": "Total backlog under 10 events and job time p95 under 2 s on every queue."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Checkout calls email, inventory and analytics and waits for all three. Analytics goes down. What happens?",
+      "options": [
+        "Only the reports stop",
+        "Purchases fail, because checkout waits for analytics",
+        "Email gets slower",
+        "Nothing, checkout ignores whoever is down"
+      ],
+      "why": "Whoever waits for everyone has the availability of the product of all. A secondary service being down takes down the main flow."
+    },
+    {
+      "q": "With one queue per subscriber, analytics falls behind. What happens to email?",
+      "options": [
+        "It falls behind too",
+        "It stays caught up, because it has its own queue and its own workers",
+        "It stops receiving events",
+        "It receives analytics’ events"
+      ],
+      "why": "Each subscriber consumes at its own pace. That is why lag has to be tracked per subscriber."
+    },
+    {
+      "q": "What is the cost of adding subscribers to an event?",
+      "options": [
+        "Checkout gets slower with each subscriber",
+        "More queues and consumers to operate, and the complete flow becomes spread across several places",
+        "Events start being delivered only once",
+        "None"
+      ],
+      "why": "Publishing is cheap for the publisher. The cost goes to operations (monitoring every queue) and to understanding the system."
+    }
+  ]
+}

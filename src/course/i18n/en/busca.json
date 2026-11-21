@@ -1,0 +1,86 @@
+{
+  "source": "5746994a",
+  "title": "Search and the inverted index",
+  "summary": "Searching text is not querying by key. Why the main database suffers with search, how an inverted index answers in milliseconds, and the price: a copy that has to be kept in sync.",
+  "goals": [
+    "Why `LIKE '%text%'` scans the table",
+    "Inverted index: from the word to the documents",
+    "Syncing the index: lag and stale results",
+    "Autocomplete and a cache for popular searches"
+  ],
+  "steps": [
+    {
+      "title": "LIKE over 300 thousand products",
+      "body": [
+        "The store’s search runs `WHERE name LIKE '%blue sneaker%'` on the main database. A regular index (B-tree) only helps when you know the start of the text; with `%` at the start, the database reads all 300 thousand rows on every search.",
+        "With 120 searches per second, the database cannot keep up: each one takes hundreds of milliseconds, the queue grows and product edits, which use the same database, get slow too."
+      ],
+      "callout": "And even if fast, this search would be bad: it does not find \"sneakers\" in the plural, ignores accents and synonyms, and does not rank by relevance."
+    },
+    {
+      "title": "From the word to the documents",
+      "body": [
+        "An [[inverted index]] stores, for each word (already normalized: no accents, singular), the list of documents that contain it. Searching \"blue sneaker\" becomes merging two ready-made lists, in milliseconds, and it can also rank by relevance.",
+        "Send searches to the search index, keeping edits on the main database. p95 plummets and the database is left with only its own work."
+      ],
+      "callout": "Elasticsearch, OpenSearch and Solr are distributed inverted indexes. To get started, Postgres itself has text search with a GIN index, which covers many cases without a new system."
+    },
+    {
+      "title": "A copy that arrives late",
+      "body": [
+        "The index is another copy of the data, and copies lag. Edits go to the main database and reach the index later, through a pipeline (the outbox or reading the database log, as in the outbox lesson). Until then, search shows the old price, or does not find the new product.",
+        "Look at **Stale reads**: the searches that hit a product edited moments ago. Lower the sync lag and watch the fraction drop. Updating the index on every change costs more indexing work; that is why many systems accept a second of lag."
+      ],
+      "callout": "Never use the search index as the source of truth for decisions (stock, price at checkout). It is for finding; confirmation comes from the main database."
+    },
+    {
+      "title": "Autocomplete",
+      "body": [
+        "Autocomplete fires a search on every letter typed, and searches are highly concentrated: \"sne\", \"snea\", \"sneak\" repeat across thousands of people. Now it is 400 searches per second.",
+        "Turn on the search cache in front of the index (give it capacity): popular prefixes are answered from memory and the index only gets the tail. The cache is a copy too: what it keeps can get stale until the TTL expires."
+      ],
+      "callout": "In the browser, waiting ~150 ms after the last keystroke before searching (debounce) cuts most of these calls for free."
+    },
+    {
+      "title": "The store’s search",
+      "body": [
+        "All together: 300 searches per second, product edits all the time, and today search still goes to the main database. The index syncs every 3 s.",
+        "Make search fast and with few outdated results (the edited product still showing the old price)."
+      ],
+      "callout": "Who answers the search? And how far behind can the index be?",
+      "goal": "p95 under 80 ms, no errors and fewer than 10% stale results."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "Why does `LIKE '%blue%'` not use the column’s regular index?",
+      "options": [
+        "Because indexes do not work with text",
+        "Because the B-tree is sorted by the start of the text, and the % at the start hides the start",
+        "Because the word is short",
+        "Because LIKE is always slow"
+      ],
+      "why": "Without the prefix, there is nowhere to start in the tree: the database has to read every row."
+    },
+    {
+      "q": "What does an inverted index store?",
+      "options": [
+        "The documents in alphabetical order",
+        "For each term, the list of documents that contain it",
+        "A compressed copy of the database",
+        "The most frequent searches"
+      ],
+      "why": "Searching becomes merging lists of documents per term, instead of reading each document."
+    },
+    {
+      "q": "What is the main cost of having a separate search index?",
+      "options": [
+        "It does not rank by relevance",
+        "It is another copy of the data, which has to be kept in sync and lags behind",
+        "It does not scale",
+        "It does not handle accents"
+      ],
+      "why": "Every copy brings the consistency problem: the index shows the world as it was a few moments ago."
+    }
+  ]
+}

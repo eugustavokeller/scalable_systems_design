@@ -4,22 +4,27 @@ import { useAccount } from '@/lib/account';
 import { courseStats, type LessonInfo } from '@/lib/stats';
 import { computeGame } from '@/lib/gamification';
 import '@/styles/game.css';
+import { hoursOf, intl, path, type Lang } from '@/i18n';
+import { withLang, useLang, useT } from '@/i18n/react';
 
 interface Props {
   lessons: LessonInfo[];
   chapters: { id: string; title: string }[];
 }
 
-const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
+const fmtDate = (iso: string, lang: Lang) => new Date(iso).toLocaleDateString(intl(lang), { day: 'numeric', month: 'long', year: 'numeric' });
 
 /**
  * Certificado de conclusão gerado no navegador a partir do progresso local.
  * É um comprovante pessoal, não uma credencial verificável (o nome vem do perfil da conta, se houver).
  */
-export default function Certificate({ lessons, chapters }: Props) {
+function Certificate({ lessons, chapters }: Props) {
+  const lang = useLang();
+  const T = useT();
+  const t = T.cert;
   const p = useProgress();
   const s = courseStats(p, lessons);
-  const game = computeGame(p, lessons, { chapters });
+  const game = computeGame(p, lessons, { chapters, lang });
   const [name, setName] = useState('');
   const [hydrated, setHydrated] = useState(false);
 
@@ -41,31 +46,33 @@ export default function Certificate({ lessons, chapters }: Props) {
   if (!s.complete) {
     return (
       <div className="cert-locked">
-        <h2>O certificado aparece quando você concluir as {s.total} lições.</h2>
-        <p className="muted">
-          Você concluiu {s.done} de {s.total}. Uma lição conta como concluída quando você responde o quiz no fim dela.
-        </p>
-        <a className="btn btn--primary" href="/progresso">
-          Ver o que falta
+        <h2>{t.locked(s.total)}</h2>
+        <p className="muted">{t.lockedText(s.done, s.total)}</p>
+        <a className="btn btn--primary" href={path(lang, 'progress')}>
+          {t.missing}
         </a>
       </div>
     );
   }
 
-  const hours = String(Math.round(lessons.reduce((t, l) => t + l.minutes, 0) / 6) / 10).replace('.', ',');
-  const shown = name.trim() || 'Seu nome aqui';
+  const hours = hoursOf(lang, lessons.reduce((a, l) => a + l.minutes, 0));
+  const shown = name.trim() || t.yourName;
+  const topics = chapters
+    .map((c) => c.title.toLowerCase())
+    .join(', ')
+    .replace(/, ([^,]*)$/, `${t.and}$1`);
 
   return (
     <>
       <div className="cert-controls">
         <label className="cert-name">
-          <span>Nome no certificado</span>
+          <span>{t.nameLabel}</span>
           <input
             type="text"
             value={name}
             maxLength={80}
             autoComplete="name"
-            placeholder="Como você quer ser chamado(a)"
+            placeholder={t.namePh}
             onChange={(e) => setName(e.target.value)}
             onBlur={() => progress.setName(name)}
           />
@@ -79,51 +86,52 @@ export default function Certificate({ lessons, chapters }: Props) {
             window.print();
           }}
         >
-          Imprimir ou salvar em PDF
+          {t.print}
         </button>
       </div>
-      <p className="muted cert-about">
-        O certificado é montado aqui no navegador a partir do seu progresso (o mesmo que fica salvo na conta). Ele atesta que você concluiu as lições
-        neste site, mas não é uma credencial verificável por terceiros.
-      </p>
+      <p className="muted cert-about">{t.about}</p>
 
-      <article className="cert" aria-label="Certificado de conclusão">
+      <article className="cert" aria-label={t.aria}>
         <div className="cert__frame">
-          <p className="cert__eyebrow">Certificado de conclusão</p>
-          <p className="cert__lead">Certificamos que</p>
+          <p className="cert__eyebrow">{t.heading}</p>
+          <p className="cert__lead">{t.certify}</p>
           <h2 className={`cert__name${name.trim() ? '' : ' cert__name--empty'}`}>{shown}</h2>
           <p className="cert__lead">
-            concluiu o curso interativo <b>Sistemas que Escalam</b>, com {s.total} lições simuladas (cerca de {hours} h), cobrindo{' '}
-            {chapters.map((c) => c.title.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' e $1')}.
+            {t.body1}
+            <b>{T.brand}</b>
+            {t.body2({ total: s.total, hours, topics })}
           </p>
           <dl className="cert__facts">
             <div>
-              <dt>Desafios resolvidos</dt>
+              <dt>{t.challenges}</dt>
               <dd>
                 {s.challengesDone}/{s.challengesTotal}
               </dd>
             </div>
             <div>
-              <dt>Acertos no quiz</dt>
+              <dt>{t.quiz}</dt>
               <dd>{s.quizRate === null ? '—' : `${Math.round(s.quizRate * 100)}%`}</dd>
             </div>
             <div>
-              <dt>Concluído em</dt>
-              <dd>{fmtDate(p.certifiedAt ?? new Date().toISOString())}</dd>
+              <dt>{t.date}</dt>
+              <dd>{fmtDate(p.certifiedAt ?? new Date().toISOString(), lang)}</dd>
             </div>
             <div>
-              <dt>Nível</dt>
+              <dt>{t.level}</dt>
               <dd>{game.level.name}</dd>
             </div>
           </dl>
           {game.mastery && (
-            <p className="cert__seal" aria-label="Selo de domínio">
-              <span aria-hidden="true">★</span> Com domínio: 90% ou mais de acertos nos quizzes
+            <p className="cert__seal" aria-label={t.seal}>
+              <span aria-hidden="true">★</span>
+              {t.sealText}
             </p>
           )}
-          <p className="cert__note">Gerado a partir do progresso registrado no curso. Não é uma credencial verificável.</p>
+          <p className="cert__note">{t.note}</p>
         </div>
       </article>
     </>
   );
 }
+
+export default withLang(Certificate);

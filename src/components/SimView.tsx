@@ -4,7 +4,11 @@ import type { Sim } from '@/lib/sim/engine';
 import type { NodeSpec, Scenario, Snapshot } from '@/lib/sim/types';
 import { fmtMs, fmtNum } from '@/lib/metrics';
 import { iconPath } from './Icon';
-import { RESOURCE_LABEL } from './Resources';
+import { resourceLabel } from './Resources';
+import { dict, type Lang } from '@/i18n';
+import { useLang } from '@/i18n/react';
+import { localizeNote } from '@/i18n/notes';
+import { label as tr } from '@/i18n/labels';
 
 export const VIEW_W = 1000;
 export const VIEW_H = 560;
@@ -99,12 +103,6 @@ const KIND_ICON: Record<NodeSpec['kind'], string> = {
   limiter: 'limiter',
 };
 
-const STRATEGY_LABEL: Record<string, string> = {
-  'round-robin': 'round robin',
-  'least-conn': 'menos conexões',
-  random: 'aleatório',
-  p2c: '2 escolhas',
-};
 
 function edgePath(a: NodeSpec, b: NodeSpec): string {
   const ax = px(a);
@@ -125,33 +123,35 @@ function edgePath(a: NodeSpec, b: NodeSpec): string {
   return `M${ax + 30},${y1} C${ax + 30 + bend},${(y1 + y2) / 2} ${bx + 30 + bend},${(y1 + y2) / 2} ${bx + 30},${y2}`;
 }
 
-function subtitle(n: NodeSpec, snap: Snapshot | null, sim: Sim | null): string {
+function subtitle(n: NodeSpec, snap: Snapshot | null, sim: Sim | null, lang: Lang): string {
   const m = snap?.nodes[n.id];
   if (!m) return '';
-  if (m.note) return m.note;
-  if (m.down) return 'fora do ar';
-  if (m.inactive) return 'sem uso';
-  if (m.bottleneck) return `gargalo: ${RESOURCE_LABEL[m.bottleneck]}`;
+  const t = dict(lang).sim;
+  // números no formato do idioma (fmtNum/fmtMs saem com vírgula)
+  const N = (v: number | null) => (lang === 'pt' ? fmtNum(v) : fmtNum(v).replace(',', '.'));
+  const MS = (v: number | null) => (lang === 'pt' ? fmtMs(v) : fmtMs(v).replace(',', '.'));
+  if (m.note) return localizeNote(m.note, lang);
+  if (m.down) return t.down;
+  if (m.inactive) return t.idle;
+  if (m.bottleneck) return t.bottleneck(resourceLabel(m.bottleneck, lang));
   const p = (k: keyof NodeSpec['params']) => sim?.getParam(n.id, k) ?? n.params[k];
   switch (n.kind) {
     case 'client':
-      return `${fmtNum(p('rps') as number)} req/s`;
+      return `${N(p('rps') as number)} req/s`;
     case 'lb':
       return m.scaled
-        ? `${m.scaled.on} ligados${m.scaled.booting ? ` · +${m.scaled.booting} iniciando` : ''}`
-        : `${STRATEGY_LABEL[p('strategy') as string] ?? 'round robin'}${p('healthChecks') ? ' · health' : ''}`;
+        ? `${t.on(m.scaled.on)}${m.scaled.booting ? t.booting(m.scaled.booting) : ''}`
+        : `${t.strategy[p('strategy') as string] ?? t.strategy['round-robin']}${p('healthChecks') ? ' · health' : ''}`;
     case 'cache':
-      return `acerto ${Math.round((m.hitRate ?? 0) * 100)}% · ${fmtNum(m.queue)} itens`;
+      return t.hit(Math.round((m.hitRate ?? 0) * 100), N(m.queue));
     case 'queue':
-      return `${fmtNum(m.backlog ?? 0)} na fila${m.jobP95 != null ? ` · ${fmtMs(m.jobP95)}` : ''}`;
+      return `${t.queued(N(m.backlog ?? 0))}${m.jobP95 != null ? ` · ${MS(m.jobP95)}` : ''}`;
     case 'limiter':
-      return p('enabled') ? `${p('perClientRps')}/s por cliente` : 'desligado';
+      return p('enabled') ? t.perClient(p('perClientRps') as number) : t.off;
     case 'db':
-      return `${fmtNum(m.rps)}/s${m.stale ? ` · ${Math.round(m.stale * 100)}% velho` : ''}${m.queue ? ` · fila ${m.queue}` : ''}`;
+      return `${N(m.rps)}/s${m.stale ? t.stale(Math.round(m.stale * 100)) : ''}${m.queue ? t.queue(m.queue) : ''}`;
     default:
-      return `${Math.round(m.util * 100)}% ocupado${m.queue ? ` · fila ${m.queue}` : ''}${
-        m.breaker && m.breaker !== 'closed' ? ` · circuito ${m.breaker === 'open' ? 'aberto' : 'meio aberto'}` : ''
-      }`;
+      return `${t.busy(Math.round(m.util * 100))}${m.queue ? t.queue(m.queue) : ''}${m.breaker && m.breaker !== 'closed' ? t.breaker(m.breaker === 'open') : ''}`;
   }
 }
 
@@ -196,6 +196,8 @@ function useNarrow(enabled: boolean) {
 
 export function SimView({ scenario, simRef, snap, epoch, speed, highlight = [], selected, onSelect, ariaLabel, compactOnMobile = false }: Props) {
   const compact = useNarrow(compactOnMobile);
+  const lang = useLang();
+  const t = dict(lang).sim;
   const nodes = useMemo(() => spaced(scenario.nodes), [scenario]);
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const edges = useMemo(() => edgesOf(scenario), [scenario]);
@@ -290,7 +292,7 @@ export function SimView({ scenario, simRef, snap, epoch, speed, highlight = [], 
       // no celular o diagrama ganha largura mínima proporcional ao conteúdo e rola de lado (global.css)
       style={{ ['--view-w' as string]: Math.round(box.w) }}
       role="img"
-      aria-label={ariaLabel ?? 'Diagrama da arquitetura com tráfego animado'}
+      aria-label={ariaLabel ?? t.diagramAria}
       onClick={(e) => {
         if (e.target === e.currentTarget) onSelect?.(null);
       }}
@@ -330,6 +332,7 @@ export function SimView({ scenario, simRef, snap, epoch, speed, highlight = [], 
           const down = !!m?.down;
           const unhealthy = m?.healthy === false && !down;
           const util = n.kind === 'server' || n.kind === 'db' || n.kind === 'worker' ? (m?.util ?? 0) : null;
+          const name = tr(n.label, lang);
           const cls = [
             'node',
             `node--${n.kind}`,
@@ -350,7 +353,7 @@ export function SimView({ scenario, simRef, snap, epoch, speed, highlight = [], 
               onClick={onSelect ? () => onSelect(n.id) : undefined}
               tabIndex={onSelect ? 0 : undefined}
               role={onSelect ? 'button' : undefined}
-              aria-label={onSelect ? `Inspecionar ${n.label}` : undefined}
+              aria-label={onSelect ? t.inspect(name) : undefined}
               onKeyDown={
                 onSelect
                   ? (e) => {
@@ -362,7 +365,7 @@ export function SimView({ scenario, simRef, snap, epoch, speed, highlight = [], 
                   : undefined
               }
             >
-              <title>{`${n.label}: ${subtitle(n, snap, sim)}`}</title>
+              <title>{`${name}: ${subtitle(n, snap, sim, lang)}`}</title>
               <rect className="node__card" width={NW} height={NH} rx="14" />
               <rect className="node__hue" x="0" y="14" width="3" height={NH - 28} rx="1.5" />
               <g transform="translate(14,15) scale(0.9)">
@@ -370,10 +373,10 @@ export function SimView({ scenario, simRef, snap, epoch, speed, highlight = [], 
                 <path d={iconPath(KIND_ICON[n.kind])} className="node__icon" />
               </g>
               <text className="node__label" x="52" y="30">
-                {clip(n.label, 17)}
+                {clip(name, 17)}
               </text>
               <text className="node__sub" x="52" y="48">
-                {clip(subtitle(n, snap, sim))}
+                {clip(subtitle(n, snap, sim, lang))}
               </text>
               {util != null && !down && (
                 <g transform={`translate(14,${NH - 10})`}>
@@ -395,7 +398,7 @@ export function SimView({ scenario, simRef, snap, epoch, speed, highlight = [], 
               )}
               {unhealthy && (
                 <text className="node__flag" x={NW - 12} y="18" textAnchor="end">
-                  fora do pool
+                  {t.outOfPool}
                 </text>
               )}
             </g>

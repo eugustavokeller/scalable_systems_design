@@ -3,9 +3,14 @@ import Base from '../layouts/Base.astro';
 import CourseProgress from '../components/CourseProgress.tsx';
 import Ico from '../components/Ico.astro';
 import '../styles/home.css';
-import { CHAPTERS, LESSONS, lessonsOf } from '../course/curriculum';
+import { chaptersIn, lessonsIn, lessonsOf } from '../course/curriculum';
 import { PAYWALL, isFreeLesson } from '../lib/paywall';
+import { dict, langOf, lessonPath } from '../i18n';
 
+const lang = langOf(Astro.url.pathname);
+const t = dict(lang);
+const LESSONS = lessonsIn(lang);
+const CHAPTERS = chaptersIn(lang);
 const chapters = CHAPTERS.filter((c) => lessonsOf(c.id).length);
 const chapterIcon: Record<string, string> = {
   fundamentos: 'clock',
@@ -30,27 +35,27 @@ const chapterSlugs = chapters.map((c) => ({ id: c.id, title: c.title, slugs: les
 const num = (slug: string) => String(LESSONS.findIndex((l) => l.slug === slug) + 1).padStart(2, '0');
 ---
 
-<Base title="Visão geral" description="Seu painel no curso: próximo passo, mapa dos capítulos e a trilha com o seu progresso.">
+<Base title={t.appHome.title} description={t.appHome.description}>
   <header class="page-head">
-    <p class="eyebrow">Seu espaço</p>
-    <h1 class="h2">Visão geral</h1>
+    <p class="eyebrow">{t.nav.yourSpace}</p>
+    <h1 class="h2">{t.appHome.title}</h1>
   </header>
 
-  <CourseProgress client:idle total={LESSONS.length} lessons={resume} chapters={chapterSlugs} />
+  <CourseProgress client:idle lang={lang} total={LESSONS.length} lessons={resume} chapters={chapterSlugs} />
 
   <section class="course" id="curso" aria-labelledby="curso-title">
     <div class="section-head section-head--lg">
       <div>
-        <p class="eyebrow">Sua jornada</p>
-        <h2 class="h2" id="curso-title">Do servidor único à falha em cascata</h2>
-        <p>Uma rota prática do primeiro pedido até sistemas resilientes em escala.</p>
+        <p class="eyebrow">{t.appHome.journey}</p>
+        <h2 class="h2" id="curso-title">{t.home.programTitle}</h2>
+        <p>{t.home.programLead}</p>
       </div>
     </div>
 
-    <nav class="coursemap" aria-label="Mapa do curso">
+    <nav class="coursemap" aria-label={t.appHome.map}>
       {
         chapters.map((ch) => {
-          const ls = lessonsOf(ch.id);
+          const ls = lessonsOf(ch.id, lang);
           const slugs = ls.map((l) => l.slug).join(',');
           return (
             <a class="coursemap__item" href={`#cap-${ch.id}`} style={`--chapter:${ch.hue}`}>
@@ -59,7 +64,7 @@ const num = (slug: string) => String(LESSONS.findIndex((l) => l.slug === slug) +
                   <Ico name={chapterIcon[ch.id] ?? 'server'} />
                 </span>
                 <span class="coursemap__num">
-                  {ch.num} · {ls.length} lições
+                  {ch.num} · {t.lessonsCount(ls.length)}
                 </span>
               </span>
               <span class="coursemap__title">{ch.title}</span>
@@ -80,18 +85,18 @@ const num = (slug: string) => String(LESSONS.findIndex((l) => l.slug === slug) +
 
     {
       chapters.map((ch) => {
-        const ls = lessonsOf(ch.id);
+        const ls = lessonsOf(ch.id, lang);
         return (
           <section class="chapter" id={`cap-${ch.id}`} style={`--chapter:${ch.hue}`} aria-labelledby={`cap-${ch.id}-t`}>
             <header class="chapter__meta">
-              <span class="chapter__num">Capítulo {ch.num}</span>
+              <span class="chapter__num">{t.chapterN(ch.num)}</span>
               <h3 id={`cap-${ch.id}-t`}>{ch.title}</h3>
               <p>{ch.blurb}</p>
             </header>
             <ol class="chapter__lessons">
               {ls.map((l) => (
                 <li>
-                  <a class="lesson-card" href={`/licoes/${l.slug}`} data-lesson={l.slug} data-state="new">
+                  <a class="lesson-card" href={lessonPath(lang, l.slug)} data-lesson={l.slug} data-state="new">
                     <span class="lesson-card__num" aria-hidden="true">
                       <span>{num(l.slug)}</span>
                     </span>
@@ -102,15 +107,15 @@ const num = (slug: string) => String(LESSONS.findIndex((l) => l.slug === slug) +
                     <span class="lesson-card__tags">
                       {PAYWALL &&
                         (isFreeLesson(l.slug) ? (
-                          <span class="chip chip--accent">Grátis</span>
+                          <span class="chip chip--accent">{t.free}</span>
                         ) : (
-                          <span class="lesson-card__lock" title="1º passo grátis; o resto no curso completo">
+                          <span class="lesson-card__lock" title={t.previewTitleApp}>
                             <Ico name="lock" size={11} />
-                            prévia
+                            {t.preview}
                           </span>
                         ))}
-                      <span class="chip">{l.level}</span>
-                      <span class="chip">{l.minutes} min</span>
+                      <span class="chip">{t.level[l.level]}</span>
+                      <span class="chip">{t.minutes(l.minutes)}</span>
                       <span class="lesson-card__state" />
                     </span>
                   </a>

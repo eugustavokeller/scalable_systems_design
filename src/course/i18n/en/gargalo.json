@@ -1,0 +1,76 @@
+{
+  "source": "4a36fbc7",
+  "title": "Find the bottleneck",
+  "summary": "CPU, memory, network or disk: which resource runs out first, how to recognize each one by the numbers and why the right fix is rarely the biggest machine.",
+  "goals": [
+    "Read a service’s CPU, RAM, network and disk usage",
+    "Tell CPU work apart from waiting (full slots with an idle CPU)",
+    "Recognize network and disk as bottlenecks that do not show up in the CPU",
+    "Pick the machine by the missing resource, not by size"
+  ],
+  "steps": [
+    {
+      "title": "Which resource ran out?",
+      "body": [
+        "An API on a medium machine (4 vCPU, 8 GB). Each request spends ~40 ms of CPU, and 120 arrive per second: that is ~4.8 cores of work for 4 cores. p95 shoots up and errors appear.",
+        "Look at the API’s resources: CPU goes past 100% and the diagram marks **bottleneck: CPU**. Memory and network have plenty of room. Switch to the large machine (8 vCPU): p95 goes back to normal, and the cost rises from $70 to $240 per month."
+      ],
+      "callout": "CPU usage = requests per second × CPU time per request ÷ cores. It is Little’s Law applied to cores."
+    },
+    {
+      "title": "Full slots, idle CPU",
+      "body": [
+        "Another API: each request takes 100 ms, but only 10% of that is CPU. The rest is waiting: another call, a file, a query. With 8 slots and 100 requests per second, slots run out: the server is \"100% busy\" and the queue grows.",
+        "Look at the CPU: ~20%. Switching to a bigger machine **changes nothing**, because what is missing is not cores but places to wait. Raise the slots (concurrent requests) to 16 and the problem goes away without spending a cent more."
+      ],
+      "callout": "\"Busy server\" does not mean \"full CPU\". Before buying a machine, check whether the limit is cores or slots (threads, connections, workers)."
+    },
+    {
+      "title": "Full network",
+      "body": [
+        "An image API: little CPU per request, but each response is 400 KB. That is 300 per second: ~980 Mbps outbound on a small machine with a 500 Mbps card. The network goes past 200% and p95 rises, with CPU to spare.",
+        "There are two paths. Send less: compress or resize the images (shrink the response size). Or get more bandwidth: the large machine has 2.5 Gbps. The first one is almost free."
+      ],
+      "callout": "Network is the most deceptive resource: low CPU, low memory, and everything is slow anyway. For large, repeated content, the way out is usually to take it off the server (CDN)."
+    },
+    {
+      "title": "The disk that cannot keep up",
+      "body": [
+        "A database that only records events: 2,800 writes per second, each with very little CPU. The small machine does 3,000 disk operations per second. Near the limit, each write waits for the others at the disk, and the database starts rejecting.",
+        "CPU is at ~20%: it is not the CPU. Switch to the medium machine (6,000 IOPS) and the disk has headroom again. In databases, disk and memory usually run out before the CPU."
+      ],
+      "callout": "Batched writes (grouping several into one operation) and fewer indexes reduce the disk operations per request, which is often cheaper than more IOPS."
+    },
+    {
+      "title": "The right machine",
+      "body": [
+        "A reporting service: each report holds ~320 MB of memory while it runs or waits in the queue. On the medium machine, memory overflows, the system starts swapping, everything gets 4× slower, the queue grows and takes even more memory.",
+        "Pick the machine that fixes it **spending at most $200 per month**. Look at which resource is missing before choosing."
+      ],
+      "callout": "The biggest machine fixes almost everything and is almost always the wrong answer. There is one with the missing resource, for less.",
+      "goal": "p95 under 400 ms, errors under 1% and a cost of up to $200/month."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "An API receives 200 requests/s, each with 30 ms of CPU, on a 4 vCPU machine. What is the CPU usage?",
+      "options": ["30%", "75%", "150%", "6%"],
+      "why": "200 × 0.03 s = 6 cores of work for 4 cores: 150%. The queue grows until the machine or the code changes."
+    },
+    {
+      "q": "The server shows every slot taken, but CPU is at 10%. What most likely fixes it?",
+      "options": [
+        "A machine with more vCPU",
+        "More slots (threads, connections) or less waiting per request",
+        "More memory",
+        "Compressing the responses"
+      ],
+      "why": "Requests are waiting on something outside the CPU. More cores would sit idle; what is missing is places to wait, or shorter waits."
+    },
+    {
+      "q": "Latency went up, CPU is at 20% and memory at 30%. Responses got much larger after a deploy. Which resource do you look at first?",
+      "options": ["Disk", "Outbound network", "CPU", "None, it is the database"],
+      "why": "Larger responses × the same traffic = more bits per second. Near the card’s bandwidth, each response waits to get out."
+    }
+  ]
+}

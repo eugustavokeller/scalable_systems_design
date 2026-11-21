@@ -1,0 +1,81 @@
+{
+  "source": "20b60325",
+  "title": "Monolith and microservices",
+  "summary": "Splitting into services buys independent scaling and isolation, and charges for it in network, partial failures and operations. When it is worth it, how to measure the price and how to migrate gradually.",
+  "goals": [
+    "What a monolith does well and where it pinches",
+    "Splitting out what scales and fails differently",
+    "The price of every network hop",
+    "Migrating gradually (strangler fig)"
+  ],
+  "steps": [
+    {
+      "title": "A noisy neighbor in the same process",
+      "body": [
+        "The store is a **monolith**: a single process, with the catalog, search and cart. Well-separated layers inside (presentation, rules, data), one deploy, one codebase. For a small team, it is the most productive choice.",
+        "But search got heavy (~300 ms per query) and shares the same 8 slots with the catalog, which is light. With 20 searches per second, the slots run out and the catalog, which has nothing to do with it, gets slow too."
+      ],
+      "callout": "A modular monolith (modules with clear boundaries, each with its own data) gives you a good part of the benefit of services without the network. It is often the best first step."
+    },
+    {
+      "title": "Splitting out what scales differently",
+      "body": [
+        "Take search out of the monolith: its own service, with its own machines, and the gateway sends search requests to it. Now each part scales and fails on its own.",
+        "Change the search route. The catalog answers fast again, because the monolith was left with only the light work. Then tune the search service’s slots: you can size just that one, without paying for more monoliths."
+      ],
+      "callout": "Good reasons to split: parts with very different load or resource profiles, teams that need to deploy without waiting for the others, and failures that must not take down the rest. \"It is trendy\" is not one of them."
+    },
+    {
+      "title": "Every hop charges",
+      "body": [
+        "The price comes in the network bill. A request that used to be a function call now goes through several services in sequence. Each one adds latency, and each one fails a little: here, 0.5% of the time.",
+        "Increase the chain from 1 to 5 services. Latency grows with every hop, and availability multiplies: 0.995⁵ ≈ 97.5%, that is, 2.5% errors without any service being \"down\"."
+      ],
+      "callout": "Microservices call for timeouts, idempotent retries, circuit breakers, tracing and independent deploys. Without them, you have a distributed monolith: all the problems of both, none of the advantages."
+    },
+    {
+      "title": "Migrating gradually",
+      "body": [
+        "Rewriting everything at once is the riskiest way to migrate. The **strangler fig** pattern puts a gateway in front of the old system and moves one route at a time to the new code. If something goes wrong, the route goes back.",
+        "The new search service went live with a bug: it rejects 8% of requests. Send search to it and watch the errors; send it back to the monolith and they disappear. Mistakes are cheap when the change is a route."
+      ],
+      "callout": "When integrating with a legacy system, a translation layer (Anti-Corruption Layer) keeps the old model from leaking into the new code. The gateway and that layer are what make a gradual migration possible."
+    },
+    {
+      "title": "Black Friday for search",
+      "body": [
+        "Search doubled: 40 queries per second, and the catalog has 250 requests per second. Everything in the monolith. A second monolith costs $300 per month; the search service, $15 per slot.",
+        "Make the catalog and search fast spending up to $750 per month on the fleet."
+      ],
+      "callout": "How much does search take up? 40/s × ~0.3 s = 12 slots. What needs to grow: the whole monolith, or just search?",
+      "goal": "Catalog p95 under 150 ms, search under 1 s, errors under 1% and a cost of up to $750."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "A request goes through 4 services in sequence, each with 99.9% availability. What is the request’s availability?",
+      "options": ["99.9%", "~99.6%", "~96%", "~99.99%"],
+      "why": "0.999⁴ ≈ 0.996. Availabilities in series multiply."
+    },
+    {
+      "q": "Which of these is a good reason to extract a service from the monolith?",
+      "options": [
+        "Every modern system uses microservices",
+        "One part has a load or resource profile very different from the rest and needs to scale or fail on its own",
+        "To have more repositories",
+        "To not need tests"
+      ],
+      "why": "Splitting buys independent scaling and isolation. Without that need, only the cost is left."
+    },
+    {
+      "q": "What is the strangler fig pattern?",
+      "options": [
+        "Rewriting the whole system and switching over a weekend",
+        "Putting a gateway in front of the old system and moving features to the new one route by route",
+        "Turning off the old system gradually without replacing it",
+        "Duplicating the database"
+      ],
+      "why": "The migration becomes a sequence of small, reversible changes."
+    }
+  ]
+}

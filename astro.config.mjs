@@ -13,9 +13,9 @@ if (env.PUBLIC_PAYWALL === '1') {
 
 /**
  * Endereço público do site. Usado no link canônico, nas tags Open Graph, no sitemap e no robots.txt.
- * Defina `SITE_URL` no provedor de hospedagem (ex.: https://sistemasqueescalam.com.br).
+ * Defina `SITE_URL` no provedor de hospedagem (ex.: https://breakthesystems.com).
  */
-const site = process.env.SITE_URL || 'https://example.com';
+const site = process.env.SITE_URL || 'https://breakthesystems.com';
 
 export default defineConfig({
   site,

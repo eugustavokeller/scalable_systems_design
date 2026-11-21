@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { progress, useProgress } from '@/lib/progress';
 import { useAccount } from '@/lib/account';
 import { Icon } from './Icon';
+import { lessonPath } from '@/i18n';
+import { withLang, useLang, useT } from '@/i18n/react';
 
 export interface ResumeLesson {
   slug: string;
@@ -17,7 +19,7 @@ export interface ResumeLesson {
  * Ilha da home: hidrata o estado de progresso nos cartões estáticos (data-state em [data-lesson],
  * barras e contagens dos capítulos) e mostra "Seu próximo passo" com o mapa dos capítulos.
  */
-export default function CourseProgress({
+function CourseProgress({
   total,
   lessons,
   chapters,
@@ -26,6 +28,9 @@ export default function CourseProgress({
   lessons: ResumeLesson[];
   chapters: { id: string; title: string; slugs: string[] }[];
 }) {
+  const lang = useLang();
+  const T = useT();
+  const t = T.appHome;
   const p = useProgress();
   const a = useAccount();
   // quem tem o curso completo não precisa ver o cadeado de "prévia" nos cartões
@@ -61,32 +66,32 @@ export default function CourseProgress({
   const seen = p.seen[next.slug];
   const stepNow = last ? last.step : (seen ?? -1);
   const stepPct = stepNow < 0 ? 0 : Math.min(100, Math.round(((stepNow + 1) / next.steps) * 100));
-  const href = `/licoes/${next.slug}${stepNow > 0 ? `#passo-${stepNow + 1}` : ''}`;
+  const href = `${lessonPath(lang, next.slug)}${stepNow > 0 ? `#passo-${stepNow + 1}` : ''}`;
   const pct = Math.round((done / total) * 100);
   const fresh = done === 0 && Object.keys(p.seen).length === 0;
 
   const status = (slugs: string[]) => {
     const d = slugs.filter((s) => p.done[s]).length;
-    if (d === slugs.length) return { text: 'Completo', cls: 'is-done' };
-    if (d > 0 || slugs.some((s) => p.seen[s] !== undefined)) return { text: `${d}/${slugs.length} lições`, cls: 'is-on' };
-    return { text: 'Não iniciado', cls: '' };
+    if (d === slugs.length) return { text: t.complete, cls: 'is-done' };
+    if (d > 0 || slugs.some((s) => p.seen[s] !== undefined)) return { text: t.chapterLessons(d, slugs.length), cls: 'is-on' };
+    return { text: t.notStarted, cls: '' };
   };
 
   return (
     <section className="nextstep" aria-labelledby="nextstep-title">
       <div className="section-head">
         <div>
-          <h2 id="nextstep-title">{fresh ? 'Comece por aqui' : 'Seu próximo passo'}</h2>
-          <p>{fresh ? 'A primeira lição é inteira e grátis.' : 'Retome de onde você parou.'}</p>
+          <h2 id="nextstep-title">{fresh ? t.startHere : t.next}</h2>
+          <p>{fresh ? t.firstFree : t.resume}</p>
         </div>
         <a className="btn btn--sm" href="#curso">
-          Ver trilha completa <Icon name="arrow" size={14} />
+          {t.seeTrack} <Icon name="arrow" size={14} />
         </a>
       </div>
       <div className="nextstep__grid">
         <a className="resume-card" href={href}>
           <span className="tag">
-            {next.chapter} · {next.minutes} min
+            {next.chapter} · {T.minutes(next.minutes)}
           </span>
           <h3>{next.title}</h3>
           <p>{next.summary}</p>
@@ -94,9 +99,9 @@ export default function CourseProgress({
             <span className="bar" aria-hidden="true">
               <i style={{ width: `${stepPct}%` }} />
             </span>
-            <small>{stepNow < 0 ? `${next.steps} passos` : `passo ${stepNow + 1} de ${next.steps}`}</small>
+            <small>{stepNow < 0 ? T.stepsCount(next.steps) : t.stepOf(stepNow + 1, next.steps)}</small>
             <span className="btn btn--primary btn--sm">
-              {stepNow < 0 ? 'Começar' : 'Retomar'} <Icon name="arrow" size={14} />
+              {stepNow < 0 ? t.start : t.resumeBtn} <Icon name="arrow" size={14} />
             </span>
           </span>
         </a>
@@ -104,11 +109,9 @@ export default function CourseProgress({
         <div className="skillmap card">
           <div className="skillmap__top">
             <div>
-              <p className="skillmap__kicker">Progresso no curso</p>
-              <h3>Seu mapa de capítulos</h3>
-              <p className="skillmap__count">
-                {done}/{total} lições concluídas
-              </p>
+              <p className="skillmap__kicker">{t.kicker}</p>
+              <h3>{t.chapters}</h3>
+              <p className="skillmap__count">{t.doneCount(done, total)}</p>
             </div>
             <div
               className="ring"
@@ -116,7 +119,7 @@ export default function CourseProgress({
               aria-valuemin={0}
               aria-valuemax={total}
               aria-valuenow={done}
-              aria-label="Progresso no curso"
+              aria-label={t.kicker}
               style={{ ['--p' as string]: `${pct}%` }}
             >
               <span>{pct}%</span>
@@ -137,9 +140,9 @@ export default function CourseProgress({
             <button
               type="button"
               className="linkbtn"
-              onClick={() => confirm('Apagar todo o progresso? Se você entrou na conta, ele é apagado lá também.') && progress.reset()}
+              onClick={() => confirm(t.resetConfirm) && progress.reset()}
             >
-              zerar progresso
+              {t.reset}
             </button>
           )}
         </div>
@@ -147,3 +150,5 @@ export default function CourseProgress({
     </section>
   );
 }
+
+export default withLang(CourseProgress);

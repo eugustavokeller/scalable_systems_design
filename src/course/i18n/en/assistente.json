@@ -1,0 +1,69 @@
+{
+  "source": "e1a472c7",
+  "title": "Project: AI chat assistant",
+  "summary": "An assistant that answers questions about the documentation, from the first prototype to the monthly bill: GPUs and batches, a response cache and protection against whoever asks for huge texts.",
+  "goals": [
+    "Estimating GPUs from users, questions and tokens",
+    "Sizing batches and GPUs for the peak",
+    "Cutting the cost per token with a response cache",
+    "Protecting users from a client that asks for huge answers"
+  ],
+  "steps": [
+    {
+      "title": "From prototype to production",
+      "body": [
+        "The prototype worked with the team testing it. In production: ~20 thousand active users at peak, one question every ~1 minute per user, ~6 questions per second, ~200 tokens per answer. The pipeline already has vector search with an approximate index (RAG lesson).",
+        "But the GPU serves one request at a time, and each one takes more than 1 s of generation. That is 6 per second for a capacity of less than 1: the queue fills up and everything fails. Each step of this project solves a part, with a technique you have already seen."
+      ],
+      "callout": "Starting math: questions/s × tokens per answer = tokens/s needed. 6 × 200 = 1,200 tokens/s. How much does one GPU generate, with what batch?"
+    },
+    {
+      "title": "Generating at peak",
+      "body": [
+        "Choose how many GPUs and the batch size. The answer has to start arriving within a few seconds, and the infrastructure budget is $5,000 per month."
+      ],
+      "callout": "Big batches multiply each GPU’s throughput, but each batch waits for the longest answer. Two GPUs with batches of 16 is a good starting point.",
+      "goal": "Chat p95 under 6 s, errors under 1% and a cost of up to $5,000/month."
+    },
+    {
+      "title": "Cutting the bill",
+      "body": [
+        "It works, but finance looked at the cost per million tokens. Many questions repeat (\"how do I change my password?\", \"what is my plan’s limit?\"), and each one goes through the GPU again.",
+        "Use the response cache to need fewer GPUs, while keeping the chat fast. The cache takes a few seconds to warm up: give it time."
+      ],
+      "callout": "Every cache hit is one less generation. With GPU to spare, turn one off.",
+      "goal": "Up to $1.00 per million tokens, with chat p95 under 8 s and errors under 1%."
+    },
+    {
+      "title": "The integration that asks for novels",
+      "body": [
+        "A customer turned on an integration that asks for ~2,000-token answers, one every 2 seconds. By request count, it is nothing. But every batch that picks one of those up takes more than 10 s, and everyone’s chat stalls with it.",
+        "Protect the chat users. Careful: a per-client token limit that is too low also blocks the chat itself, which generates ~1,200 tokens per second."
+      ],
+      "callout": "Two tools from the tokens lesson: the per-answer ceiling and the per-client limit. One of them solves it alone.",
+      "goal": "With the integration on: chat p95 under 7 s and chat errors under 1%."
+    }
+  ],
+  "quiz": [
+    {
+      "q": "20 thousand active users, one question per minute each, 200 tokens per answer. How many tokens per second does the system need to generate?",
+      "options": ["~200", "~1,300", "~20,000", "~4 million"],
+      "why": "20,000 ÷ 60 ≈ 333 questions/s would be everyone asking at the same time; with one per minute that is ~333 per minute, ~5.5/s, × 200 ≈ 1,100–1,300 tokens/s."
+    },
+    {
+      "q": "Which change usually reduces a documentation assistant’s cost per token the most?",
+      "options": ["Bigger GPUs", "A response cache for repeated questions", "Smaller batches", "More vector database replicas"],
+      "why": "Documentation questions repeat a lot. Each hit avoids an entire generation, the most expensive part of the pipeline."
+    },
+    {
+      "q": "Why can a per-client token limit that is too low make the chat worse?",
+      "options": [
+        "Because the limit delays the cache",
+        "Because the chat itself, added up, also exceeds the limit and gets blocked",
+        "Because the limit only counts requests",
+        "Because it turns off batching"
+      ],
+      "why": "Per-client limits have to fit legitimate usage. Below it, the \"doorman\" blocks the very people it should protect."
+    }
+  ]
+}

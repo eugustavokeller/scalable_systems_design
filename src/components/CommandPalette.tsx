@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './Icon';
 import type { Item } from '@/lib/searchIndex';
+import { withLang, useLang, useT } from '@/i18n/react';
 
 const norm = (s: string) =>
   s
@@ -32,7 +33,9 @@ function search(index: Item[], q: string): Item[] {
 
 const KIND_ICON = { lição: 'book', passo: 'right', termo: 'bulb', página: 'flask' } as const;
 
-export default function CommandPalette() {
+function CommandPalette() {
+  const lang = useLang();
+  const t = useT().palette;
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
@@ -40,8 +43,8 @@ export default function CommandPalette() {
   // o índice (currículo inteiro + glossário) só é baixado quando a busca abre, não em toda página
   const [index, setIndex] = useState<Item[]>([]);
   useEffect(() => {
-    if (open && !index.length) void import('@/lib/searchIndex').then((m) => setIndex(m.buildIndex()));
-  }, [open, index.length]);
+    if (open && !index.length) void import('@/lib/searchIndex').then((m) => setIndex(m.buildIndex(lang)));
+  }, [open, index.length, lang]);
   const results = useMemo(() => search(index, q), [index, q]);
 
   useEffect(() => {
@@ -78,7 +81,7 @@ export default function CommandPalette() {
   };
 
   return (
-    <div className="palette" role="dialog" aria-modal="true" aria-label="Buscar no curso" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
+    <div className="palette" role="dialog" aria-modal="true" aria-label={t.aria} onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
       <div className="palette__box">
         <div className="palette__input">
           <Icon name="search" size={18} />
@@ -86,7 +89,7 @@ export default function CommandPalette() {
             ref={input}
             autoFocus
             value={q}
-            placeholder="Buscar lições, passos e termos…"
+            placeholder={t.placeholder}
             onChange={(e) => setQ(e.target.value)}
             role="combobox"
             aria-expanded="true"
@@ -103,7 +106,7 @@ export default function CommandPalette() {
           <kbd>esc</kbd>
         </div>
         <ul className="palette__list" id="palette-list" role="listbox">
-          {results.length === 0 && <li className="palette__empty">Nada encontrado para “{q}”.</li>}
+          {results.length === 0 && <li className="palette__empty">{t.none(q)}</li>}
           {results.map((it, i) => (
             <li
               key={`${it.href}-${it.title}`}
@@ -121,16 +124,18 @@ export default function CommandPalette() {
                 <b>{it.title}</b>
                 <small>{it.sub}</small>
               </span>
-              <span className="palette__kind">{it.kind}</span>
+              <span className="palette__kind">{t.kind[it.kind]}</span>
             </li>
           ))}
         </ul>
         <div className="palette__foot">
-          <span><kbd>↑</kbd><kbd>↓</kbd> navegar</span>
-          <span><kbd>↵</kbd> abrir</span>
-          <span><kbd>/</kbd> ou <kbd>⌘K</kbd> buscar</span>
+          <span><kbd>↑</kbd><kbd>↓</kbd> {t.nav}</span>
+          <span><kbd>↵</kbd> {t.open}</span>
+          <span><kbd>/</kbd> {t.or} <kbd>⌘K</kbd> {t.search}</span>
         </div>
       </div>
     </div>
   );
 }
+
+export default withLang(CommandPalette);
