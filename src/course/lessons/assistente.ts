@@ -66,7 +66,7 @@ export const lesson: Lesson = {
       kind: 'problema',
       title: 'Do protótipo à produção',
       body: [
-        'O protótipo funcionava com o time testando. Em produção: ~20 mil usuários ativos no pico, uma pergunta a cada ~1 minuto por usuário, ~6 perguntas por segundo, ~200 tokens por resposta. O pipeline já tem busca vetorial com índice aproximado (lição de RAG).',
+        'O protótipo funcionava com o time testando. Em produção: ~20 mil usuários ativos no pico, uma pergunta a cada ~1 hora por usuário: 20.000 ÷ 3.600 s ≈ 6 perguntas por segundo, ~200 tokens por resposta. O pipeline já tem busca vetorial com índice aproximado (lição de RAG).',
         'Mas a GPU atende um pedido por vez, e cada um leva mais de 1 s de geração. São 6 por segundo para uma capacidade de menos de 1: a fila enche e tudo falha. Cada passo deste projeto resolve uma parte, com uma técnica que você já viu.',
       ],
       callout: {
@@ -182,10 +182,10 @@ export const lesson: Lesson = {
   ],
   quiz: [
     {
-      q: '20 mil usuários ativos, uma pergunta por minuto cada, 200 tokens por resposta. Quantos tokens por segundo o sistema precisa gerar?',
+      q: '20 mil usuários ativos, uma pergunta por hora cada, 200 tokens por resposta. Quantos tokens por segundo o sistema precisa gerar?',
       options: ['~200', '~1.300', '~20.000', '~4 milhões'],
       answer: 1,
-      why: '20.000 ÷ 60 ≈ 333 perguntas/s seriam com todos perguntando ao mesmo tempo; com uma por minuto são ~333 por minuto, ~5,5/s, × 200 ≈ 1.100–1.300 tokens/s.',
+      why: '20.000 perguntas por hora ÷ 3.600 s ≈ 5,6 perguntas/s; × 200 tokens ≈ 1.100 tokens/s, na casa de ~1.300. Por minuto seriam ~333 perguntas/s: sessenta vezes mais GPU.',
     },
     {
       q: 'Qual mudança costuma reduzir mais o custo por token de um assistente de documentação?',

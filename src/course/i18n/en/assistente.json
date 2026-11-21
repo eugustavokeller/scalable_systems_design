@@ -1,5 +1,5 @@
 {
-  "source": "e1a472c7",
+  "source": "9135a828",
   "title": "Project: AI chat assistant",
   "summary": "An assistant that answers questions about the documentation, from the first prototype to the monthly bill: GPUs and batches, a response cache and protection against whoever asks for huge texts.",
   "goals": [
@@ -12,7 +12,7 @@
     {
       "title": "From prototype to production",
       "body": [
-        "The prototype worked with the team testing it. In production: ~20 thousand active users at peak, one question every ~1 minute per user, ~6 questions per second, ~200 tokens per answer. The pipeline already has vector search with an approximate index (RAG lesson).",
+        "The prototype worked with the team testing it. In production: ~20 thousand active users at peak, one question every ~1 hour per user: 20,000 ÷ 3,600 s ≈ 6 questions per second, ~200 tokens per answer. The pipeline already has vector search with an approximate index (RAG lesson).",
         "But the GPU serves one request at a time, and each one takes more than 1 s of generation. That is 6 per second for a capacity of less than 1: the queue fills up and everything fails. Each step of this project solves a part, with a technique you have already seen."
       ],
       "callout": "Starting math: questions/s × tokens per answer = tokens/s needed. 6 × 200 = 1,200 tokens/s. How much does one GPU generate, with what batch?"
@@ -46,13 +46,23 @@
   ],
   "quiz": [
     {
-      "q": "20 thousand active users, one question per minute each, 200 tokens per answer. How many tokens per second does the system need to generate?",
-      "options": ["~200", "~1,300", "~20,000", "~4 million"],
-      "why": "20,000 ÷ 60 ≈ 333 questions/s would be everyone asking at the same time; with one per minute that is ~333 per minute, ~5.5/s, × 200 ≈ 1,100–1,300 tokens/s."
+      "q": "20 thousand active users, one question per hour each, 200 tokens per answer. How many tokens per second does the system need to generate?",
+      "options": [
+        "~200",
+        "~1,300",
+        "~20,000",
+        "~4 million"
+      ],
+      "why": "20,000 questions per hour ÷ 3,600 s ≈ 5.6 questions/s; × 200 tokens ≈ 1,100 tokens/s, around ~1,300. Per minute it would be ~333 questions/s: sixty times more GPU."
     },
     {
       "q": "Which change usually reduces a documentation assistant’s cost per token the most?",
-      "options": ["Bigger GPUs", "A response cache for repeated questions", "Smaller batches", "More vector database replicas"],
+      "options": [
+        "Bigger GPUs",
+        "A response cache for repeated questions",
+        "Smaller batches",
+        "More vector database replicas"
+      ],
       "why": "Documentation questions repeat a lot. Each hit avoids an entire generation, the most expensive part of the pipeline."
     },
     {
