@@ -205,7 +205,7 @@ export default function ProgressDashboard({ chapters, lessons, missionIds }: Pro
             'O progresso está salvo na sua conta e aparece em qualquer aparelho em que você entrar. O backup em arquivo continua disponível.'
           ) : (
             <>
-              Sem conta, o progresso fica só neste navegador. <a href="/conta">Entre</a> para salvar na conta, ou baixe um backup para não perder nada.
+              Sem conta, o progresso fica só neste navegador. <a href="/entrar?volta=%2Fprogresso">Entre</a> para salvar na conta, ou baixe um backup para não perder nada.
             </>
           )}
         </p>

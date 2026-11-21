@@ -12,7 +12,7 @@ export function Paywall({ remaining, email, loading }: { remaining: number; emai
       </h2>
       <p className="lead">
         Todas as lições, desafios, quiz e certificado, sem prazo de acesso{PRICE_LABEL ? ` por ${PRICE_LABEL}, pagamento único` : ' e pagamento único'}.
-        A primeira lição e o Laboratório continuam abertos.
+        A primeira lição e o Laboratório continuam liberados na sua conta.
       </p>
       <div className="paywall__actions">
         <a className="btn btn--primary btn--lg" href="/assinar">
@@ -23,10 +23,10 @@ export function Paywall({ remaining, email, loading }: { remaining: number; emai
         ) : (
           <a
             className="btn btn--lg"
-            href="/conta"
+            href="/entrar"
             onClick={(e) => {
               // volta para este ponto da lição depois de entrar
-              e.currentTarget.href = `/conta?volta=${encodeURIComponent(location.pathname + location.hash)}`;
+              e.currentTarget.href = `/entrar?volta=${encodeURIComponent(location.pathname + location.hash)}`;
             }}
           >
             Já comprei: entrar

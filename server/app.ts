@@ -279,6 +279,21 @@ export function createApp(deps: Deps) {
       return res.end();
     }
 
+    /*
+     * forward_auth do Caddy nas páginas do app (/app, /licoes, /lab...): o app só abre com sessão.
+     * Sem sessão, o Caddy repassa este 302 ao navegador: login e volta para a página pedida
+     * (X-Forwarded-Uri; o #passo não chega ao servidor). Ter acesso pago não importa aqui.
+     */
+    if ((m === 'GET' || m === 'HEAD') && path === '/api/sessao') {
+      if (await user()) {
+        res.writeHead(204, { 'cache-control': 'no-store' });
+        return res.end();
+      }
+      const back = safeBack(req.headers['x-forwarded-uri']) ?? '/app';
+      res.writeHead(302, { Location: `/entrar?volta=${encodeURIComponent(back)}`, 'cache-control': 'no-store' });
+      return res.end();
+    }
+
     if (m === 'GET' && path === '/api/me') {
       const u = await user();
       return json(res, 200, {

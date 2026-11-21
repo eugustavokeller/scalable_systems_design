@@ -1,8 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// o site de verdade tem a API em /api; no preview estático ela não existe e o 404 sujaria o console
+// o site de verdade tem a API em /api; no preview estático ela não existe e o 404 sujaria o console.
+// O app só abre com conta: por padrão o aluno está logado (sem compra).
 test.beforeEach(async ({ page }) => {
-  await page.route('**/api/me', (r) => r.fulfill({ json: { email: null, access: false, payments: false } }));
+  await page.route('**/api/me', (r) => r.fulfill({ json: { email: 'aluno@example.com', access: false, payments: false } }));
+  // logado, o progresso sincroniza com a conta
+  await page.route('**/api/progresso', (r) => r.fulfill({ json: { ok: true, data: null } }));
 });
 
 /** Junta os erros de console e de página para cada teste. */
@@ -13,17 +16,38 @@ function trackErrors(page: Page) {
   return errors;
 }
 
-test('home lista as lições e o mapa do curso', async ({ page }) => {
+test('landing pública: programa completo, sem barra lateral, e as lições pedem login', async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto('/');
+  await expect(page.getByRole('navigation', { name: 'Navegação do site' })).toHaveCount(0);
+  expect(await page.locator('a.lesson-card').count()).toBeGreaterThan(15);
+  expect(await page.locator('a.lesson-card').first().getAttribute('href')).toMatch(/^\/entrar\?volta=%2Flicoes%2F/);
+  expect(errors).toEqual([]);
+});
+
+test('painel /app lista as lições e o mapa do curso', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/app');
   await expect(page.getByRole('navigation', { name: 'Mapa do curso' })).toBeVisible();
   expect(await page.locator('a.lesson-card').count()).toBeGreaterThan(15);
   expect(errors).toEqual([]);
 });
 
+test('sem sessão, a página do app vai para o login e volta para ela', async ({ page }) => {
+  await page.route('**/api/me', (r) => r.fulfill({ json: { email: null, access: false, payments: false } }));
+  await page.goto('/lab');
+  await expect(page).toHaveURL(/\/entrar\?volta=%2Flab$/);
+  await expect(page.getByRole('button', { name: 'Receber link de acesso' })).toBeVisible();
+});
+
+test('logado, o /entrar segue direto para o destino', async ({ page }) => {
+  await page.goto('/entrar?volta=%2Fglossario');
+  await expect(page).toHaveURL(/\/glossario$/);
+});
+
 test('toda lição abre, simula e não tem erro no console', async ({ page }) => {
   test.setTimeout(240_000);
-  await page.goto('/');
+  await page.goto('/app');
   const slugs = await page.locator('a.lesson-card').evaluateAll((as) => as.map((a) => a.getAttribute('href')!));
   for (const href of slugs) {
     const errors = trackErrors(page);

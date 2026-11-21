@@ -189,6 +189,19 @@ describe('login por link no e-mail', () => {
     expect((await (await get('/api/me', { cookie: b })).json()).email).toBeNull();
   });
 
+  it('páginas do app (forward_auth em /api/sessao): sem sessão vai para o login e volta para a página', async () => {
+    const r = await get('/api/sessao', { 'x-forwarded-uri': '/licoes/cache?x=1' });
+    expect(r.status).toBe(302);
+    expect(r.headers.get('location')).toBe(`/entrar?volta=${encodeURIComponent('/licoes/cache?x=1')}`);
+    // destino de outro site não passa: volta para o painel
+    expect((await get('/api/sessao', { 'x-forwarded-uri': '//malicioso.test' })).headers.get('location')).toBe('/entrar?volta=%2Fapp');
+    const c = await loginAs('sessao@e.co');
+    // com conta (mesmo sem comprar) a página abre
+    expect((await get('/api/sessao', { cookie: c, 'x-forwarded-uri': '/lab' })).status).toBe(204);
+    await post('/api/logout', {}, { cookie: c });
+    expect((await get('/api/sessao', { cookie: c })).status).toBe(302);
+  });
+
   it('recusa e-mail inválido, POST sem JSON e excesso de tentativas', async () => {
     expect((await post('/api/login', { email: 'nada' })).status).toBe(400);
     expect((await fetch(base + '/api/login', { method: 'POST', body: 'email=a@b.co' })).status).toBe(415);

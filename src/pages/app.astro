@@ -1,0 +1,126 @@
+---
+import Base from '../layouts/Base.astro';
+import CourseProgress from '../components/CourseProgress.tsx';
+import Ico from '../components/Ico.astro';
+import '../styles/home.css';
+import { CHAPTERS, LESSONS, lessonsOf } from '../course/curriculum';
+import { PAYWALL, isFreeLesson } from '../lib/paywall';
+
+const chapters = CHAPTERS.filter((c) => lessonsOf(c.id).length);
+const chapterIcon: Record<string, string> = {
+  fundamentos: 'clock',
+  escala: 'server',
+  dados: 'db',
+  comunicacao: 'queue',
+  arquitetura: 'map',
+  confiabilidade: 'shield',
+  ia: 'sparkles',
+  casos: 'target',
+};
+const chapterOf = Object.fromEntries(CHAPTERS.map((c) => [c.id, c]));
+const resume = LESSONS.map((l) => ({
+  slug: l.slug,
+  title: l.title,
+  summary: l.summary,
+  minutes: l.minutes,
+  steps: l.steps.length,
+  chapter: `${chapterOf[l.chapter].num} · ${chapterOf[l.chapter].title}`,
+}));
+const chapterSlugs = chapters.map((c) => ({ id: c.id, title: c.title, slugs: lessonsOf(c.id).map((l) => l.slug) }));
+const num = (slug: string) => String(LESSONS.findIndex((l) => l.slug === slug) + 1).padStart(2, '0');
+---
+
+<Base title="Visão geral" description="Seu painel no curso: próximo passo, mapa dos capítulos e a trilha com o seu progresso.">
+  <header class="page-head">
+    <p class="eyebrow">Seu espaço</p>
+    <h1 class="h2">Visão geral</h1>
+  </header>
+
+  <CourseProgress client:idle total={LESSONS.length} lessons={resume} chapters={chapterSlugs} />
+
+  <section class="course" id="curso" aria-labelledby="curso-title">
+    <div class="section-head section-head--lg">
+      <div>
+        <p class="eyebrow">Sua jornada</p>
+        <h2 class="h2" id="curso-title">Do servidor único à falha em cascata</h2>
+        <p>Uma rota prática do primeiro pedido até sistemas resilientes em escala.</p>
+      </div>
+    </div>
+
+    <nav class="coursemap" aria-label="Mapa do curso">
+      {
+        chapters.map((ch) => {
+          const ls = lessonsOf(ch.id);
+          const slugs = ls.map((l) => l.slug).join(',');
+          return (
+            <a class="coursemap__item" href={`#cap-${ch.id}`} style={`--chapter:${ch.hue}`}>
+              <span class="coursemap__top">
+                <span class="icon-tile icon-tile--chapter">
+                  <Ico name={chapterIcon[ch.id] ?? 'server'} />
+                </span>
+                <span class="coursemap__num">
+                  {ch.num} · {ls.length} lições
+                </span>
+              </span>
+              <span class="coursemap__title">{ch.title}</span>
+              <span class="coursemap__blurb">{ch.blurb}</span>
+              <span class="coursemap__foot">
+                <span class="coursemap__bar" aria-hidden="true">
+                  <i data-chapter-bar={slugs} />
+                </span>
+                <span class="coursemap__count" data-chapter-progress={slugs}>
+                  0/{ls.length}
+                </span>
+              </span>
+            </a>
+          );
+        })
+      }
+    </nav>
+
+    {
+      chapters.map((ch) => {
+        const ls = lessonsOf(ch.id);
+        return (
+          <section class="chapter" id={`cap-${ch.id}`} style={`--chapter:${ch.hue}`} aria-labelledby={`cap-${ch.id}-t`}>
+            <header class="chapter__meta">
+              <span class="chapter__num">Capítulo {ch.num}</span>
+              <h3 id={`cap-${ch.id}-t`}>{ch.title}</h3>
+              <p>{ch.blurb}</p>
+            </header>
+            <ol class="chapter__lessons">
+              {ls.map((l) => (
+                <li>
+                  <a class="lesson-card" href={`/licoes/${l.slug}`} data-lesson={l.slug} data-state="new">
+                    <span class="lesson-card__num" aria-hidden="true">
+                      <span>{num(l.slug)}</span>
+                    </span>
+                    <span class="lesson-card__body">
+                      <h4>{l.title}</h4>
+                      <p>{l.summary}</p>
+                    </span>
+                    <span class="lesson-card__tags">
+                      {PAYWALL &&
+                        (isFreeLesson(l.slug) ? (
+                          <span class="chip chip--accent">Grátis</span>
+                        ) : (
+                          <span class="lesson-card__lock" title="1º passo grátis; o resto no curso completo">
+                            <Ico name="lock" size={11} />
+                            prévia
+                          </span>
+                        ))}
+                      <span class="chip">{l.level}</span>
+                      <span class="chip">{l.minutes} min</span>
+                      <span class="lesson-card__state" />
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </section>
+        );
+      })
+    }
+  </section>
+
+</Base>

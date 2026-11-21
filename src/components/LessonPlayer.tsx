@@ -314,7 +314,7 @@ export default function LessonPlayer({ slug }: { slug: string }) {
                     Abrir o laboratório <Icon name="flask" size={16} />
                   </a>
                 )}
-                <a className="btn" href="/#curso">
+                <a className="btn" href="/app#curso">
                   Ver o curso
                 </a>
               </div>

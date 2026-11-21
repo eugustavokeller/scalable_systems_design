@@ -63,7 +63,7 @@ export default function AdminPanel({ titles }: { titles: Record<string, string> 
           </p>
         )}
         <div className="suggest__actions">
-          <a className="btn btn--primary" href="/conta">
+          <a className="btn btn--primary" href="/entrar?volta=%2Fadmin">
             Entrar
           </a>
         </div>

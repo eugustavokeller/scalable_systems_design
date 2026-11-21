@@ -1,10 +1,10 @@
 ---
-import Base from '../layouts/Base.astro';
+import Site from '../layouts/Site.astro';
 import { EnterPage } from '../components/AccountPages.tsx';
 import { AuthArt } from '../components/AuthArt.tsx';
 ---
 
-<Base title="Entrar" description="Entre na sua conta com o link enviado por e-mail." noindex bare>
+<Site title="Entrar" description="Entre na sua conta para estudar: a primeira lição e o Laboratório são grátis." noindex bare>
   <div class="auth auth--screen">
     <div class="auth__side">
       <a class="brand" href="/" aria-label="Sistemas que Escalam: início">
@@ -30,4 +30,4 @@ import { AuthArt } from '../components/AuthArt.tsx';
       </nav>
     </div>
   </div>
-</Base>
+</Site>

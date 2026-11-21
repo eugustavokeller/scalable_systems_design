@@ -20,7 +20,7 @@ export const norm = (s: string) =>
 export function buildIndex(): Item[] {
   const items: Item[] = [
     { kind: 'página', title: 'Laboratório', sub: 'Monte e quebre arquiteturas livremente', href: '/lab', hay: 'laboratorio lab sandbox playground' },
-    { kind: 'página', title: 'Curso completo', sub: 'Todos os capítulos', href: '/#curso', hay: 'curso inicio home' },
+    { kind: 'página', title: 'Curso completo', sub: 'Todos os capítulos', href: '/app#curso', hay: 'curso inicio home' },
   ];
   for (const l of LESSONS) {
     const ch = CHAPTERS.find((c) => c.id === l.chapter)!;

@@ -1,8 +1,11 @@
 import type { APIRoute } from 'astro';
-import { LESSONS } from '@/course/curriculum';
+import { PAYWALL } from '@/lib/paywall';
 
-/** Sitemap gerado no build a partir do currículo: lição nova entra sozinha. */
-const PAGES = ['/', '/lab', '/glossario', '/progresso', '/assinar', '/termos', '/privacidade', '/reembolso', ...LESSONS.map((l) => `/licoes/${l.slug}`)];
+/**
+ * Só o site público. O app (lições, Laboratório, glossário, painel) exige conta: o buscador não entra
+ * e as páginas dele levam noindex. A landing lista o programa inteiro, que é o que pode ser indexado.
+ */
+const PAGES = ['/', ...(PAYWALL ? ['/assinar'] : []), '/termos', '/privacidade', '/reembolso'];
 
 export const GET: APIRoute = ({ site }) => {
   const base = site!.href.replace(/\/$/, '');

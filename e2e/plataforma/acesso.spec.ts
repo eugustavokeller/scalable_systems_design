@@ -68,21 +68,34 @@ test.beforeEach(() => {
   resetLimits();
 });
 
-test('visitante: lição paga bloqueada, conteúdo pago 403, APIs de conta e painel fechadas', async ({ page }) => {
-  await page.goto(PAID_LESSON);
-  await expect(page.getByText('fazem parte do curso completo').first()).toBeVisible();
-  await expect(page.getByRole('heading', { name: PAID_TITLE })).toHaveCount(0);
+test('visitante: o app pede login (e volta para a página), conteúdo pago 403, APIs de conta e painel fechadas', async ({ page }) => {
+  for (const path of ['/app', '/licoes/latencia-e-vazao', '/lab', '/glossario', '/progresso']) {
+    const r = await page.request.get(path, { maxRedirects: 0 });
+    expect(r.status(), path).toBe(302);
+    expect(r.headers().location, path).toBe(`/entrar?volta=${encodeURIComponent(path)}`);
+  }
+  // o site público abre sem conta
+  for (const path of ['/', '/assinar', '/entrar', '/termos']) expect((await page.request.get(path)).status(), path).toBe(200);
+  await page.goto('/licoes/cache');
+  await expect(page).toHaveURL(/\/entrar\/?\?volta=%2Flicoes%2Fcache$/);
   expect(await conteudo(page)).toBe(403);
   expect((await page.request.get('/api/progresso')).status()).toBe(401);
   expect((await page.request.get('/api/admin/resumo')).status()).toBe(401);
+  await page.goto('/admin');
+  await expect(page.getByText('Painel restrito')).toBeVisible();
+});
+
+test('logado sem pagar: lição grátis inteira, as outras só com a prévia', async ({ page }) => {
+  await login(page, email('previa'));
+  await page.goto(PAID_LESSON);
+  await expect(page.getByText('fazem parte do curso completo').first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: PAID_TITLE })).toHaveCount(0);
   await page.goto('/licoes/latencia-e-vazao#passo-4'); // a lição grátis
   await expect(page.getByText('fazem parte do curso completo')).toHaveCount(0);
-  // as outras lições de Fundamentos agora são pagas depois do primeiro passo
+  // as outras lições de Fundamentos são pagas depois do primeiro passo
   await page.goto('/licoes/gargalo#passo-2');
   await expect(page.getByText('fazem parte do curso completo').first()).toBeVisible();
   expect((await page.request.get('/conteudo/gargalo.js')).status()).toBe(403);
-  await page.goto('/admin');
-  await expect(page.getByText('Painel restrito')).toBeVisible();
 });
 
 test('login por link: entra, o link vale uma vez, sai; o limite por IP segura tentativa em massa', async ({ page }) => {
@@ -98,7 +111,9 @@ test('login por link: entra, o link vale uma vez, sai; o limite por IP segura te
   await expect(page.getByText('não vale mais')).toBeVisible();
   await page.goto('/conta');
   await page.getByRole('button', { name: 'Sair', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Receber link de acesso' })).toBeVisible();
+  // quem sai volta para o site público
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('link', { name: 'Entrar', exact: true })).toBeVisible();
   expect((await me(page)).email).toBeNull();
 
   resetLimits();

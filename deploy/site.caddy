@@ -15,6 +15,21 @@ handle /conteudo/* {
 	file_server
 }
 
+# páginas do app: só com sessão (a lição grátis e o Laboratório também). Sem sessão, a API responde
+# 302 para /entrar?volta=<página> e o Caddy repassa. /conta e /admin cuidam do login na própria página.
+@app path /app /app/* /licoes /licoes/* /lab /lab/* /glossario /glossario/* /progresso /progresso/* /certificado /certificado/*
+handle @app {
+	forward_auth api:8787 {
+		uri /api/sessao
+		# o try_files reescreve o caminho antes (/lab vira /lab/); a volta é o endereço que o aluno pediu
+		header_up X-Forwarded-Uri {http.request.orig_uri}
+	}
+	header Cache-Control "private, no-cache"
+	root * /srv
+	try_files {path} {path}/ {path}.html
+	file_server
+}
+
 handle {
 	root * /srv
 	try_files {path} {path}/ {path}.html

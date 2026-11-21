@@ -78,7 +78,7 @@ function SignIn({ a, back }: { a: Account; back: string | null }) {
         <p className="eyebrow">Bem-vindo de volta</p>
         <h2>Entre na sua conta</h2>
         <p>Use a conta Google do mesmo e-mail da compra. Seu progresso passa a ficar salvo na conta, em qualquer aparelho.</p>
-        <a className="btn btn--lg btn-google" href={googleLoginUrl(back ?? '/conta?ok=1')}>
+        <a className="btn btn--lg btn-google" href={googleLoginUrl(back ?? '/app')}>
           <svg aria-hidden="true" viewBox="0 0 48 48" width="20" height="20">
             <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z" />
             <path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z" />
@@ -264,6 +264,8 @@ export function AccountPage() {
                   await api('/api/logout', {});
                   stopProgressSync();
                   await refreshAccount();
+                  // o app é só com conta: quem sai volta para o site público
+                  location.href = '/';
                 }}
               >
                 Sair
@@ -343,7 +345,7 @@ export function BuyPage({ lessons, paidLessons, hours }: { lessons: number; paid
           </li>
         </ul>
         {a.access ? (
-          <a className="btn btn--primary btn--lg" href="/#curso">
+          <a className="btn btn--primary btn--lg" href="/app#curso">
             Você já tem o curso completo
           </a>
         ) : (
@@ -362,20 +364,26 @@ export function BuyPage({ lessons, paidLessons, hours }: { lessons: number; paid
           {!a.email && (
             <>
               {' '}
-              Já comprou? <a href="/conta">Entre na sua conta</a>.
+              Já comprou? <a href="/entrar">Entre na sua conta</a>.
             </>
           )}
         </p>
       </div>
       <p className="muted buy__free">
-        Grátis, sem conta: a primeira lição inteira, o Laboratório e {PREVIEW_STEPS === 1 ? 'o primeiro passo' : `os ${PREVIEW_STEPS} primeiros passos`} de todas as outras.
+        Grátis, com uma conta: a primeira lição inteira, o Laboratório e {PREVIEW_STEPS === 1 ? 'o primeiro passo' : `os ${PREVIEW_STEPS} primeiros passos`} de todas as outras.
       </p>
     </div>
   );
 }
 
-/** /entrar#t=...: o link do e-mail abre esta página, e só o clique em "Entrar" (um POST) gasta o link. */
+/**
+ * /entrar: a porta do app. Sem #t=, mostra o login (Google ou link por e-mail) e, depois de entrar,
+ * volta para `?volta=` (a página do app que pediu login) ou para o painel. Quem já tem sessão segue direto.
+ * /entrar#t=...: o link do e-mail abre esta página, e só o clique em "Entrar" (um POST) gasta o link.
+ */
 export function EnterPage() {
+  const a = useAccount();
+  const [back] = useState(() => safeBack(param('volta')) ?? '/app');
   // lido depois de hidratar (o HTML estático não conhece o #t=…); null = ainda não leu
   const [token, setToken] = useState<string | null>(null);
   const [state, setState] = useState<'idle' | 'busy' | 'error'>('idle');
@@ -385,17 +393,14 @@ export function EnterPage() {
     // o token sai da barra de endereço e do histórico; ele fica só na memória desta página
     if (location.hash) history.replaceState(null, '', location.pathname);
   }, []);
-  if (token === null) return <div className="form" aria-busy="true" />;
+  const signed = !token && a.status === 'ok' && !!a.email;
+  useEffect(() => {
+    if (signed) location.replace(back);
+  }, [signed, back]);
+  if (token === null || (!token && a.status === 'loading') || signed) return <div className="form" aria-busy="true" />;
   if (!token) {
-    return (
-      <div className="form">
-        <h2>Link incompleto</h2>
-        <p>Abra o link direto do e-mail, ou peça um novo.</p>
-        <a className="btn btn--primary" href="/conta">
-          Pedir um novo link
-        </a>
-      </div>
-    );
+    if (a.status === 'offline') return <p className="muted">Contas indisponíveis agora. Tente de novo em instantes.</p>;
+    return <SignIn a={a} back={back} />;
   }
   return (
     <div className="form">
@@ -403,7 +408,7 @@ export function EnterPage() {
       <p>Clique no botão para entrar com o link que enviamos para o seu e-mail.</p>
       {error && (
         <p className="form-error" role="alert">
-          {error} <a href="/conta">Pedir um novo link</a>.
+          {error} <a href="/entrar">Pedir um novo link</a>.
         </p>
       )}
       <div className="suggest__actions">

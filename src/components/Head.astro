@@ -1,0 +1,70 @@
+---
+/**
+ * <head> comum ao site público (layouts/Site.astro) e ao app (layouts/Base.astro):
+ * metas de compartilhamento, analytics e tema sem flash. O CSS fica em cada layout, na ordem da cascata.
+ */
+import { ANALYTICS_SITE, ANALYTICS_SRC } from '../lib/site';
+
+interface Props {
+  title: string;
+  description: string;
+  noindex?: boolean;
+  image?: string;
+  /**
+   * Página do app (só com conta): se o navegador já sabe que não há sessão, vai para o login antes de pintar.
+   * A barreira de verdade é o Caddy (/api/sessao); isto cobre o `astro preview` e a sessão que expirou.
+   */
+  guard?: boolean;
+}
+const { title, description, noindex = false, image = '/og/home.jpg', guard = false } = Astro.props;
+const fullTitle = title === 'Sistemas que Escalam' ? title : `${title} · Sistemas que Escalam`;
+const canonical = new URL(Astro.url.pathname, Astro.site).href;
+const ogImage = new URL(image, Astro.site).href;
+// Plausible lê data-domain; Umami, data-website-id
+const umami = !!ANALYTICS_SRC && !ANALYTICS_SRC.includes('plausible');
+---
+
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>{fullTitle}</title>
+<meta name="description" content={description} />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<link rel="canonical" href={canonical} />
+{noindex && <meta name="robots" content="noindex, nofollow" />}
+<link rel="sitemap" href="/sitemap.xml" />
+<meta property="og:type" content="website" />
+<meta property="og:url" content={canonical} />
+<meta property="og:locale" content="pt_BR" />
+<meta property="og:site_name" content="Sistemas que Escalam" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta property="og:title" content={fullTitle} />
+<meta property="og:description" content={description} />
+<meta property="og:image" content={ogImage} />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content={fullTitle} />
+<meta name="twitter:image" content={ogImage} />
+{
+  ANALYTICS_SRC && ANALYTICS_SITE && (
+    <script is:inline defer src={ANALYTICS_SRC} data-domain={umami ? undefined : ANALYTICS_SITE} data-website-id={umami ? ANALYTICS_SITE : undefined} />
+  )
+}
+<meta name="theme-color" content="#101110" media="(prefers-color-scheme: dark)" />
+<meta name="theme-color" content="#f5f6f1" media="(prefers-color-scheme: light)" />
+<script is:inline>
+  // aplica o tema salvo antes da primeira pintura (sem flash)
+  try {
+    const t = localStorage.getItem('dss:theme');
+    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  } catch {}
+</script>
+{
+  guard && (
+    <script is:inline>
+      try {
+        const a = JSON.parse(sessionStorage.getItem('dss:account') || 'null');
+        if (a && a.status === 'ok' && !a.email) location.replace('/entrar?volta=' + encodeURIComponent(location.pathname + location.search + location.hash));
+      } catch {}
+    </script>
+  )
+}

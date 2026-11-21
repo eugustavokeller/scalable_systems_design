@@ -7,7 +7,8 @@ import { expect, test } from '@playwright/test';
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 test.skip(env.PUBLIC_PAYWALL !== '1', 'só no build com acesso pago');
 
-const me = (access: boolean) => ({ email: access ? 'aluno@example.com' : null, access, payments: true });
+// o app só abre com conta: os dois casos estão logados, com e sem a compra
+const me = (access: boolean) => ({ email: 'aluno@example.com', access, payments: true });
 
 test('sem acesso: o passo pago mostra o pedido de compra e o conteúdo não é baixado', async ({ page }) => {
   const paid: string[] = [];

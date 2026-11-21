@@ -77,7 +77,7 @@ export default function CourseProgress({
       <div className="section-head">
         <div>
           <h2 id="nextstep-title">{fresh ? 'Comece por aqui' : 'Seu próximo passo'}</h2>
-          <p>{fresh ? 'A primeira lição é inteira e grátis, sem conta.' : 'Retome de onde você parou.'}</p>
+          <p>{fresh ? 'A primeira lição é inteira e grátis.' : 'Retome de onde você parou.'}</p>
         </div>
         <a className="btn btn--sm" href="#curso">
           Ver trilha completa <Icon name="arrow" size={14} />

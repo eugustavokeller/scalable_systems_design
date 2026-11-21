@@ -6,7 +6,7 @@ import { LESSONS } from '../course/curriculum';
 const titles = Object.fromEntries(LESSONS.map((l) => [l.slug, l.title]));
 ---
 
-<Base title="Painel de gestão" description="Vendas e sugestões dos alunos." noindex>
+<Base title="Painel de gestão" description="Vendas e sugestões dos alunos." guard={false}>
   <header class="page-head">
     <p class="eyebrow">Gestão</p>
     <h1 class="h2">Painel</h1>

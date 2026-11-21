@@ -11,9 +11,10 @@ import '../styles/ui.css';
 import CommandPalette from '../components/CommandPalette.tsx';
 import StudyCard from '../components/StudyCard.tsx';
 import Ico from '../components/Ico.astro';
+import Head from '../components/Head.astro';
 import { LESSONS } from '../course/curriculum';
 import { PAYWALL } from '../lib/paywall';
-import { ANALYTICS_SITE, ANALYTICS_SRC, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../lib/site';
+import { SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../lib/site';
 
 export interface Crumb {
   label: string;
@@ -26,24 +27,22 @@ interface Props {
   wide?: boolean;
   /** Tela cheia sem a casca do app (entrar). */
   bare?: boolean;
-  /** Fora de buscadores (painel, conta). */
-  noindex?: boolean;
   /** Imagem de compartilhamento (1200×630), gerada por scripts/og-images.mjs. */
   image?: string;
+  /**
+   * Só com conta (padrão). /conta e /admin cuidam do login na própria página (mostram o formulário e os
+   * avisos de retorno), então desligam a ida automática para /entrar.
+   */
+  guard?: boolean;
   /** Trilha do topo. Sem ela, usa o título da página. */
   crumbs?: Crumb[];
 }
-const { title, description, wide = false, bare = false, noindex = false, image = '/og/home.jpg', crumbs } = Astro.props;
-const fullTitle = title === 'Sistemas que Escalam' ? title : `${title} · Sistemas que Escalam`;
+const { title, description, wide = false, bare = false, guard = true, image = '/og/home.jpg', crumbs } = Astro.props;
 const path = Astro.url.pathname;
-const canonical = new URL(path, Astro.site).href;
-const ogImage = new URL(image, Astro.site).href;
-// Plausible lê data-domain; Umami, data-website-id
-const umami = !!ANALYTICS_SRC && !ANALYTICS_SRC.includes('plausible');
-const isHome = path === '/';
+const isHome = path === '/app';
 const learn = [
-  { href: '/', label: 'Visão geral', short: 'Início', icon: 'dashboard', on: isHome },
-  { href: '/#curso', label: 'Trilha do curso', short: 'Curso', icon: 'map', on: path.startsWith('/licoes'), count: String(LESSONS.length) },
+  { href: '/app', label: 'Visão geral', short: 'Início', icon: 'dashboard', on: isHome },
+  { href: '/app#curso', label: 'Trilha do curso', short: 'Curso', icon: 'map', on: path.startsWith('/licoes'), count: String(LESSONS.length) },
   { href: '/lab', label: 'Laboratório', short: 'Lab', icon: 'flask', on: path.startsWith('/lab') },
   { href: '/glossario', label: 'Glossário', short: 'Glossário', icon: 'book', on: path.startsWith('/glossario') },
 ];
@@ -52,54 +51,21 @@ const mine = [
   ...(PAYWALL ? [{ href: '/assinar', label: 'Curso completo', short: 'Assinar', icon: 'gem', on: path.startsWith('/assinar'), buy: true }] : []),
 ];
 const accountOn = path.startsWith('/conta') || path.startsWith('/entrar') || path.startsWith('/admin');
-const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: 'Visão geral' }] : [{ label: 'Seu espaço', href: '/' }, { label: title }]);
+const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: 'Visão geral' }] : [{ label: 'Seu espaço', href: '/app' }, { label: title }]);
 ---
 
 <!doctype html>
 <html lang="pt-BR">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>{fullTitle}</title>
-    <meta name="description" content={description} />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="canonical" href={canonical} />
-    {noindex && <meta name="robots" content="noindex, nofollow" />}
-    <link rel="sitemap" href="/sitemap.xml" />
-    <meta property="og:type" content="website" />
-    <meta property="og:url" content={canonical} />
-    <meta property="og:locale" content="pt_BR" />
-    <meta property="og:site_name" content="Sistemas que Escalam" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta property="og:title" content={fullTitle} />
-    <meta property="og:description" content={description} />
-    <meta property="og:image" content={ogImage} />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content={fullTitle} />
-    <meta name="twitter:image" content={ogImage} />
-    {
-      ANALYTICS_SRC && ANALYTICS_SITE && (
-        <script is:inline defer src={ANALYTICS_SRC} data-domain={umami ? undefined : ANALYTICS_SITE} data-website-id={umami ? ANALYTICS_SITE : undefined} />
-      )
-    }
-    <meta name="theme-color" content="#101110" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#f5f6f1" media="(prefers-color-scheme: light)" />
-    <script is:inline>
-      // aplica o tema salvo antes da primeira pintura (sem flash)
-      try {
-        const t = localStorage.getItem('dss:theme');
-        if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
-      } catch {}
-    </script>
+    <Head title={title} description={description} noindex image={image} guard={guard} />
   </head>
-  <body class:list={['app', { 'app--wide': wide, 'app--bare': bare }]}>
+  <body class:list={['app', { 'app--wide': wide, 'app--bare': bare }]} data-guard={guard ? '' : undefined}>
     <a class="skip" href="#main">Pular para o conteúdo</a>
 
     {
       !bare && (
         <aside class="sidebar" aria-label="Navegação do site">
-          <a class="brand" href="/" aria-label="Sistemas que Escalam: início">
+          <a class="brand" href="/app" aria-label="Sistemas que Escalam: visão geral">
             <span class="brand__mark" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 32 32">
                 <circle cx="8" cy="16" r="3.6" fill="currentColor" />
@@ -156,7 +122,7 @@ const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: '
       {
         !bare && (
           <header class="topbar">
-            <a class="topbar__brand" href="/" aria-label="Sistemas que Escalam: início">
+            <a class="topbar__brand" href="/app" aria-label="Sistemas que Escalam: visão geral">
               <span class="brand__mark" aria-hidden="true">
                 <svg width="16" height="16" viewBox="0 0 32 32">
                   <circle cx="8" cy="16" r="3.6" fill="currentColor" />
@@ -242,6 +208,7 @@ const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: '
     <CommandPalette client:idle />
 
     <script>
+      import { loadAccount, loginUrl } from '../lib/account';
       const root = document.documentElement;
       document.getElementById('theme')?.addEventListener('click', () => {
         const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
@@ -250,6 +217,10 @@ const trail: Crumb[] = crumbs ?? (isHome ? [{ label: 'Seu espaço' }, { label: '
         try {
           localStorage.setItem('dss:theme', next);
         } catch {}
+      });
+      // app só com conta: sem sessão (expirou, saiu em outra aba), vai para o login e volta para cá
+      void loadAccount().then((a) => {
+        if (document.body.hasAttribute('data-guard') && a.status === 'ok' && !a.email) location.replace(loginUrl());
       });
       document.getElementById('open-search')?.addEventListener('click', () => window.dispatchEvent(new Event('dss:search')));
 

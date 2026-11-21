@@ -16,7 +16,7 @@ const chapters = CHAPTERS.filter((c) => lessonsOf(c.id).length);
         <p class="eyebrow">Curso completo</p>
         <h2 class="h2" id="preco-title">Comece grátis. Libere tudo quando quiser.</h2>
         <p class="lead">
-          A primeira lição e o Laboratório são abertos, sem conta. O curso completo libera as {LESSONS.length} lições ({hours} h), os {challenges} desafios, o quiz de
+          A primeira lição e o Laboratório são grátis: basta criar uma conta, sem cartão. O curso completo libera as {LESSONS.length} lições ({hours} h), os {challenges} desafios, o quiz de
           cada lição e o certificado.
         </p>
         <ol class="pricing__chapters">
@@ -39,7 +39,7 @@ const chapters = CHAPTERS.filter((c) => lessonsOf(c.id).length);
         <a class="btn btn--primary btn--lg" href="/assinar">
           Ver o curso completo
         </a>
-        <a class="pricing__free" href={`/licoes/${LESSONS[0].slug}`}>
+        <a class="pricing__free" href={`/entrar?volta=${encodeURIComponent(`/licoes/${LESSONS[0].slug}`)}`}>
           ou comece grátis pela lição 1
         </a>
       </div>

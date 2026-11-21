@@ -1,9 +1,9 @@
 ---
-import Base from '../layouts/Base.astro';
+import Site from '../layouts/Site.astro';
 import { POLICIES_UPDATED, REFUND_DAYS, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../lib/site';
 ---
 
-<Base title="Garantia e reembolso" description={`${REFUND_DAYS} dias de garantia: se o curso não servir para você, devolvemos o valor integral.`}>
+<Site title="Garantia e reembolso" description={`${REFUND_DAYS} dias de garantia: se o curso não servir para você, devolvemos o valor integral.`}>
   <header class="page-head">
     <p class="eyebrow">Políticas</p>
     <h1 class="h2">Garantia de {REFUND_DAYS} dias e reembolso</h1>
@@ -49,4 +49,4 @@ import { POLICIES_UPDATED, REFUND_DAYS, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL }
     <h2>Quem vende</h2>
     <p>{SELLER_NAME}{SELLER_DOC ? `, ${SELLER_DOC}` : ''}. Contato: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</p>
   </article>
-</Base>
+</Site>

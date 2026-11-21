@@ -68,7 +68,15 @@ export async function refreshAccount(): Promise<Account> {
 
 /** Link para entrar com o Google e voltar para a página atual. */
 export const googleLoginUrl = (back?: string) =>
-  `/api/auth/google?volta=${encodeURIComponent(back ?? (typeof location === 'undefined' ? '/conta' : location.pathname + location.hash))}`;
+  `/api/auth/google?volta=${encodeURIComponent(back ?? (typeof location === 'undefined' ? '/app' : location.pathname + location.hash))}`;
+
+let pending: Promise<Account> | null = null;
+/** Pergunta à API uma vez por página (as ilhas React e a casca dividem a mesma resposta). */
+export const loadAccount = () => (pending ??= refreshAccount());
+
+/** Login com volta para `back` (por padrão, a página atual). */
+export const loginUrl = (back?: string) =>
+  `/entrar?volta=${encodeURIComponent(back ?? (typeof location === 'undefined' ? '/app' : location.pathname + location.search + location.hash))}`;
 
 function get(): Account {
   if (!fetched && typeof window !== 'undefined') {
@@ -79,7 +87,7 @@ function get(): Account {
     } catch {
       /* ignore */
     }
-    void refreshAccount();
+    void loadAccount();
   }
   return state;
 }

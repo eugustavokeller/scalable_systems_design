@@ -24,7 +24,7 @@ const openSteps = PAYWALL && !isFreeLesson(lesson.slug) ? PREVIEW_STEPS : lesson
   description={lesson.summary}
   image={`/og/${lesson.slug}.jpg`}
   wide
-  crumbs={[{ label: 'Curso', href: '/#curso' }, { label: `${chapter.num} · ${chapter.title}`, href: `/#cap-${chapter.id}` }, { label: lesson.title }]}
+  crumbs={[{ label: 'Curso', href: '/app#curso' }, { label: `${chapter.num} · ${chapter.title}`, href: `/app#cap-${chapter.id}` }, { label: lesson.title }]}
 >
   <header class="lesson-head" style={`--chapter:${chapter.hue}`}>
     <p class="eyebrow">
