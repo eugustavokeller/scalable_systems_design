@@ -59,7 +59,7 @@ Enquanto a tela de consentimento estiver em **teste**, só os e-mails listados c
 
 ## Testar o pagamento (Stripe em modo de teste)
 
-1. Copie `deploy/env.dev.example` para `.env.dev` e preencha `STRIPE_SECRET_KEY` (`sk_test_...`) e `STRIPE_PRICE_ID` de um preço criado no modo de teste.
+1. Copie `deploy/env.dev.example` para `.env.dev` e preencha `STRIPE_SECRET_KEY` (`sk_test_...`) e `STRIPE_PRICE_ID` de um preço **avulso** (não recorrente) criado no modo de teste. Para testar o `/en/pricing` em dólar, crie um segundo preço em USD no mesmo produto e ponha em `STRIPE_PRICE_ID_EN`.
 2. Gere o segredo do webhook e cole em `STRIPE_WEBHOOK_SECRET` (ele não muda entre execuções):
 
    ```bash
