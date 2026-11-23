@@ -44,3 +44,19 @@ test('o bundle público não leva o texto dos passos pagos', async ({ page }) =>
     expect(body, src).not.toContain('O cache estava absorvendo');
   }
 });
+
+// "Curso completo" é oferta de compra: some da barra lateral para quem já comprou, em qualquer página do app
+for (const path of ['/conta', '/progresso', '/lab', '/app']) {
+  test(`com acesso: ${path} não oferece o curso completo`, async ({ page }) => {
+    await page.route('**/api/me', (r) => r.fulfill({ json: me(true) }));
+    await page.goto(path);
+    await expect(page.locator('html')).toHaveAttribute('data-access', '1');
+    await expect(page.locator('.sidenav__buy')).toBeHidden();
+  });
+}
+
+test('sem acesso: a barra lateral oferece o curso completo', async ({ page }) => {
+  await page.route('**/api/me', (r) => r.fulfill({ json: me(false) }));
+  await page.goto('/conta');
+  await expect(page.locator('.sidenav__buy')).toBeVisible();
+});

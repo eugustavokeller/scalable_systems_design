@@ -103,7 +103,8 @@
 .sidenav__buy svg {
   color: var(--accent);
 }
-:root[data-access='1'] .sidenav__buy {
+:root[data-access='1'] .sidenav__buy,
+:root[data-access='1'] [data-buy] {
   display: none;
 }
 .sidebar__bottom {

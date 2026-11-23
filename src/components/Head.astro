@@ -65,6 +65,11 @@ const umami = !!ANALYTICS_SRC && !ANALYTICS_SRC.includes('plausible');
     const t = localStorage.getItem('dss:theme');
     if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   } catch {}
+  // quem já tem o curso completo não vê a oferta de compra (shell.css), também antes da primeira pintura
+  try {
+    const a = JSON.parse(sessionStorage.getItem('dss:account') || 'null');
+    if (a && a.status === 'ok' && a.access) document.documentElement.dataset.access = '1';
+  } catch {}
 </script>
 {
   guard && (

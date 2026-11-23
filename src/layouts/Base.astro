@@ -184,7 +184,7 @@ const trail: Crumb[] =
             </div>
             <div class="footer__inner footer__legal">
               <nav aria-label={t.nav.policies}>
-                <a href={R('buy')}>{t.nav.fullCourse}</a>
+                <a href={R('buy')} data-buy>{t.nav.fullCourse}</a>
                 <a href={R('terms')}>{t.nav.terms}</a>
                 <a href={R('privacy')}>{t.nav.privacy}</a>
                 <a href={R('refund')}>{t.nav.refund}</a>
@@ -253,6 +253,8 @@ const trail: Crumb[] =
         try {
           const a = JSON.parse(sessionStorage.getItem('dss:account') ?? 'null');
           const signed = a?.status === 'ok' && !!a.email;
+          // quem já tem o curso completo não vê "Curso completo" na barra lateral (shell.css), em qualquer página
+          if (a?.status === 'ok') root.dataset.access = a.access ? '1' : '0';
           const name: string = a?.profile?.name || a?.email || '';
           const { labelAccount = '', labelSignin = '' } = document.body.dataset;
           document.querySelectorAll<HTMLElement>('[data-account-label]').forEach((el) => (el.textContent = signed ? labelAccount : labelSignin));
