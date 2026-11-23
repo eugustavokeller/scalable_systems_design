@@ -26,7 +26,10 @@ const money = (cents: number | null, cur: string | null) =>
   cents === null ? '—' : (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: (cur ?? 'brl').toUpperCase() });
 const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 
-/** Painel de gestão: vendas e sugestões dos alunos. Acesso pela sessão de um e-mail de ADMIN_EMAILS. */
+/**
+ * Painel de gestão: vendas e sugestões dos alunos. Acesso pela sessão de um e-mail de ADMIN_EMAILS:
+ * o Caddy só entrega a página a quem é admin e cada /api/admin/* checa de novo (401 sem sessão, 403 sem ser admin).
+ */
 export default function AdminPanel({ titles }: { titles: Record<string, string> }) {
   const [data, setData] = useState<Summary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -202,11 +205,6 @@ export default function AdminPanel({ titles }: { titles: Record<string, string> 
         )}
       </section>
 
-      <div>
-        <a className="linkbtn" href="/conta">
-          minha conta
-        </a>
-      </div>
     </div>
   );
 }

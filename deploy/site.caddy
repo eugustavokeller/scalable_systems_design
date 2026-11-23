@@ -16,7 +16,7 @@ handle /conteudo/* {
 }
 
 # páginas do app (em português e em /en/): só com sessão (a lição grátis e o Laboratório também). Sem sessão, a API responde
-# 302 para /entrar?volta=<página> e o Caddy repassa. /conta e /admin cuidam do login na própria página.
+# 302 para /entrar?volta=<página> e o Caddy repassa. /conta cuida do login na própria página.
 @app path /app /app/* /licoes /licoes/* /lab /lab/* /glossario /glossario/* /progresso /progresso/* /certificado /certificado/* /en/app /en/app/* /en/lessons /en/lessons/* /en/lab /en/lab/* /en/glossary /en/glossary/* /en/progress /en/progress/* /en/certificate /en/certificate/*
 handle @app {
 	forward_auth api:8787 {
@@ -25,6 +25,21 @@ handle @app {
 		header_up X-Forwarded-Uri {http.request.orig_uri}
 	}
 	header Cache-Control "private, no-cache"
+	root * /srv
+	try_files {path} {path}/ {path}.html
+	file_server
+}
+
+# painel de gestão: só a sessão de um e-mail de ADMIN_EMAILS recebe a página. Sem sessão, login e volta;
+# logado sem ser admin, vai para /app. Os dados do painel vêm de /api/admin/*, que checa de novo (401/403).
+@admin path /admin /admin/*
+handle @admin {
+	forward_auth api:8787 {
+		uri /api/admin/porta
+		header_up X-Forwarded-Uri {http.request.orig_uri}
+	}
+	header Cache-Control "private, no-store"
+	header X-Robots-Tag "noindex, nofollow"
 	root * /srv
 	try_files {path} {path}/ {path}.html
 	file_server
@@ -47,9 +62,6 @@ handle_errors 404 {
 
 @assets path /_astro/*
 header @assets Cache-Control "public, max-age=31536000, immutable"
-
-@admin path /admin /admin/*
-header @admin X-Robots-Tag "noindex, nofollow"
 
 # CSP: scripts só do próprio site (o HTML ainda traz, em <meta>, o hash de cada script inline; veja
 # scripts/csp-meta.mjs). CSS inline liberado porque as páginas usam style="--chapter:...".

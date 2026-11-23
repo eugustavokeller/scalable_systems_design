@@ -1,0 +1,109 @@
+---
+/**
+ * Casca do painel de gestão (/admin): barra no topo própria, sem a barra lateral nem as abas do app.
+ * A barreira de verdade é o Caddy (forward_auth em /api/admin/porta) e cada rota /api/admin/* checa de novo;
+ * o script daqui só cobre o `astro preview` e a sessão que caiu com a página aberta.
+ */
+import '@fontsource-variable/manrope';
+import '@fontsource-variable/dm-sans';
+import '@fontsource/dm-mono/400.css';
+import '@fontsource/dm-mono/500.css';
+import '../styles/tokens.css';
+import '../styles/global.css';
+import '../styles/platform.css';
+import '../styles/shell.css';
+import '../styles/ui.css';
+import '../styles/admin.css';
+import Head from '../components/Head.astro';
+import Ico from '../components/Ico.astro';
+
+interface Props {
+  title: string;
+  description: string;
+}
+const { title, description } = Astro.props;
+const path = Astro.url.pathname.replace(/\/$/, '');
+const nav = [{ href: '/admin', label: 'Visão geral', on: path === '/admin' }];
+---
+
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <Head title={title} description={description} noindex guard />
+  </head>
+  <body class="adm">
+    <a class="skip" href="#main">Pular para o conteúdo</a>
+
+    <header class="adm__bar">
+      <a class="brand adm__brand" href="/admin" aria-label="Painel de gestão">
+        <span class="brand__mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 32 32">
+            <circle cx="8" cy="16" r="3.6" fill="currentColor" />
+            <circle cx="24" cy="8" r="3.6" fill="currentColor" />
+            <circle cx="24" cy="24" r="3.6" fill="currentColor" />
+            <path d="M11 14.5l9.5-5M11 17.5l9.5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+          </svg>
+        </span>
+        <span class="brand__text">
+          Gestão
+          <small>ADMIN</small>
+        </span>
+      </a>
+      <nav class="adm__nav" aria-label="Painel">
+        {
+          nav.map((n) => (
+            <a href={n.href} aria-current={n.on ? 'page' : undefined}>
+              {n.label}
+            </a>
+          ))
+        }
+      </nav>
+      <div class="adm__right">
+        <span class="adm__who" data-adm-email hidden></span>
+        <a class="btn btn--sm" href="/app">Ir para o curso</a>
+        <button class="iconbtn iconbtn--framed themebtn" type="button" id="theme" aria-label="Trocar tema">
+          <Ico name="sun" size={17} class="i-sun" />
+          <Ico name="moon" size={17} class="i-moon" />
+        </button>
+        <button class="btn btn--sm" type="button" data-adm-logout>Sair</button>
+      </div>
+    </header>
+
+    <main id="main" class="adm__main">
+      <slot />
+    </main>
+
+    <footer class="adm__foot">Área restrita. Os acessos manuais ficam no log do servidor.</footer>
+
+    <script>
+      import { api, loadAccount, loginUrl } from '../lib/account';
+      const root = document.documentElement;
+      document.getElementById('theme')?.addEventListener('click', () => {
+        const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        const next = dark ? 'light' : 'dark';
+        root.dataset.theme = next;
+        try {
+          localStorage.setItem('dss:theme', next);
+        } catch {}
+      });
+      // mesma regra do Caddy: sem sessão, login e volta; logado sem ser admin, vai para o app
+      void loadAccount().then((a) => {
+        if (a.status !== 'ok') return;
+        if (!a.email) return location.replace(loginUrl());
+        if (!a.admin) return location.replace('/app');
+        const who = document.querySelector<HTMLElement>('[data-adm-email]');
+        if (who) {
+          who.textContent = a.email;
+          who.hidden = false;
+        }
+      });
+      document.querySelector('[data-adm-logout]')?.addEventListener('click', async () => {
+        try {
+          await api('/api/logout', {});
+        } finally {
+          location.href = '/';
+        }
+      });
+    </script>
+  </body>
+</html>

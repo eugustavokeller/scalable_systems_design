@@ -307,6 +307,37 @@ describe('sugestões e painel', () => {
   });
 });
 
+describe('acesso ao painel admin', () => {
+  it('a página /admin (forward_auth em /api/admin/porta) só abre para e-mail de ADMIN_EMAILS', async () => {
+    // sem sessão: login e volta para o painel
+    const r = await get('/api/admin/porta', { 'x-forwarded-uri': '/admin' });
+    expect(r.status).toBe(302);
+    expect(r.headers.get('location')).toBe(`/entrar?volta=${encodeURIComponent('/admin')}`);
+    // o token de scripts não abre a página
+    expect((await get('/api/admin/porta', { authorization: `Bearer ${ADMIN}` })).status).toBe(302);
+    // logado sem ser admin: volta para o app, sem ver o painel
+    const aluno = await loginAs('aluno@e.co');
+    const a = await get('/api/admin/porta', { cookie: aluno, 'x-forwarded-uri': '/admin' });
+    expect(a.status).toBe(302);
+    expect(a.headers.get('location')).toBe('/app');
+    // e-mail da lista, em qualquer caixa
+    const chefe = await loginAs('chefe@exemplo.com');
+    expect((await get('/api/admin/porta', { cookie: chefe })).status).toBe(204);
+    expect((await get('/api/admin/resumo', { cookie: chefe })).status).toBe(200);
+  });
+
+  it('a API do painel: 401 sem sessão, 403 para quem não é admin, token só com o valor certo', async () => {
+    const aluno = await loginAs('aluno@e.co');
+    expect((await get('/api/admin/resumo')).status).toBe(401);
+    expect((await get('/api/admin/resumo', { cookie: aluno })).status).toBe(403);
+    expect((await post('/api/admin/acesso', { email: 'aluno@e.co', access: true }, { cookie: aluno })).status).toBe(403);
+    expect((await post('/api/admin/sugestoes/1', { status: 'feita' }, { cookie: aluno })).status).toBe(403);
+    expect((await get('/api/admin/resumo', { cookie: aluno, authorization: 'Bearer errado' })).status).toBe(403);
+    expect((await get('/api/admin/resumo', { cookie: aluno, authorization: `Bearer ${ADMIN}` })).status).toBe(200);
+    expect(await (await get('/api/me', { cookie: aluno })).json()).toMatchObject({ admin: false, access: false });
+  });
+});
+
 describe('cache de sessão', () => {
   it('mudança de acesso vale na hora, mesmo com a sessão já no cache', async () => {
     const auth = { authorization: `Bearer ${ADMIN}` };
@@ -402,7 +433,7 @@ describe('admin pelo e-mail do .env', () => {
     expect((await get('/api/admin/resumo', { cookie: c })).status).toBe(200);
     expect((await get('/api/acesso', { cookie: c })).status).toBe(204);
     googleAccounts.set('c5', ana);
-    expect((await get('/api/admin/resumo', { cookie: sessionOf(await googleLogin('c5')) })).status).toBe(401);
+    expect((await get('/api/admin/resumo', { cookie: sessionOf(await googleLogin('c5')) })).status).toBe(403);
   });
 });
 

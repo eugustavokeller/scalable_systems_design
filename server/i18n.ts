@@ -13,6 +13,7 @@ export const langOfReq = (req: IncomingMessage): Lang => asLang(String(req.heade
 
 /** Caminhos das páginas que a API usa (iguais a src/i18n/index.ts). */
 export const PAGES = {
+  app: { pt: '/app', en: '/en/app' },
   signin: { pt: '/entrar', en: '/en/sign-in' },
   account: { pt: '/conta', en: '/en/account' },
   buy: { pt: '/assinar', en: '/en/pricing' },
@@ -27,6 +28,7 @@ export const ERRORS_EN: Record<string, string> = {
   'Envie JSON.': 'Send JSON.',
   'JSON inválido.': 'Invalid JSON.',
   'Não autorizado.': 'Not authorized.',
+  'Acesso restrito a administradores.': 'Restricted to administrators.',
   'Entre na sua conta.': 'Sign in to your account.',
   'Progresso inválido.': 'Invalid progress.',
   'Digite o e-mail da conta para confirmar.': 'Type the account email to confirm.',

@@ -81,8 +81,10 @@ test('visitante: o app pede login (e volta para a página), conteúdo pago 403, 
   expect(await conteudo(page)).toBe(403);
   expect((await page.request.get('/api/progresso')).status()).toBe(401);
   expect((await page.request.get('/api/admin/resumo')).status()).toBe(401);
-  await page.goto('/admin');
-  await expect(page.getByText('Painel restrito')).toBeVisible();
+  // o painel nem sai do servidor sem sessão de admin
+  const adm = await page.request.get('/admin', { maxRedirects: 0 });
+  expect(adm.status()).toBe(302);
+  expect(adm.headers().location).toBe(`/entrar?volta=${encodeURIComponent('/admin')}`);
 });
 
 test('logado sem pagar: lição grátis inteira, as outras só com a prévia', async ({ page }) => {
@@ -178,15 +180,22 @@ test('admin vem do .env: abre o painel, libera um aluno e o acesso vale na hora'
   const to = email('cortesia');
   await login(aluno, to);
   expect(await conteudo(aluno)).toBe(403);
+  // aluno logado não vê o painel: vai para o app
+  const adm = await aluno.request.get('/admin', { maxRedirects: 0 });
+  expect(adm.status()).toBe(302);
+  expect(adm.headers().location).toBe('/app');
 
   await login(page, ADMIN);
   expect(await me(page)).toMatchObject({ admin: true, access: true });
   await page.goto('/admin');
+  // casca própria: sem a barra lateral do app
+  await expect(page.locator('.adm__bar')).toBeVisible();
+  await expect(page.locator('.sidebar')).toHaveCount(0);
   await page.getByLabel('E-mail do aluno').fill(to);
   await page.getByRole('button', { name: 'Liberar curso' }).click();
   await expect(page.getByText(`Acesso liberado para ${to}`)).toBeVisible();
   expect(await conteudo(aluno)).toBe(200);
-  expect((await aluno.request.get('/api/admin/resumo')).status()).toBe(401);
+  expect((await aluno.request.get('/api/admin/resumo')).status()).toBe(403);
 });
 
 test('perfil salvo no banco aparece no certificado e a conta pode ser excluída', async ({ page }) => {

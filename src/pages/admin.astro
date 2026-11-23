@@ -1,15 +1,15 @@
 ---
-import Base from '../layouts/Base.astro';
+import Admin from '../layouts/Admin.astro';
 import AdminPanel from '../components/AdminPanel.tsx';
 import { LESSONS } from '../course/curriculum';
 
 const titles = Object.fromEntries(LESSONS.map((l) => [l.slug, l.title]));
 ---
 
-<Base title="Painel de gestão" description="Vendas e sugestões dos alunos." guard={false}>
+<Admin title="Painel de gestão" description="Vendas e sugestões dos alunos.">
   <header class="page-head">
-    <p class="eyebrow">Gestão</p>
-    <h1 class="h2">Painel</h1>
+    <p class="eyebrow">Visão geral</p>
+    <h1 class="h2">Vendas, acessos e sugestões</h1>
   </header>
   <AdminPanel client:load titles={titles} />
-</Base>
+</Admin>

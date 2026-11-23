@@ -32,7 +32,7 @@ interface Props {
   /** Imagem de compartilhamento (1200×630), gerada por scripts/og-images.mjs. */
   image?: string;
   /**
-   * Só com conta (padrão). /conta e /admin cuidam do login na própria página (mostram o formulário e os
+   * Só com conta (padrão). /conta cuida do login na própria página (mostra o formulário e os
    * avisos de retorno), então desligam a ida automática para /entrar.
    */
   guard?: boolean;
@@ -56,7 +56,7 @@ const mine = [
   { href: R('progress'), label: t.nav.progress, short: t.nav.progressShort, icon: 'trophy', on: at('progress') || at('certificate') },
   ...(PAYWALL ? [{ href: R('buy'), label: t.nav.fullCourse, short: t.nav.buyShort, icon: 'gem', on: at('buy'), buy: true }] : []),
 ];
-const accountOn = at('account') || at('signin') || path.startsWith('/admin');
+const accountOn = at('account') || at('signin');
 const trail: Crumb[] =
   crumbs ?? (isHome ? [{ label: t.nav.yourSpace }, { label: t.nav.overview }] : [{ label: t.nav.yourSpace, href: R('app') }, { label: title }]);
 ---

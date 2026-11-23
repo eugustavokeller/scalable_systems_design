@@ -243,11 +243,15 @@ export function createApp(deps: Deps) {
     return { other: !!other };
   };
 
-  /** Admin é quem entrou com um e-mail de ADMIN_EMAILS; scripts podem usar o ADMIN_TOKEN no cabeçalho. */
+  /**
+   * Admin é quem entrou com um e-mail de ADMIN_EMAILS; scripts podem usar o ADMIN_TOKEN no cabeçalho.
+   * Sem sessão é 401; com sessão de quem não é admin é 403 (a pessoa está logada, só não pode).
+   */
   const requireAdmin = async (req: IncomingMessage, u: User | null) => {
     if (isAdmin(u)) return;
     const h = String(req.headers.authorization ?? '');
-    if (!deps.adminToken || !h.startsWith('Bearer ') || !safeEqual(h.slice(7), deps.adminToken)) throw new HttpError(401, 'Não autorizado.');
+    if (deps.adminToken && h.startsWith('Bearer ') && safeEqual(h.slice(7), deps.adminToken)) return;
+    throw u ? new HttpError(403, 'Acesso restrito a administradores.') : new HttpError(401, 'Não autorizado.');
   };
   const requireUser = async (u: Promise<User | null>) => {
     const x = await u;
@@ -291,6 +295,23 @@ export function createApp(deps: Deps) {
       }
       const back = safeBack(req.headers['x-forwarded-uri']) ?? '/app';
       res.writeHead(302, { Location: `${page(langOfPath(back), 'signin')}?volta=${encodeURIComponent(back)}`, 'cache-control': 'no-store' });
+      return res.end();
+    }
+
+    /*
+     * forward_auth do Caddy em /admin: a página do painel só sai para a sessão de um e-mail de ADMIN_EMAILS.
+     * Sem sessão, login e volta para o painel; logado sem ser admin, vai para o app (o painel não aparece).
+     * O ADMIN_TOKEN não vale aqui: ele é para scripts na API, não para abrir a página no navegador.
+     */
+    if ((m === 'GET' || m === 'HEAD') && path === '/api/admin/porta') {
+      const u = await user();
+      if (isAdmin(u)) {
+        res.writeHead(204, { 'cache-control': 'no-store' });
+        return res.end();
+      }
+      const back = safeBack(req.headers['x-forwarded-uri']) ?? '/admin';
+      const to = u ? page('pt', 'app') : `${page('pt', 'signin')}?volta=${encodeURIComponent(back)}`;
+      res.writeHead(302, { Location: to, 'cache-control': 'no-store' });
       return res.end();
     }
 
