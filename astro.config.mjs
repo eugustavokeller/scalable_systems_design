@@ -29,7 +29,7 @@ export default defineConfig({
   },
   // em desenvolvimento, `npm run api` sobe a API em :8787 e o Astro repassa /api para ela
   vite: {
-    server: { proxy: { '/api': 'http://localhost:8787' } },
+    server: { proxy: { '/api': 'http://localhost:8787', '^/(en/)?r/': 'http://localhost:8787' } },
     // `astro preview` do build com acesso pago também fala com a API local (teste do bloqueio sem Caddy)
     preview: { proxy: { '/api': 'http://localhost:8787' } },
     // acesso pago: o site público só leva a prévia das lições pagas (scripts/split-lessons.mjs)

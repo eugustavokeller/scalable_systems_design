@@ -1,5 +1,5 @@
 import Stripe from 'stripe';
-import { PRODUCT, type CheckoutInfo, type Payments, type PaymentEvent } from './app.ts';
+import { PRODUCT, TEAM_PRODUCT, type CheckoutInfo, type Payments, type PaymentEvent } from './app.ts';
 
 /**
  * Stripe Checkout em modo pagamento único. Preço, meios de pagamento (cartão, Pix) e
@@ -9,7 +9,18 @@ import { PRODUCT, type CheckoutInfo, type Payments, type PaymentEvent } from './
  * Dois preços do mesmo produto (ADR 0017): `priceId` em BRL (cartão e Pix) para o português e
  * `priceIdEn` em USD para quem compra pela versão em inglês. Sem `priceIdEn`, todos pagam `priceId`.
  */
-export function stripePayments(o: { secretKey: string; webhookSecret: string; priceId: string; priceIdEn?: string | null }): Payments {
+/**
+ * Plano para times (ADR 0019): `teamPriceId` (BRL) e `teamPriceIdEn` (USD) são preços POR ASSENTO;
+ * o checkout cobra `quantity` = assentos e gera fatura (empresa costuma precisar de uma).
+ */
+export function stripePayments(o: {
+  secretKey: string;
+  webhookSecret: string;
+  priceId: string;
+  priceIdEn?: string | null;
+  teamPriceId?: string | null;
+  teamPriceIdEn?: string | null;
+}): Payments {
   // timeout curto e retries: o SDK repete com a mesma chave de idempotência, sem cobrar duas vezes
   const stripe = new Stripe(o.secretKey, { timeout: 10_000, maxNetworkRetries: 2 });
   const info = (s: Stripe.Checkout.Session): CheckoutInfo => ({
@@ -21,18 +32,24 @@ export function stripePayments(o: { secretKey: string; webhookSecret: string; pr
     paymentIntent: typeof s.payment_intent === 'string' ? s.payment_intent : (s.payment_intent?.id ?? null),
     product: s.metadata?.produto ?? null,
     lang: s.metadata?.idioma === 'en' ? 'en' : 'pt',
+    seats: s.metadata?.assentos ? Number(s.metadata.assentos) : null,
   });
+  const teamPrice = (lang: 'pt' | 'en') => (lang === 'en' && o.teamPriceIdEn ? o.teamPriceIdEn : o.teamPriceId);
   return {
-    async createCheckout({ email, successUrl, cancelUrl, lang = 'pt' }) {
+    teams: !!o.teamPriceId,
+    async createCheckout({ email, successUrl, cancelUrl, lang = 'pt', seats }) {
+      const team = seats !== undefined;
       const s = await stripe.checkout.sessions.create({
         mode: 'payment',
-        line_items: [{ price: lang === 'en' && o.priceIdEn ? o.priceIdEn : o.priceId, quantity: 1 }],
+        line_items: [team ? { price: teamPrice(lang)!, quantity: seats } : { price: lang === 'en' && o.priceIdEn ? o.priceIdEn : o.priceId, quantity: 1 }],
         customer_email: email,
         success_url: successUrl,
         cancel_url: cancelUrl,
         allow_promotion_codes: true,
         locale: lang === 'en' ? 'en' : 'pt-BR',
-        metadata: { produto: PRODUCT, idioma: lang },
+        metadata: team ? { produto: TEAM_PRODUCT, idioma: lang, assentos: String(seats) } : { produto: PRODUCT, idioma: lang },
+        // time: nome da empresa e identificação fiscal na fatura
+        ...(team ? { invoice_creation: { enabled: true }, tax_id_collection: { enabled: true }, billing_address_collection: 'required' as const } : {}),
       });
       if (!s.url) throw new Error('Stripe não devolveu a URL do checkout.');
       return { url: s.url };

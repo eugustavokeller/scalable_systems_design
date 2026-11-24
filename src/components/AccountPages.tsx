@@ -6,8 +6,9 @@ import { PREVIEW_STEPS, priceLabel } from '@/lib/paywall';
 import { path } from '@/i18n';
 import { withLang, useLang, useT } from '@/i18n/react';
 import { REFUND_DAYS } from '@/lib/site';
-import { track } from '@/lib/track';
+import { track, visitId } from '@/lib/track';
 import { AuthArt } from './AuthArt';
+import { TeamAdmin, TeamBuy } from './Team';
 
 const param = (k: string) => (typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(k));
 /** Só caminhos do próprio site (a API confere de novo). */
@@ -209,7 +210,6 @@ function AccountPageInner() {
   // para onde voltar depois de entrar (ex.: a lição em que a pessoa clicou em "Já comprei: entrar")
   const [back] = useState(() => safeBack(param('volta')));
   useEffect(() => {
-    if (param('bemvindo')) track('compra');
     if (param('bemvindo') && param('link'))
       setNotice({ kind: 'good', text: t.welcomeLink });
     else if (param('bemvindo')) setNotice({ kind: 'good', text: t.welcome });
@@ -294,6 +294,7 @@ function AccountPageInner() {
             </div>
             <p className="muted">{t.synced}</p>
           </div>
+          <TeamAdmin />
           {a.profile && <ProfileForm a={a} onSaved={(text) => setNotice({ kind: 'good', text })} />}
           <DeleteAccount email={a.email} />
         </>
@@ -320,6 +321,7 @@ function BuyPageInner({ lessons, paidLessons, hours }: { lessons: number; paidLe
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
+    track('precos', lang);
     if (param('pendente')) setNotice(t.pending);
     else if (param('cancelado')) setNotice(t.canceled);
     if (location.search) history.replaceState(null, '', location.pathname);
@@ -329,8 +331,8 @@ function BuyPageInner({ lessons, paidLessons, hours }: { lessons: number; paidLe
     setBusy(true);
     setError(null);
     try {
-      const { url } = await api<{ url: string }>('/api/checkout', { lang });
-      track('checkout aberto');
+      // a API grava o checkout no funil; a visita liga a compra à visita anônima desta aba
+      const { url } = await api<{ url: string }>('/api/checkout', { lang, v: visitId() });
       location.href = url;
     } catch (err) {
       setError(err instanceof Error ? err.message : t.openFail);
@@ -383,6 +385,7 @@ function BuyPageInner({ lessons, paidLessons, hours }: { lessons: number; paidLe
         </p>
       </div>
       <p className="muted buy__free">{t.freeLine(PREVIEW_STEPS)}</p>
+      <TeamBuy />
     </div>
   );
 }

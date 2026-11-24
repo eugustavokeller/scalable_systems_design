@@ -31,6 +31,7 @@ import { dict } from '@/i18n';
 import { label as tr } from '@/i18n/labels';
 import { withLang, useLang, useT } from '@/i18n/react';
 import { localizeControls } from '@/course/localize';
+import { track } from '@/lib/track';
 
 interface Preset {
   id: string;
@@ -716,7 +717,18 @@ const saveCustom = (s: Scenario | null) => {
   }
 };
 
-function Lab() {
+export interface LabProps {
+  /** Onde o Laboratório está (ref do funil, ADR 0018): no app, numa página pública ou no desafio da semana. */
+  where?: 'lab' | 'publica' | 'desafio';
+  /** Só estas missões, sem os modelos prontos (página pública e desafio). */
+  missions?: string[];
+  /** Missão que já abre começada. No app, também vem de `?missao=<id>` (botão do fim da lição). */
+  initial?: string;
+  /** Chamado quando a missão é cumprida, com o custo mensal da arquitetura naquele instante e se a solução de referência foi aberta. */
+  onSolved?: (m: Mission, cost: number, sawSolution: boolean) => void;
+}
+
+function Lab({ where = 'lab', missions: only, initial, onSolved }: LabProps) {
   const lang = useLang();
   const T = dict(lang);
   const t = T.lab;
@@ -731,11 +743,24 @@ function Lab() {
   const [custom, setCustom] = useState<{ scenario: Scenario; version: number } | null>(null);
   /** Missão ativa (roteiro 2, item 3) e a aba de cima: modelos prontos ou missões. */
   const [missionId, setMissionId] = useState<string | null>(null);
-  const [tab, setTab] = useState<'modelos' | 'missoes'>('modelos');
+  const [tab, setTab] = useState<'modelos' | 'missoes'>(only ? 'missoes' : 'modelos');
+  const list = only ? MISSIONS.filter((m) => only.includes(m.id)) : MISSIONS;
   const mission = missionId ? getMission(missionId) ?? null : null;
   /** Mensagem curta depois de copiar, exportar ou importar. */
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
+    // missão pedida (prop, ou ?missao= vindo do fim de uma lição): abre na aba de missões, já começada
+    const asked = getMission(initial ?? new URLSearchParams(window.location.search).get('missao') ?? '');
+    if (asked && list.includes(asked)) {
+      setTab('missoes');
+      startMission(asked);
+      return;
+    }
+    // páginas públicas: começa limpo, sem a topologia montada no app
+    if (only) {
+      startMission(list[0]);
+      return;
+    }
     // link compartilhado (#t=…) tem prioridade sobre a topologia guardada neste navegador
     const shared = decodeScenario(window.location.hash);
     if (shared) {
@@ -817,11 +842,15 @@ function Lab() {
   };
   const startMission = (m: Mission, scenario = m.start) => {
     const copy = structuredClone(scenario);
-    saveCustom(copy);
+    if (scenario === m.start) track('missao', `${where}:${m.id}`);
+    if (!only) saveCustom(copy);
     setCustom((c) => ({ scenario: copy, version: (c?.version ?? 0) + 1 }));
     setMissionId(m.id);
     setSelected(copy.nodes[0].id);
+    solutionShown.current = scenario === m.reference ? m.id : null;
   };
+  /** Missão em que o aluno abriu "ver uma solução": o desafio da semana não conta esse resultado. */
+  const solutionShown = useRef<string | null>(null);
   const stopEditing = () => {
     setMissionId(null);
     saveCustom(null);
@@ -833,7 +862,7 @@ function Lab() {
 
   return (
     <div className="lab">
-      <div className="segmented lab__tabs" role="radiogroup" aria-label={t.open}>
+      <div className="segmented lab__tabs" role="radiogroup" aria-label={t.open} hidden={!!only}>
         <button type="button" role="radio" aria-checked={tab === 'modelos'} className={tab === 'modelos' ? 'is-on' : ''} onClick={() => setTab('modelos')}>
           {t.presets}
         </button>
@@ -841,7 +870,7 @@ function Lab() {
           {t.missions}
         </button>
       </div>
-      {tab === 'missoes' && <MissionList active={missionId} onStart={(m) => startMission(m)} />}
+      {tab === 'missoes' && list.length > 1 && <MissionList missions={list} active={missionId} onStart={(m) => startMission(m)} />}
       <div className="lab__presets" role="tablist" aria-label={t.topologies} hidden={tab !== 'modelos'}>
         {PRESETS.map((p) => (
           <button
@@ -889,7 +918,7 @@ function Lab() {
               <button type="button" className="iconbtn" onClick={() => setRuns((r) => r + 1)} title={t.restart}>
                 <Icon name="reset" size={15} />
               </button>
-              {custom ? (
+              {only ? null : custom ? (
                 <button type="button" className="btn btn--sm" onClick={stopEditing}>
                   {t.backToPresets}
                 </button>
@@ -902,7 +931,7 @@ function Lab() {
           </div>
           {custom && (
             <div className="builder" role="toolbar" aria-label={t.addAria}>
-              <span className="builder__share">
+              <span className="builder__share" hidden={!!only}>
                 <button type="button" className="btn btn--sm" onClick={copyLink}>
                   {t.copyLink}
                 </button>
@@ -941,6 +970,11 @@ function Lab() {
               mission={mission}
               snap={sim.snap}
               onSolution={() => startMission(mission, mission.reference)}
+              onSolved={(cost, sawSolution) => {
+                track('missao_ok', `${where}:${mission.id}`);
+                onSolved?.(mission, cost, sawSolution);
+              }}
+              sawSolution={solutionShown.current === mission.id}
             />
           )}
           {notice && (
@@ -1002,7 +1036,7 @@ function Lab() {
 }
 
 /** Lista de missões agrupada por nível, com um filtro (todas ou um nível só) e o placar de cada nível. */
-function MissionList({ active, onStart }: { active: string | null; onStart: (m: Mission) => void }) {
+function MissionList({ missions: MISSIONS, active, onStart }: { missions: Mission[]; active: string | null; onStart: (m: Mission) => void }) {
   const lang = useLang();
   const t = useT().lab;
   const p = useProgress();
@@ -1049,7 +1083,19 @@ function MissionList({ active, onStart }: { active: string | null; onStart: (m: 
 }
 
 /** Metas da missão ao vivo: cada condição, a estabilidade exigida e o "cumprida" salvo no navegador. */
-function MissionPanel({ mission, snap, onSolution }: { mission: Mission; snap: ReturnType<typeof useSimulation>['snap']; onSolution: () => void }) {
+function MissionPanel({
+  mission,
+  snap,
+  onSolution,
+  onSolved,
+  sawSolution,
+}: {
+  mission: Mission;
+  snap: ReturnType<typeof useSimulation>['snap'];
+  onSolution: () => void;
+  onSolved?: (cost: number, sawSolution: boolean) => void;
+  sawSolution: boolean;
+}) {
   const lang = useLang();
   const T = useT();
   const t = T.lab;
@@ -1067,6 +1113,7 @@ function MissionPanel({ mission, snap, onSolution }: { mission: Mission; snap: R
       if (h >= 1) {
         setSolved(true);
         progress.mission(mission.id);
+        onSolved?.(Math.round(snap.cost), sawSolution);
       }
     } else {
       since.current = null;

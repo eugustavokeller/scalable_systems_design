@@ -21,6 +21,8 @@ export interface Account {
   email: string | null;
   access: boolean;
   payments: boolean;
+  /** a API tem o preço por assento do plano para times (ADR 0019) */
+  teams: boolean;
   /** a API tem o login com Google configurado */
   googleLogin: boolean;
   /** e-mail listado em ADMIN_EMAILS no servidor */
@@ -31,7 +33,7 @@ export interface Account {
 }
 
 const KEY = 'dss:account';
-const INITIAL: Account = { email: null, access: false, payments: false, googleLogin: false, admin: false, profile: null, status: 'loading' };
+const INITIAL: Account = { email: null, access: false, payments: false, teams: false, googleLogin: false, admin: false, profile: null, status: 'loading' };
 let state: Account = INITIAL;
 let fetched = false;
 const subs = new Set<() => void>();
@@ -59,6 +61,7 @@ export async function refreshAccount(): Promise<Account> {
       email: j.email ?? null,
       access: !!j.access,
       payments: !!j.payments,
+      teams: !!j.teams,
       googleLogin: !!j.googleLogin,
       admin: !!j.admin,
       profile: j.profile ?? null,

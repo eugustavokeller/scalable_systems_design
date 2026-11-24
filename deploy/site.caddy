@@ -5,6 +5,12 @@ handle /api/* {
 	reverse_proxy api:8787
 }
 
+# link compartilhado do desafio da semana: a API monta a página com as tags Open Graph do resultado (ADR 0018)
+@resultado path /r/* /en/r/*
+handle @resultado {
+	reverse_proxy api:8787
+}
+
 # lições pagas completas (scripts/split-lessons.mjs): só com sessão que tem acesso
 handle /conteudo/* {
 	forward_auth api:8787 {

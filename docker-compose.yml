@@ -9,6 +9,8 @@ services:
         # obrigatórios no build (o build falha sem eles); veja deploy/env.example
         PUBLIC_PRICE_LABEL: ${PUBLIC_PRICE_LABEL:?defina PUBLIC_PRICE_LABEL no .env}
         PUBLIC_PRICE_LABEL_EN: ${PUBLIC_PRICE_LABEL_EN:-}
+        PUBLIC_TEAM_SEAT_LABEL: ${PUBLIC_TEAM_SEAT_LABEL:-}
+        PUBLIC_TEAM_SEAT_LABEL_EN: ${PUBLIC_TEAM_SEAT_LABEL_EN:-}
         PUBLIC_AUTHOR_BIO_EN: ${PUBLIC_AUTHOR_BIO_EN:-}
         PUBLIC_SUPPORT_EMAIL: ${PUBLIC_SUPPORT_EMAIL:?defina PUBLIC_SUPPORT_EMAIL no .env}
         PUBLIC_SELLER_NAME: ${PUBLIC_SELLER_NAME:?defina PUBLIC_SELLER_NAME no .env}

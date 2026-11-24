@@ -5,14 +5,19 @@ import Faq from '../components/Faq.astro';
 import Author from '../components/Author.astro';
 import PriceSection from '../components/PriceSection.astro';
 import Ico from '../components/Ico.astro';
+import Lab from '../components/Lab.tsx';
 import '../styles/home.css';
+import '../styles/growth.css';
+import { PUBLIC_MISSIONS } from '../course/practice';
+import { growth } from '../i18n/growth';
 import { chaptersIn, lessonsIn, lessonsOf } from '../course/curriculum';
 import { PAYWALL, priceLabel, isFreeLesson } from '../lib/paywall';
 import { REFUND_DAYS } from '../lib/site';
-import { dict, hoursOf, langOf, lessonPath, signinPath } from '../i18n';
+import { dict, hoursOf, langOf, lessonPath, path, signinPath } from '../i18n';
 
 const lang = langOf(Astro.url.pathname);
 const t = dict(lang);
+const g = growth(lang).homeMissions;
 const LESSONS = lessonsIn(lang);
 const PRICE_LABEL = priceLabel(lang);
 const totalMin = LESSONS.reduce((s, l) => s + l.minutes, 0);
@@ -102,6 +107,23 @@ const num = (slug: string) => String(LESSONS.findIndex((l) => l.slug === slug) +
     </div>
   </section>
 
+  <section class="home-missions" id="missoes" aria-labelledby="missoes-title">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">{g.eyebrow}</p>
+        <h2 id="missoes-title">{g.title}</h2>
+        <p>{g.lead}</p>
+      </div>
+    </div>
+    <Lab client:visible lang={lang} where="publica" missions={PUBLIC_MISSIONS} />
+    <p class="muted home-missions__note">{g.note}</p>
+    <div class="home-missions__links">
+      <a class="btn btn--primary" href={enter(first.slug)}>{t.home.ctaFree} <Ico name="arrow" size={16} /></a>
+      <a class="btn" href={path(lang, 'challenge')}>{g.challenge}</a>
+      <a class="btn" href={path(lang, 'interview')}>{growth(lang).interview.eyebrow}</a>
+    </div>
+  </section>
+
   <PriceSection />
 
   <section class="course" id="programa" aria-labelledby="curso-title">
@@ -161,3 +183,9 @@ const num = (slug: string) => String(LESSONS.findIndex((l) => l.slug === slug) +
   <Faq />
   <Author />
 </Site>
+
+<script>
+  // funil (ADR 0018): uma visita na landing por aba e por dia; sem cookie
+  import { track } from '../lib/track';
+  track('landing', document.documentElement.lang.startsWith('en') ? 'en' : 'pt');
+</script>

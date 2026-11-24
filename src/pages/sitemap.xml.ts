@@ -7,7 +7,7 @@ import { HTML_LANG, LANGS, X_DEFAULT, path, type RouteKey } from '@/i18n';
  * e as páginas dele levam noindex. A landing lista o programa inteiro, que é o que pode ser indexado.
  * Cada página aparece em cada idioma, com as versões dos outros idiomas (hreflang).
  */
-const PAGES: RouteKey[] = ['home', ...(PAYWALL ? (['buy'] as RouteKey[]) : []), 'terms', 'privacy', 'refund'];
+const PAGES: RouteKey[] = ['home', 'interview', 'challenge', ...(PAYWALL ? (['buy'] as RouteKey[]) : []), 'terms', 'privacy', 'refund'];
 
 export const GET: APIRoute = ({ site }) => {
   const base = site!.href.replace(/\/$/, '');

@@ -1,0 +1,146 @@
+---
+/**
+ * Trilha "Entrevista de system design" (ADR 0018): página pública e indexável, com as 56 lições e as
+ * 10 missões em 14 dias. Lições abrem no app (login e volta); as missões públicas abrem na landing.
+ */
+import Site from '../layouts/Site.astro';
+import Ico from '../components/Ico.astro';
+import '../styles/growth.css';
+import { lessonsIn } from '../course/curriculum';
+import { getMission } from '../course/missions';
+import { INTERVIEW_DAYS, INTERVIEW_FAQ } from '../course/interview';
+import { PUBLIC_MISSIONS } from '../course/practice';
+import { growth } from '../i18n/growth';
+import { label } from '../i18n/labels';
+import { BRAND, hoursOf, langOf, lessonPath, path, signinPath } from '../i18n';
+import { PAYWALL, isFreeLesson } from '../lib/paywall';
+
+const lang = langOf(Astro.url.pathname);
+const g = growth(lang).interview;
+const bySlug = new Map(lessonsIn(lang).map((l) => [l.slug, l]));
+const lessonsCount = INTERVIEW_DAYS.reduce((n, d) => n + d.lessons.length, 0);
+const missionIds = [...new Set(INTERVIEW_DAYS.flatMap((d) => d.missions))];
+const totalMin = INTERVIEW_DAYS.flatMap((d) => d.lessons).reduce((n, s) => n + (bySlug.get(s)?.minutes ?? 0), 0);
+const enter = (slug: string) => signinPath(lang, lessonPath(lang, slug));
+const missionHref = (id: string) => (PUBLIC_MISSIONS.includes(id) ? `${path(lang, 'home')}#missoes` : signinPath(lang, `${path(lang, 'lab')}?missao=${id}`));
+const weeks = [INTERVIEW_DAYS.slice(0, 7), INTERVIEW_DAYS.slice(7)];
+const site = Astro.site!.href.replace(/\/$/, '');
+
+const jsonLd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'Course',
+    name: g.title,
+    description: g.description,
+    inLanguage: lang === 'en' ? 'en' : 'pt-BR',
+    url: `${site}${path(lang, 'interview')}`,
+    provider: { '@type': 'Organization', name: BRAND[lang], url: `${site}${path(lang, 'home')}` },
+    hasCourseInstance: { '@type': 'CourseInstance', courseMode: 'online', courseWorkload: `PT${Math.round(totalMin / 60)}H` },
+    syllabusSections: INTERVIEW_DAYS.map((d) => ({ '@type': 'Syllabus', name: `${g.day(d.day)}: ${d.title[lang]}`, description: d.focus[lang] })),
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: INTERVIEW_FAQ.map((f) => ({ '@type': 'Question', name: f.q[lang], acceptedAnswer: { '@type': 'Answer', text: f.a[lang] } })),
+  },
+];
+---
+
+<Site title={g.title} description={g.description} image={lang === 'en' ? '/og/interview-en.jpg' : '/og/entrevista.jpg'}>
+  <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+  <header class="interview-hero">
+    <p class="eyebrow">{g.eyebrow}</p>
+    <h1 class="h1">{g.h1a}<span class="grad">{g.h1b}</span></h1>
+    <p class="lead">{g.lead}</p>
+    <p class="interview-hero__stats">{g.stats(lessonsCount, missionIds.length, hoursOf(lang, totalMin))}</p>
+    <div class="hero__cta">
+      <a class="btn btn--primary btn--lg" href={enter(INTERVIEW_DAYS[0].lessons[0])}>{g.start} <Ico name="arrow" size={16} /></a>
+      <a class="btn btn--lg" href="#dias">{g.seeDays}</a>
+    </div>
+  </header>
+
+  <div id="dias">
+    {
+      weeks.map((days, wi) => (
+        <section class="interview-week" aria-labelledby={`semana-${wi + 1}`}>
+          <header class="section-head">
+            <div>
+              <h2 id={`semana-${wi + 1}`}>{g.week(wi + 1)}</h2>
+              <p>{g.weekBlurb[wi]}</p>
+            </div>
+          </header>
+          <ol class="interview-days">
+            {days.map((d) => {
+              const ls = d.lessons.map((s) => bySlug.get(s)).filter((l) => !!l);
+              return (
+                <li class="card interview-day" id={`dia-${d.day}`}>
+                  <header>
+                    <span class="interview-day__num">{g.day(d.day)}</span>
+                    <h3>{d.title[lang]}</h3>
+                    <span class="chip">{g.minutes(ls.reduce((n, l) => n + l.minutes, 0))}</span>
+                  </header>
+                  <p>{d.focus[lang]}</p>
+                  <div class="interview-day__cols">
+                    <div>
+                      <h4>{g.lessonsTitle}</h4>
+                      <ul>
+                        {ls.map((l) => (
+                          <li>
+                            <a href={enter(l.slug)}>{l.title}</a>
+                            {PAYWALL && isFreeLesson(l.slug) && <span class="chip chip--accent">{g.free}</span>}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div>
+                      <h4>{g.missionsTitle}</h4>
+                      <ul>
+                        {d.missions.map((id) => {
+                          const m = getMission(id)!;
+                          return (
+                            <li>
+                              <a href={missionHref(id)}>{label(m.title, lang)}</a>
+                              {PUBLIC_MISSIONS.includes(id) && <span class="chip chip--accent">{g.publicMission}</span>}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  </div>
+                  <p class="interview-day__drill">
+                    <b>{g.drill}:</b> {d.drill[lang]}
+                  </p>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      ))
+    }
+  </div>
+
+  <section class="faq interview-faq" aria-labelledby="faq-entrevista">
+    <h2 class="h2" id="faq-entrevista">{g.faqTitle}</h2>
+    <div class="faq__list">
+      {
+        INTERVIEW_FAQ.map((f) => (
+          <details class="faq__item">
+            <summary>{f.q[lang]}</summary>
+            <p>{f.a[lang]}</p>
+          </details>
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="card interview-cta">
+    <h2 class="h3">{g.cta}</h2>
+    <p class="muted">{g.ctaLead}</p>
+    <a class="btn btn--primary btn--lg" href={enter(INTERVIEW_DAYS[0].lessons[0])}>{g.start} <Ico name="arrow" size={16} /></a>
+  </section>
+</Site>
+
+<script>
+  import { track } from '../lib/track';
+  track('entrevista', document.documentElement.lang.startsWith('en') ? 'en' : 'pt');
+</script>

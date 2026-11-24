@@ -39,6 +39,9 @@ export const ROUTES = {
   progress: { pt: '/progresso', en: '/en/progress' },
   certificate: { pt: '/certificado', en: '/en/certificate' },
   account: { pt: '/conta', en: '/en/account' },
+  /** públicas de aquisição (ADR 0018) */
+  challenge: { pt: '/desafio', en: '/en/challenge' },
+  interview: { pt: '/entrevista-system-design', en: '/en/system-design-interview' },
   /** prefixo das lições: /licoes/<slug> */
   lessons: { pt: '/licoes', en: '/en/lessons' },
 } as const satisfies Record<string, Record<Lang, string>>;

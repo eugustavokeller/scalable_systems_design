@@ -19,6 +19,7 @@ import { LESSONS } from '../course/curriculum';
 import { PAYWALL } from '../lib/paywall';
 import { SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../lib/site';
 import LangSwitch from '../components/LangSwitch.astro';
+import { growth } from '../i18n/growth';
 import { HTML_LANG, dict, langOf, lessonPath, path, signinPath, translatePath } from '../i18n';
 
 interface Props {
@@ -121,6 +122,8 @@ const start = signinPath(lang, lessonPath(lang, LESSONS[0].slug));
           <div class="footer__inner footer__legal">
             <nav aria-label={t.nav.policies}>
               {PAYWALL && <a href={path(lang, 'buy')}>{t.nav.fullCourse}</a>}
+              <a href={path(lang, 'interview')}>{growth(lang).interview.eyebrow}</a>
+              <a href={path(lang, 'challenge')}>{growth(lang).challenge.title}</a>
               <a href={path(lang, 'terms')}>{t.nav.terms}</a>
               <a href={path(lang, 'privacy')}>{t.nav.privacy}</a>
               <a href={path(lang, 'refund')}>{t.nav.refund}</a>

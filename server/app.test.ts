@@ -16,8 +16,9 @@ let checkouts: Map<string, CheckoutInfo>;
 let nextEvent: PaymentEvent | Error;
 
 const fakePayments: Payments = {
-  async createCheckout({ email }) {
-    return { url: `https://checkout.test/?email=${email ?? ''}` };
+  teams: true,
+  async createCheckout({ email, seats }) {
+    return { url: `https://checkout.test/?email=${email ?? ''}${seats ? `&seats=${seats}` : ''}` };
   },
   async getCheckout(id) {
     const c = checkouts.get(id);
@@ -41,7 +42,7 @@ let cache: Cache;
 async function freshStores() {
   if (PG) {
     db ??= await openDb(PG);
-    await db.run('truncate users, login_tokens, login_links, sessions, purchases, suggestions, stripe_events, progress restart identity cascade');
+    await db.run('truncate users, login_tokens, login_links, sessions, purchases, suggestions, stripe_events, progress, events, teams, team_members restart identity cascade');
   } else {
     db = await openDb(':memory:');
   }
@@ -304,6 +305,111 @@ describe('sugestões e painel', () => {
     expect((await post(`/api/admin/sugestoes/${r.suggestions[0].id}`, { status: 'feita' }, auth)).status).toBe(200);
     expect((await post('/api/admin/sugestoes/999', { status: 'feita' }, auth)).status).toBe(404);
     expect((await (await get('/api/admin/resumo', auth)).json()).suggestionsOpen).toBe(0);
+  });
+});
+
+describe('analytics próprio e funil (ADR 0018)', () => {
+  it('grava eventos sem cookie, uma vez por visita e dia, e o painel monta o funil', async () => {
+    const auth = { authorization: `Bearer ${ADMIN}` };
+    for (const v of ['visitaum1', 'visitaum1', 'visitadois2', 'visitatres3']) expect((await post('/api/evento', { e: 'landing', ref: 'pt', v })).status).toBe(204);
+    await post('/api/evento', { e: 'missao', ref: 'publica:mil-rps', v: 'visitaum1' });
+    // nomes fora da lista e eventos que só a API grava são recusados
+    expect((await post('/api/evento', { e: 'qualquer', v: 'visitaum1' })).status).toBe(400);
+    expect((await post('/api/evento', { e: 'checkout', v: 'visitaum1' })).status).toBe(400);
+    // referência estranha vira vazia em vez de entrar no banco
+    await post('/api/evento', { e: 'paywall', ref: '<script>', v: 'visitaum1' });
+    expect(await flag("select ref = '' from events where name = 'paywall'")).toBe(true);
+    // conta nova, checkout aberto (gravado pela API) e compra
+    const c = await loginAs('funil@e.co');
+    await post('/api/checkout', { v: 'visitaum1' }, { cookie: c });
+    checkouts.set('cs_f', paid('cs_f', 'funil@e.co'));
+    await get('/api/checkout/sucesso?session_id=cs_f');
+    await post('/api/progresso', { data: { v: 1, seen: { cache: 3, filas: 0 }, done: { cache: true }, challenges: {}, quiz: {} } }, { cookie: c });
+
+    expect((await get('/api/admin/funil')).status).toBe(401);
+    const f = await (await get('/api/admin/funil?dias=7', auth)).json();
+    expect(f.funnel.map((x: { n: number }) => x.n)).toEqual([3, 1, 1, 1, 1]);
+    expect(f.lessons.cache).toEqual({ started: 1, done: 1, steps: { 3: 1 } });
+    expect(f.lessons.filas).toMatchObject({ started: 1, done: 0 });
+  });
+});
+
+describe('plano para times (ADR 0019)', () => {
+  const teamPaid = (id: string, email: string, seats: number, pi = 'pi_t'): CheckoutInfo => ({ ...paid(id, email, pi), product: 'time', seats, amount: 2900 * seats, currency: 'usd' });
+
+  it('checkout do time exige de 3 a 200 assentos e passa a quantidade ao Stripe', async () => {
+    expect((await post('/api/checkout', { plan: 'time', seats: 2 })).status).toBe(400);
+    expect((await post('/api/checkout', { plan: 'time', seats: 201 })).status).toBe(400);
+    expect((await (await post('/api/checkout', { plan: 'time', seats: 5 })).json()).url).toContain('seats=5');
+  });
+
+  it('quem compra vira dono, convida, remove e o reembolso leva o time junto', async () => {
+    checkouts.set('cs_t', teamPaid('cs_t', 'dona@empresa.co', 3));
+    const r = await get('/api/checkout/sucesso?session_id=cs_t');
+    const dona = cookieOf(r);
+    expect(await (await get('/api/me', { cookie: dona })).json()).toMatchObject({ access: true, teams: true });
+    let t = (await (await get('/api/time', { cookie: dona })).json()).team;
+    expect(t).toMatchObject({ seats: 3, used: 1, members: [{ email: 'dona@empresa.co', you: true }] });
+
+    // convites: e-mails repetidos e inválidos são ignorados; cada um recebe o link e já tem acesso
+    mails = [];
+    const inv = await (await post('/api/time/convites', { emails: 'Ana@Empresa.co, ana@empresa.co\nbeto@empresa.co, nao-e-email' }, { cookie: dona })).json();
+    expect(inv.added).toBe(2);
+    expect(inv.team.used).toBe(3);
+    expect(mails.map((m) => m.to).sort()).toEqual(['ana@empresa.co', 'beto@empresa.co']);
+    expect(await flag("select paid_at is not null and revoked_at is null and access_source = 'time' from users where email = ?", 'ana@empresa.co')).toBe(true);
+    const ana = cookieOf(await useLink(tokenFor('ana@empresa.co')));
+    expect(await (await get('/api/me', { cookie: ana })).json()).toMatchObject({ access: true });
+
+    // sem assento sobrando; quem não é dono não administra
+    expect((await post('/api/time/convites', { emails: 'caio@empresa.co' }, { cookie: dona })).status).toBe(409);
+    expect((await post('/api/time/convites', { emails: 'caio@empresa.co' }, { cookie: ana })).status).toBe(403);
+    expect((await (await get('/api/time', { cookie: ana })).json()).team).toBeNull();
+
+    // remover libera o assento e tira o acesso de quem não comprou
+    t = (await (await post('/api/time/remover', { email: 'beto@empresa.co' }, { cookie: dona })).json()).team;
+    expect(t.used).toBe(2);
+    expect(await flag('select revoked_at is not null from users where email = ?', 'beto@empresa.co')).toBe(true);
+    expect((await post('/api/time/remover', { email: 'beto@empresa.co' }, { cookie: dona })).status).toBe(404);
+
+    // quem tem compra individual mantém o acesso ao sair do time
+    checkouts.set('cs_i', paid('cs_i', 'caio@empresa.co', 'pi_i'));
+    await get('/api/checkout/sucesso?session_id=cs_i');
+    await post('/api/time/convites', { emails: 'caio@empresa.co' }, { cookie: dona });
+    await post('/api/time/remover', { email: 'caio@empresa.co' }, { cookie: dona });
+    expect(await flag('select revoked_at is null from users where email = ?', 'caio@empresa.co')).toBe(true);
+
+    // reembolso da compra do time: dona e membros perdem o acesso; contestação ganha devolve
+    nextEvent = { eventId: 'evt_r', type: 'refunded', paymentIntent: 'pi_t' };
+    await post('/api/stripe/webhook', {}, { 'stripe-signature': 'ok' });
+    expect(await flag('select count(*) = 2 from users where revoked_at is not null and email in (?, ?)', 'dona@empresa.co', 'ana@empresa.co')).toBe(true);
+    expect(await flag('select revoked_at is null from users where email = ?', 'caio@empresa.co')).toBe(true);
+  });
+
+  it('contestação suspende o time e a vitória na disputa devolve os assentos', async () => {
+    checkouts.set('cs_d', teamPaid('cs_d', 'chefe2@empresa.co', 3, 'pi_d'));
+    const dono = cookieOf(await get('/api/checkout/sucesso?session_id=cs_d'));
+    await post('/api/time/convites', { emails: 'dev@empresa.co' }, { cookie: dono });
+    nextEvent = { eventId: 'evt_d1', type: 'disputed', paymentIntent: 'pi_d' };
+    await post('/api/stripe/webhook', {}, { 'stripe-signature': 'ok' });
+    expect(await flag('select revoked_at is not null from users where email = ?', 'dev@empresa.co')).toBe(true);
+    nextEvent = { eventId: 'evt_d2', type: 'dispute_won', paymentIntent: 'pi_d' };
+    await post('/api/stripe/webhook', {}, { 'stripe-signature': 'ok' });
+    expect(await flag('select revoked_at is null from users where email = ?', 'dev@empresa.co')).toBe(true);
+  });
+});
+
+describe('link do desafio da semana', () => {
+  it('responde a página com as tags do resultado e conta a visita; caminho inválido volta ao desafio', async () => {
+    const r = await get('/en/r/2026-W48/mil-rps/840');
+    expect(r.status).toBe(200);
+    const html = await r.text();
+    expect(html).toContain('I solved this week’s challenge for US$ 840');
+    expect(html).toContain('https://site.test/og/challenge-mil-rps.jpg');
+    expect(await flag("select count(*) = 1 from events where name = 'desafio_visto' and ref = 'mil-rps'")).toBe(true);
+    const bad = await get('/r/2026-W48/<x>/840');
+    expect(bad.status).toBe(303);
+    expect(bad.headers.get('location')).toBe('/desafio');
   });
 });
 

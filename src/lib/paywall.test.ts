@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FREE_LESSONS, PREVIEW_STEPS, stepLocked } from './paywall';
+import { FREE_LESSONS, PREVIEW_STEPS, seatPricing, stepLocked } from './paywall';
 import { LESSONS } from '@/course/curriculum';
 
 describe('acesso pago', () => {
@@ -23,5 +23,14 @@ describe('acesso pago', () => {
   });
   it('toda lição paga tem mais passos que a prévia (senão a prévia entregaria a lição inteira)', () => {
     for (const l of LESSONS) expect(l.steps.length, l.slug).toBeGreaterThan(PREVIEW_STEPS);
+  });
+});
+
+describe('preço do plano para times', () => {
+  it('multiplica o número do rótulo e mantém a moeda', () => {
+    expect(seatPricing('US$ 29', 'en').total(10)).toBe('US$ 290');
+    expect(seatPricing('R$ 149,90', 'pt').total(5)).toBe('R$ 749,50');
+    expect(seatPricing('R$ 1.490', 'pt').total(2)).toBe('R$ 2.980');
+    expect(seatPricing('grátis', 'pt').total(3)).toBe('3 × grátis');
   });
 });

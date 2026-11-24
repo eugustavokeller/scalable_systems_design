@@ -4,12 +4,13 @@ import AdminPanel from '../components/AdminPanel.tsx';
 import { LESSONS } from '../course/curriculum';
 
 const titles = Object.fromEntries(LESSONS.map((l) => [l.slug, l.title]));
+const lessons = LESSONS.map((l) => ({ slug: l.slug, title: l.title, steps: l.steps.length }));
 ---
 
-<Admin title="Painel de gestão" description="Vendas e sugestões dos alunos.">
+<Admin title="Painel de gestão" description="Funil, vendas e sugestões dos alunos.">
   <header class="page-head">
     <p class="eyebrow">Visão geral</p>
-    <h1 class="h2">Vendas, acessos e sugestões</h1>
+    <h1 class="h2">Funil, vendas, acessos e sugestões</h1>
   </header>
-  <AdminPanel client:load titles={titles} />
+  <AdminPanel client:load titles={titles} lessons={lessons} />
 </Admin>

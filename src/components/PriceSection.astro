@@ -1,5 +1,6 @@
 ---
-import { PAYWALL, priceLabel } from '../lib/paywall';
+import { PAYWALL, TEAM_MIN_SEATS, priceLabel, teamSeat } from '../lib/paywall';
+import { growth } from '../i18n/growth';
 import { REFUND_DAYS } from '../lib/site';
 import { chaptersIn, lessonsIn, lessonsOf } from '../course/curriculum';
 import { dict, hoursOf, langOf, lessonPath, path, signinPath } from '../i18n';
@@ -10,6 +11,8 @@ const LESSONS = lessonsIn(lang);
 const hours = hoursOf(lang, LESSONS.reduce((s, l) => s + l.minutes, 0));
 const challenges = LESSONS.reduce((s, l) => s + l.steps.filter((x) => x.challenge || x.lockedChallenge).length, 0);
 const chapters = chaptersIn(lang).filter((c) => lessonsOf(c.id).length);
+const seat = teamSeat(lang);
+const g = growth(lang).team;
 ---
 
 {
@@ -40,6 +43,11 @@ const chapters = chaptersIn(lang).filter((c) => lessonsOf(c.id).length);
         <a class="pricing__free" href={signinPath(lang, lessonPath(lang, LESSONS[0].slug))}>
           {t.price.orFree}
         </a>
+        {seat && (
+          <a class="pricing__free" href={`${path(lang, 'buy')}#times`}>
+            {g.eyebrow}: {g.perSeat(seat.label)} · {g.min(TEAM_MIN_SEATS)}
+          </a>
+        )}
       </div>
     </section>
   )

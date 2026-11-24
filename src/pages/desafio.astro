@@ -1,0 +1,18 @@
+---
+import Site from '../layouts/Site.astro';
+import WeeklyChallenge from '../components/WeeklyChallenge.tsx';
+import '../styles/growth.css';
+import { growth } from '../i18n/growth';
+import { langOf } from '../i18n';
+
+const lang = langOf(Astro.url.pathname);
+const g = growth(lang).challenge;
+---
+
+<Site title={g.title} description={g.description} image={lang === 'en' ? '/og/challenge-en.jpg' : '/og/desafio.jpg'}>
+  <header class="page-head">
+    <h1 class="h2">{g.h1}</h1>
+    <p class="lead">{g.lead}</p>
+  </header>
+  <WeeklyChallenge client:load lang={lang} />
+</Site>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/account';
+import AdminFunnel, { type LessonInfo } from './AdminFunnel';
 
 interface Suggestion {
   id: number;
@@ -30,7 +31,7 @@ const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle:
  * Painel de gestão: vendas e sugestões dos alunos. Acesso pela sessão de um e-mail de ADMIN_EMAILS:
  * o Caddy só entrega a página a quem é admin e cada /api/admin/* checa de novo (401 sem sessão, 403 sem ser admin).
  */
-export default function AdminPanel({ titles }: { titles: Record<string, string> }) {
+export default function AdminPanel({ titles, lessons }: { titles: Record<string, string>; lessons: LessonInfo[] }) {
   const [data, setData] = useState<Summary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
@@ -104,6 +105,8 @@ export default function AdminPanel({ titles }: { titles: Record<string, string> 
           <dd>{data.suggestionsOpen}</dd>
         </div>
       </dl>
+
+      <AdminFunnel lessons={lessons} />
 
       <section className="admin__section" aria-labelledby="adm-sug">
         <header>

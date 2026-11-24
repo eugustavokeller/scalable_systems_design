@@ -96,3 +96,44 @@
     display: none;
   }
 }
+
+/* funil (AdminFunnel.tsx): uma barra por etapa, largura relativa à primeira */
+.funnel {
+  display: grid;
+  gap: var(--s-2);
+  margin: var(--s-4) 0 var(--s-2);
+  padding: 0;
+  list-style: none;
+}
+.funnel__step {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.funnel__bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent-soft);
+  z-index: 0;
+}
+.funnel__step > :not(.funnel__bar) {
+  position: relative;
+}
+.funnel__step b {
+  min-width: 5ch;
+  font: 600 var(--text-lg) / 1 var(--font-mono);
+}
+.funnel__step small {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.admin__sub {
+  margin: var(--s-6) 0 var(--s-2);
+  font-size: var(--text-md);
+}

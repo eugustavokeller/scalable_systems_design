@@ -5,6 +5,10 @@
  *
  *   npm run build && node scripts/og-images.mjs
  *
+ * Só as páginas de aquisição (desafio da semana, uma por missão, e a trilha de entrevista), sem build:
+ *
+ *   node scripts/og-images.mjs --aquisicao
+ *
  * Usa o Chromium do Playwright (PW_CHROMIUM_PATH, se o baixado não servir). As imagens são commitadas:
  * o build do Docker não precisa de navegador. Rode de novo quando entrar ou mudar uma lição.
  */
@@ -16,7 +20,8 @@ import { chromium } from '@playwright/test';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
 const out = join(root, 'public/og');
-if (!existsSync(join(dist, 'index.html'))) throw new Error('og-images: rode `npm run build` antes.');
+const ACQ = process.argv.includes('--aquisicao');
+if (!ACQ && !existsSync(join(dist, 'index.html'))) throw new Error('og-images: rode `npm run build` antes.');
 mkdirSync(out, { recursive: true });
 
 const hues = Object.fromEntries([...readFileSync(join(root, 'src/styles/tokens.css'), 'utf8').matchAll(/--(hue-[a-z]+):\s*(#[0-9a-f]+)/g)].map((m) => [m[1], m[2]]));
@@ -40,7 +45,35 @@ const pages = [
     text: 'Cada lição é uma simulação ao vivo: filas, réplicas, cache e falhas reagindo aos seus parâmetros.',
   },
 ];
-for (const slug of readdirSync(join(dist, 'licoes'))) {
+// páginas de aquisição (ADR 0018): títulos das missões vêm da API (server/challenges.ts, conferidos por teste)
+const { CHALLENGE_TITLES } = await import('../server/challenges.ts');
+const EN = { brand: 'Break the Systems', pill: '● live simulation' };
+const acq = [
+  { file: 'desafio', color: LIME, kicker: 'Desafio da semana', title: 'Cumpra as metas. Gaste menos.', text: 'Uma missão de arquitetura por semana, numa simulação ao vivo. Quanto custa a sua solução?' },
+  { file: 'challenge-en', color: LIME, kicker: 'Weekly challenge', title: 'Meet the goals. Spend less.', text: 'One architecture mission per week, in a live simulation. What does your solution cost?', ...EN },
+  {
+    file: 'entrevista',
+    color: hues['hue-violet'] ?? LIME,
+    kicker: 'Trilha de entrevista',
+    title: 'Entrevista de system design em 2 semanas',
+    text: '56 lições com simulação ao vivo, 10 missões de arquitetura e uma pergunta de entrevista por dia.',
+  },
+  {
+    file: 'interview-en',
+    color: hues['hue-violet'] ?? LIME,
+    kicker: 'Interview track',
+    title: 'System design interview in 2 weeks',
+    text: '56 lessons with live simulations, 10 architecture missions and one interview question per day.',
+    ...EN,
+  },
+  ...Object.entries(CHALLENGE_TITLES).flatMap(([id, t]) => [
+    { file: `desafio-${id}`, color: LIME, kicker: 'Desafio da semana', title: t.pt, text: 'Cumpri as metas desta missão numa simulação ao vivo. Consegue gastar menos que eu?' },
+    { file: `challenge-${id}`, color: LIME, kicker: 'Weekly challenge', title: t.en, text: 'I met this mission’s goals in a live simulation. Can you spend less than me?', ...EN },
+  ]),
+];
+if (ACQ) pages.length = 0;
+pages.push(...acq);
+for (const slug of ACQ ? [] : readdirSync(join(dist, 'licoes'))) {
   const f = join(dist, 'licoes', slug, 'index.html');
   if (!existsSync(f)) continue;
   const html = readFileSync(f, 'utf8');
@@ -75,8 +108,8 @@ const page = (p) => `<!doctype html><html><head><meta charset="utf-8"><style>${F
   <p>${esc(p.text)}</p>
   <div class="foot">
     <span class="mark"><svg width="28" height="28" viewBox="0 0 32 32"><circle cx="8" cy="16" r="3.6" fill="currentColor"/><circle cx="24" cy="8" r="3.6" fill="currentColor"/><circle cx="24" cy="24" r="3.6" fill="currentColor"/><path d="M11 14.5l9.5-5M11 17.5l9.5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></span>
-    <span>Sistemas que Escalam<small>SYSTEM DESIGN</small></span>
-    <span class="pill">● simulação ao vivo</span>
+    <span>${esc(p.brand ?? 'Sistemas que Escalam')}<small>SYSTEM DESIGN</small></span>
+    <span class="pill">${esc(p.pill ?? '● simulação ao vivo')}</span>
   </div>
 </div></body></html>`;
 

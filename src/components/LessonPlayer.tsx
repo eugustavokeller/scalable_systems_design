@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { chaptersIn, getLesson, lessonsIn, neighbors } from '@/course/curriculum';
 import { decimal, dict, lessonPath, path, type Lang } from '@/i18n';
+import { growth } from '@/i18n/growth';
+import { label } from '@/i18n/labels';
+import { missionForLesson } from '@/course/practice';
 import { withLang, useLang } from '@/i18n/react';
 import { playerHoldMs, type Challenge, type Lesson, type StepKind } from '@/course/types';
 import { progress, useProgress } from '@/lib/progress';
@@ -8,8 +11,9 @@ import { useAccount } from '@/lib/account';
 import { PAYWALL, PREVIEW_STEPS, stepLocked } from '@/lib/paywall';
 import { computeGame, gameDelta } from '@/lib/gamification';
 import { toLessonInfo } from '@/lib/lessonInfo';
-import { MISSIONS } from '@/course/missions';
+import { MISSIONS, getMission } from '@/course/missions';
 import '@/styles/game.css';
+import '@/styles/growth.css';
 
 const gameNow = (lang: Lang) =>
   computeGame(progress.get(), lessonsIn(lang).map(toLessonInfo), {
@@ -206,7 +210,7 @@ function LessonPlayer({ slug }: { slug: string }) {
   const showPaywall = locked && !(account.status === 'loading' || loadingFull);
   useEffect(() => {
     if (!showPaywall) return;
-    track('paywall visto', { licao: slug });
+    track('paywall', slug);
     document.getElementById('paywall-title')?.focus({ preventScroll: true });
   }, [showPaywall, slug]);
 
@@ -334,6 +338,7 @@ function LessonPlayer({ slug }: { slug: string }) {
               </div>
             </div>
           )}
+          <Practice slug={slug} lang={lang} />
         </section>
       ) : (
         <div className="player__grid">
@@ -495,3 +500,24 @@ function LessonPlayer({ slug }: { slug: string }) {
 }
 
 export default withLang(LessonPlayer);
+
+/** Fim da lição: a missão do Laboratório que aplica o que a lição ensinou (ADR 0018). */
+function Practice({ slug, lang }: { slug: string; lang: Lang }) {
+  const g = growth(lang).practice;
+  const id = missionForLesson(slug);
+  const m = id ? getMission(id) : undefined;
+  return (
+    <aside className="practice" aria-label={g.title}>
+      <span className="icon-tile">
+        <Icon name="flask" size={18} />
+      </span>
+      <div>
+        <b>{g.title}</b>
+        <p>{m ? g.text(label(m.title, lang)) : g.generic}</p>
+      </div>
+      <a className="btn btn--primary" href={m ? `${path(lang, 'lab')}?missao=${m.id}` : path(lang, 'lab')}>
+        {m ? g.go : g.goLab} <Icon name="right" size={16} />
+      </a>
+    </aside>
+  );
+}

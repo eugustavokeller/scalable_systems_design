@@ -10,7 +10,15 @@ const env = process.env;
 const baseUrl = (env.SITE_URL ?? 'http://localhost:4321').replace(/\/$/, '');
 const payments =
   env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRICE_ID
-    ? stripePayments({ secretKey: env.STRIPE_SECRET_KEY, webhookSecret: env.STRIPE_WEBHOOK_SECRET, priceId: env.STRIPE_PRICE_ID, priceIdEn: env.STRIPE_PRICE_ID_EN || null })
+    ? stripePayments({
+        secretKey: env.STRIPE_SECRET_KEY,
+        webhookSecret: env.STRIPE_WEBHOOK_SECRET,
+        priceId: env.STRIPE_PRICE_ID,
+        priceIdEn: env.STRIPE_PRICE_ID_EN || null,
+        // plano para times (ADR 0019): preço POR ASSENTO
+        teamPriceId: env.STRIPE_TEAM_PRICE_ID || null,
+        teamPriceIdEn: env.STRIPE_TEAM_PRICE_ID_EN || null,
+      })
     : null;
 
 // sem Docker: SQLite em data/app.db e cache em memória. No Docker: Postgres e Redis (ADR 0010).

@@ -42,6 +42,13 @@ export const ERRORS_EN: Record<string, string> = {
   'Status inválido.': 'Invalid status.',
   'Sugestão não encontrada.': 'Suggestion not found.',
   'Não encontrado.': 'Not found.',
+  'Evento inválido.': 'Invalid event.',
+  'Planos para times ainda não configurados.': 'Team plans are not set up yet.',
+  'Escolha de 3 a 200 assentos.': 'Choose between 3 and 200 seats.',
+  'Você não administra um time.': 'You do not manage a team.',
+  'Assentos insuficientes. Compre mais ou remova alguém.': 'Not enough seats. Buy more or remove someone.',
+  'Nenhum e-mail válido.': 'No valid email.',
+  'Essa pessoa não está no time.': 'That person is not on the team.',
   'Erro interno.': 'Internal error.',
 };
 
@@ -60,6 +67,11 @@ export const MAIL = {
       `Para entrar, abra este link (vale por 3 dias e só uma vez):\n\n${o.link}\n\n` +
       `Depois disso, entre quando quiser em ${o.account} com este e-mail (pedindo um novo link) ou com uma conta Google deste mesmo e-mail.\n\n` +
       `Você tem 7 dias de garantia: se não gostar, responda este e-mail e devolvemos o valor (${o.refund}).`,
+    teamSubject: (owner: string) => `${owner} liberou o curso Sistemas que Escalam para você`,
+    teamText: (o: { owner: string; link: string; account: string }) =>
+      `${o.owner} incluiu você no time e o curso completo já está liberado para este e-mail.\n\n` +
+      `Para entrar, abra este link (vale por 3 dias e só uma vez):\n\n${o.link}\n\n` +
+      `Depois disso, entre quando quiser em ${o.account} com este e-mail ou com uma conta Google dele.`,
   },
   en: {
     brand: 'Break the Systems',
@@ -72,5 +84,10 @@ export const MAIL = {
       `To sign in, open this link (valid for 3 days, one use only):\n\n${o.link}\n\n` +
       `After that, sign in any time at ${o.account} with this email (requesting a new link) or with a Google account for this same email.\n\n` +
       `You have a 7-day guarantee: if you don't like it, reply to this email and we will refund you (${o.refund}).`,
+    teamSubject: (owner: string) => `${owner} gave you access to Break the Systems`,
+    teamText: (o: { owner: string; link: string; account: string }) =>
+      `${o.owner} added you to their team, and the full course is now unlocked for this email.\n\n` +
+      `To sign in, open this link (valid for 3 days, one use only):\n\n${o.link}\n\n` +
+      `After that, sign in any time at ${o.account} with this email or with a Google account for it.`,
   },
 } satisfies Record<Lang, unknown>;

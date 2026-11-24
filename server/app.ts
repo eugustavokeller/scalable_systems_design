@@ -4,6 +4,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { DB } from './db.ts';
 import { memoryCache, type Cache } from './cache.ts';
 import { pkce, type OAuthProvider } from './google.ts';
+import { parseResultPath, resultPage, weekKey } from './challenges.ts';
 import {
   accountWasUsed,
   consumeLoginLink,
@@ -38,6 +39,8 @@ export interface CheckoutInfo {
   product: string | null;
   /** idioma da página em que a compra começou (metadata.idioma): o do e-mail de boas-vindas */
   lang?: Lang;
+  /** assentos comprados (metadata.assentos), só no plano para times */
+  seats?: number | null;
 }
 /** `eventId`: id do evento no Stripe, para processar cada um uma vez só (o Stripe reenvia). */
 export type PaymentEvent = { eventId?: string } & (
@@ -50,8 +53,14 @@ export type PaymentEvent = { eventId?: string } & (
   | { type: 'ignored' }
 );
 export const PRODUCT = 'curso-completo';
+/** Plano para times (ADR 0019): N assentos do curso completo, distribuídos pelo dono do time. */
+export const TEAM_PRODUCT = 'time';
+export const TEAM_MIN_SEATS = 3;
+export const TEAM_MAX_SEATS = 200;
 export interface Payments {
-  createCheckout(o: { email?: string; successUrl: string; cancelUrl: string; lang?: Lang }): Promise<{ url: string }>;
+  /** o preço por assento do plano para times está configurado */
+  teams?: boolean;
+  createCheckout(o: { email?: string; successUrl: string; cancelUrl: string; lang?: Lang; seats?: number }): Promise<{ url: string }>;
   getCheckout(id: string): Promise<CheckoutInfo>;
   /** Valida a assinatura do webhook e traduz o evento. Lança erro se a assinatura for inválida. */
   parseWebhook(raw: Buffer, signature: string): PaymentEvent;
@@ -88,6 +97,14 @@ const PROGRESS_LIMIT = 64 * 1024;
 /** Só caminhos do próprio site: `/x`, nunca `//outro.site` (redirecionamento aberto). */
 const safeBack = (v: unknown) => (typeof v === 'string' && /^\/(?![\/\\])[\w\-./#?=&%]*$/.test(v) && v.length < 300 ? v : null);
 const SUGGESTION_KINDS = ['texto', 'simulacao', 'desafio', 'quiz', 'outro'] as const;
+/**
+ * Eventos do analytics próprio (ADR 0018). Nada que identifique a pessoa: só o nome, uma referência
+ * curta (lição, missão, idioma) e um id de visita aleatório que o navegador guarda na aba (sessionStorage).
+ */
+export const EVENT_NAMES = ['landing', 'precos', 'missao', 'missao_ok', 'paywall', 'checkout', 'desafio_ok', 'desafio_link', 'desafio_visto', 'entrevista'] as const;
+export type EventName = (typeof EVENT_NAMES)[number];
+const VISIT = /^[a-z0-9]{8,32}$/;
+const EVENT_REF = /^[a-z0-9:_-]{0,60}$/;
 const SUGGESTION_STATUS = ['nova', 'aceita', 'feita', 'descartada'] as const;
 
 class HttpError extends Error {
@@ -157,6 +174,8 @@ export function createApp(deps: Deps) {
   const loginLimit = limiter(cache, 'login', 5, 15 * 60);
   const suggestLimit = limiter(cache, 'sugestao', 10, 15 * 60);
   const progressLimit = limiter(cache, 'progresso', 120, 15 * 60);
+  const eventLimit = limiter(cache, 'evento', 300, 15 * 60);
+  const inviteLimit = limiter(cache, 'convite', 20, 60 * 60);
   // por e-mail, além do limite por IP: um bot com muitos IPs não usa o SMTP do site para mandar e-mails a alguém
   const loginEmailLimit = limiter(cache, 'login-email', 3, 60 * 60);
   /** O link de login aponta para uma página com um botão "Entrar" (POST): scanners de e-mail que abrem links não o gastam. */
@@ -193,7 +212,9 @@ export function createApp(deps: Deps) {
    */
   const grant = async (c: CheckoutInfo): Promise<User | null> => {
     const email = normalizeEmail(c.email);
-    if (!c.paid || !validEmail(email) || c.product !== PRODUCT) return null;
+    const team = c.product === TEAM_PRODUCT;
+    const seats = Math.min(TEAM_MAX_SEATS, Math.max(TEAM_MIN_SEATS, Math.floor(Number(c.seats) || 0)));
+    if (!c.paid || !validEmail(email) || (c.product !== PRODUCT && !team)) return null;
     const blocked =
       (await db.get("select 1 as x from purchases where stripe_session = ? and status in ('reembolsada', 'contestada')", c.id)) ??
       (c.paymentIntent ? await db.get("select 1 as x from stripe_events where type = 'refunded' and payment_intent = ?", c.paymentIntent) : undefined);
@@ -204,7 +225,7 @@ export function createApp(deps: Deps) {
     const u = (await db.get<User>('select id, email, paid_at, origin_checkout, email_verified_at from users where email = ?', email))!;
     await db.run("update users set paid_at = coalesce(paid_at, ?), revoked_at = null, access_source = 'stripe' where id = ?", t, u.id);
     await db.run(
-      `insert into purchases (stripe_session, user_id, amount, currency, payment_intent, status, created_at, welcome_sent) values (?, ?, ?, ?, ?, 'paga', ?, 0)
+      `insert into purchases (stripe_session, user_id, amount, currency, payment_intent, status, created_at, welcome_sent, product) values (?, ?, ?, ?, ?, 'paga', ?, 0, ?)
        on conflict(stripe_session) do nothing`,
       c.id,
       u.id,
@@ -212,7 +233,14 @@ export function createApp(deps: Deps) {
       c.currency,
       c.paymentIntent,
       t,
+      team ? TEAM_PRODUCT : PRODUCT,
     );
+    // compra de time: quem pagou vira dono do time e ocupa o primeiro assento
+    if (team) {
+      await db.run('insert into teams (owner_id, stripe_session, seats, created_at) values (?, ?, ?, ?) on conflict(stripe_session) do nothing', u.id, c.id, seats, t);
+      const tm = (await db.get<{ id: number }>('select id from teams where stripe_session = ?', c.id))!;
+      await db.run('insert into team_members (team_id, email, user_id, invited_at) values (?, ?, ?, ?) on conflict(team_id, email) do nothing', tm.id, email, u.id, t);
+    }
     await forgetUser(cache, u.id);
     // e-mail de boas-vindas, uma vez por compra: é o que diz a quem pagou com Pix, ou fechou a aba, como entrar
     if (await db.get('update purchases set welcome_sent = 1 where stripe_session = ? and welcome_sent = 0 returning user_id', c.id)) {
@@ -232,15 +260,47 @@ export function createApp(deps: Deps) {
     return { ...u, paid_at: u.paid_at ?? t, revoked_at: null } as User;
   };
 
-  /** Contestação ou reembolso: tira o acesso se não sobrou outra compra paga dessa pessoa. */
+  /**
+   * Ainda tem direito ao curso? Uma compra individual paga, ou um assento num time ativo. A cortesia
+   * manual (access_source 'manual') não passa por aqui: só o painel a tira.
+   */
+  const entitled = async (userId: number) =>
+    !!(await db.get("select 1 as x from purchases where user_id = ? and status = 'paga' and product = ?", userId, PRODUCT)) ||
+    !!(await db.get('select 1 as x from team_members m join teams t on t.id = m.team_id where m.user_id = ? and t.revoked_at is null', userId));
+  /** Tira o acesso de quem não tem mais direito (reembolso, contestação, assento removido). */
+  const revokeIfUnentitled = async (userId: number) => {
+    const ok = await entitled(userId);
+    if (!ok) await db.run("update users set revoked_at = coalesce(revoked_at, ?) where id = ? and coalesce(access_source, '') <> 'manual'", new Date(now()).toISOString(), userId);
+    await forgetUser(cache, userId);
+    return ok;
+  };
+  /** Assento no time: libera o curso, sem trocar a origem de quem já comprou ou ganhou cortesia. */
+  const grantSeat = async (userId: number) => {
+    await db.run(
+      "update users set paid_at = coalesce(paid_at, ?), revoked_at = null, access_source = case when access_source in ('stripe', 'manual') then access_source else 'time' end where id = ?",
+      new Date(now()).toISOString(),
+      userId,
+    );
+    await forgetUser(cache, userId);
+  };
+  const teamMembers = (teamId: number) => db.all<{ user_id: number | null }>('select user_id from team_members where team_id = ?', teamId);
+
+  /** Contestação ou reembolso: tira o acesso se não sobrou outra compra paga dessa pessoa. Compra de time leva o time junto. */
   const revokeFor = async (paymentIntent: string, status: 'reembolsada' | 'contestada') => {
-    const p = await db.get<{ user_id: number }>('select user_id from purchases where payment_intent = ?', paymentIntent);
+    const p = await db.get<{ user_id: number; stripe_session: string }>('select user_id, stripe_session from purchases where payment_intent = ?', paymentIntent);
     if (!p) return null;
     await db.run("update purchases set status = ? where payment_intent = ? and status <> 'reembolsada'", status, paymentIntent);
-    const other = await db.get("select 1 as x from purchases where user_id = ? and status = 'paga'", p.user_id);
-    if (!other) await db.run('update users set revoked_at = coalesce(revoked_at, ?) where id = ?', new Date(now()).toISOString(), p.user_id);
-    await forgetUser(cache, p.user_id);
-    return { other: !!other };
+    const team = await db.get<{ id: number }>('update teams set revoked_at = coalesce(revoked_at, ?) where stripe_session = ? returning id', new Date(now()).toISOString(), p.stripe_session);
+    if (team) for (const m of await teamMembers(team.id)) if (m.user_id && m.user_id !== p.user_id) await revokeIfUnentitled(m.user_id);
+    return { other: await revokeIfUnentitled(p.user_id) };
+  };
+
+  /** Um evento por (dia, nome, referência, visita): recarregar a página não infla a contagem. */
+  const recordEvent = async (name: EventName, ref = '', visit?: unknown) => {
+    const v = typeof visit === 'string' && VISIT.test(visit) ? visit : `s${randomBytes(8).toString('hex')}`;
+    const r = EVENT_REF.test(ref) ? ref : '';
+    const t = new Date(now()).toISOString();
+    await db.run('insert into events (day, name, ref, visit, created_at) values (?, ?, ?, ?, ?) on conflict(day, name, ref, visit) do nothing', t.slice(0, 10), name, r, v, t);
   };
 
   /**
@@ -321,6 +381,7 @@ export function createApp(deps: Deps) {
         email: u?.email ?? null,
         access: canRead(u),
         payments: !!deps.payments,
+        teams: !!deps.payments?.teams,
         googleLogin: !!deps.google,
         admin: isAdmin(u),
         profile: u ? publicProfile(u) : null,
@@ -455,12 +516,19 @@ export function createApp(deps: Deps) {
       const b = await readJson(req);
       const lang = b.lang === undefined ? langOfReq(req) : asLang(b.lang);
       const u = await user();
-      if (hasAccess(u)) return json(res, 200, { url: page(lang, 'account') });
+      // plano para times: N assentos; quem já tem o curso também pode comprar para o time
+      const team = b.plan === 'time';
+      if (team && !deps.payments.teams) throw new HttpError(503, 'Planos para times ainda não configurados.');
+      const seats = Number(b.seats);
+      if (team && !(Number.isInteger(seats) && seats >= TEAM_MIN_SEATS && seats <= TEAM_MAX_SEATS)) throw new HttpError(400, 'Escolha de 3 a 200 assentos.');
+      if (!team && hasAccess(u)) return json(res, 200, { url: page(lang, 'account') });
+      await recordEvent('checkout', team ? 'time' : 'individual', b.v);
       const { url: to } = await deps.payments.createCheckout({
         email: u?.email,
         successUrl: `${baseUrl}/api/checkout/sucesso?session_id={CHECKOUT_SESSION_ID}${lang === 'pt' ? '' : `&lang=${lang}`}`,
-        cancelUrl: `${baseUrl}${page(lang, 'buy')}?cancelado=1`,
+        cancelUrl: `${baseUrl}${page(lang, 'buy')}?cancelado=1${team ? '#times' : ''}`,
         lang,
+        ...(team ? { seats } : {}),
       });
       return json(res, 200, { url: to });
     }
@@ -475,7 +543,7 @@ export function createApp(deps: Deps) {
       const c = await deps.payments.getCheckout(id);
       const u = await grant(c);
       // Pix pode confirmar depois: o webhook libera quando o pagamento cair
-      if (!u) return redirect(res, c.paid && c.product === PRODUCT ? account : `${buy}?pendente=1`);
+      if (!u) return redirect(res, c.paid && (c.product === PRODUCT || c.product === TEAM_PRODUCT) ? account : `${buy}?pendente=1`);
       // o retorno entra na conta UMA vez: o session_id fica no histórico do navegador e não pode virar senha
       const first = await db.get('update purchases set return_used = 1 where stripe_session = ? and return_used = 0 returning user_id', c.id);
       if (!first) return redirect(res, `${account}?bemvindo=1`);
@@ -529,6 +597,12 @@ export function createApp(deps: Deps) {
         if (p) {
           await db.run('update users set revoked_at = null where id = ?', p.user_id);
           await forgetUser(cache, p.user_id);
+          // compra de time: o time volta, com os mesmos assentos
+          const team = await db.get<{ id: number }>(
+            'update teams set revoked_at = null where stripe_session = (select stripe_session from purchases where payment_intent = ?) returning id',
+            ev.paymentIntent,
+          );
+          if (team) for (const m of await teamMembers(team.id)) if (m.user_id) await grantSeat(m.user_id);
         }
         log(`stripe: contestação de ${ev.paymentIntent} ganha${p ? ', acesso devolvido' : ''}`);
       }
@@ -566,6 +640,146 @@ export function createApp(deps: Deps) {
         u?.id ?? null,
       );
       return json(res, 201, { ok: true });
+    }
+
+    /*
+     * Time (ADR 0019): o dono vê os assentos, convida por e-mail e remove. Cada convite libera o curso
+     * para o e-mail (a conta nasce no convite, como na cortesia do painel) e manda o link de entrada.
+     */
+    if (path === '/api/time' || path.startsWith('/api/time/')) {
+      const u = await requireUser(user());
+      const tm = await db.get<{ id: number; seats: number }>('select id, seats from teams where owner_id = ? and revoked_at is null order by id desc limit 1', u.id);
+      const view = async () => {
+        if (!tm) return { team: null };
+        const rows = await db.all<{ email: string; user_id: number | null; verified: string | null; data: string | null }>(
+          `select m.email, m.user_id, us.email_verified_at as verified, p.data from team_members m
+             left join users us on us.id = m.user_id left join progress p on p.user_id = m.user_id
+           where m.team_id = ? order by m.invited_at, m.email`,
+          tm.id,
+        );
+        const done = (d: string | null) => {
+          try {
+            return d ? Object.keys(JSON.parse(d).done ?? {}).length : 0;
+          } catch {
+            return 0;
+          }
+        };
+        return {
+          team: {
+            seats: tm.seats,
+            used: rows.length,
+            members: rows.map((r) => ({ email: r.email, you: r.user_id === u.id, joined: !!r.verified, lessonsDone: done(r.data) })),
+          },
+        };
+      };
+      if (m === 'GET' && path === '/api/time') return json(res, 200, await view());
+      if (m !== 'POST') throw new HttpError(404, 'Não encontrado.');
+      if (!tm) throw new HttpError(403, 'Você não administra um time.');
+      const b = await readJson(req);
+
+      if (path === '/api/time/convites') {
+        await inviteLimit(String(u.id));
+        const raw = typeof b.emails === 'string' ? b.emails : '';
+        const emails = [...new Set(raw.split(/[\s,;]+/).map(normalizeEmail).filter(validEmail))].slice(0, TEAM_MAX_SEATS);
+        if (!emails.length) throw new HttpError(400, 'Nenhum e-mail válido.');
+        const have = new Set((await db.all<{ email: string }>('select email from team_members where team_id = ?', tm.id)).map((r) => r.email));
+        const fresh = emails.filter((e) => !have.has(e));
+        if (have.size + fresh.length > tm.seats) throw new HttpError(409, 'Assentos insuficientes. Compre mais ou remova alguém.');
+        const lang = b.lang === undefined ? langOfReq(req) : asLang(b.lang);
+        const owner = u.name ?? u.email;
+        for (const email of fresh) {
+          const member = await upsertUser(db, email, new Date(now()));
+          await db.run('insert into team_members (team_id, email, user_id, invited_at) values (?, ?, ?, ?) on conflict(team_id, email) do nothing', tm.id, email, member.id, new Date(now()).toISOString());
+          await grantSeat(member.id);
+          try {
+            const link = loginUrl(await createLoginLink(db, email, page(lang, 'app'), now(), WELCOME_LINK_TTL), lang);
+            await mailer.send({ to: email, subject: MAIL[lang].teamSubject(owner), text: MAIL[lang].teamText({ owner, link, account: `${baseUrl}${page(lang, 'account')}` }) });
+          } catch (e) {
+            // o assento já está liberado: a pessoa pode entrar pedindo um link em /entrar
+            log(`convite de time para ${email} falhou: ${e instanceof Error ? e.message : String(e)}`);
+          }
+        }
+        log(`time ${tm.id}: ${fresh.length} convite(s) de ${u.email}`);
+        return json(res, 200, { added: fresh.length, ...(await view()) });
+      }
+
+      if (path === '/api/time/remover') {
+        const email = normalizeEmail(b.email);
+        const row = await db.get<{ user_id: number | null }>('select user_id from team_members where team_id = ? and email = ?', tm.id, email);
+        if (!row) throw new HttpError(404, 'Essa pessoa não está no time.');
+        await db.run('delete from team_members where team_id = ? and email = ?', tm.id, email);
+        if (row.user_id) await revokeIfUnentitled(row.user_id);
+        log(`time ${tm.id}: ${email} removido por ${u.email}`);
+        return json(res, 200, await view());
+      }
+      throw new HttpError(404, 'Não encontrado.');
+    }
+
+    // link compartilhado do desafio da semana (Caddy repassa /r/* e /en/r/*): página com as tags Open Graph do resultado
+    if ((m === 'GET' || m === 'HEAD') && /^(\/en)?\/r\//.test(path)) {
+      const r = parseResultPath(path);
+      if (!r) return redirect(res, path.startsWith('/en/') ? '/en/challenge' : '/desafio');
+      if (m === 'GET') await recordEvent('desafio_visto', r.mission);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
+      return res.end(m === 'HEAD' ? undefined : resultPage({ ...r, baseUrl, current: r.week === weekKey(new Date(now())) }));
+    }
+
+    // analytics próprio: o navegador manda o nome do evento; sem cookie, sem IP guardado
+    if (m === 'POST' && path === '/api/evento') {
+      await eventLimit(ip(req));
+      const b = await readJson(req);
+      if (!EVENT_NAMES.includes(b.e as EventName) || b.e === 'checkout' || b.e === 'desafio_visto') throw new HttpError(400, 'Evento inválido.');
+      await recordEvent(b.e as EventName, typeof b.ref === 'string' ? b.ref.toLowerCase() : '', b.v);
+      res.writeHead(204, { 'cache-control': 'no-store' });
+      return res.end();
+    }
+
+    /*
+     * Funil dos últimos N dias (padrão 30): visitas da landing, quem jogou uma missão, contas novas,
+     * checkouts abertos e compras. As etapas de visita contam visitas distintas; as outras, linhas do banco.
+     * O abandono das lições vem do progresso salvo nas contas (passo mais avançado de cada lição).
+     */
+    if (m === 'GET' && path === '/api/admin/funil') {
+      await requireAdmin(req, await user());
+      const days = Math.min(365, Math.max(1, Number(url.searchParams.get('dias')) || 30));
+      const since = new Date(now() - days * 86400_000).toISOString();
+      const sinceDay = since.slice(0, 10);
+      const visits = async (name: EventName) =>
+        Number((await db.get<{ n: number }>('select count(distinct visit) as n from events where name = ? and day >= ?', name, sinceDay))?.n ?? 0);
+      const count = async (sql: string, ...p: string[]) => Number((await db.get<{ n: number }>(sql, ...p))?.n ?? 0);
+      const funnel = [
+        { step: 'landing', label: 'Visitas na landing', n: await visits('landing') },
+        { step: 'missao', label: 'Jogaram uma missão', n: await visits('missao') },
+        { step: 'cadastro', label: 'Contas criadas', n: await count('select count(*) as n from users where created_at >= ?', since) },
+        { step: 'checkout', label: 'Checkouts abertos', n: await count("select count(*) as n from events where name = 'checkout' and day >= ?", sinceDay) },
+        { step: 'pago', label: 'Compras pagas', n: await count("select count(*) as n from purchases where status = 'paga' and created_at >= ?", since) },
+      ];
+      const events = await db.all<{ name: string; ref: string; n: number }>(
+        'select name, ref, count(distinct visit) as n from events where day >= ? group by name, ref order by n desc limit 200',
+        sinceDay,
+      );
+      const daily = await db.all<{ day: string; name: string; n: number }>(
+        "select day, name, count(distinct visit) as n from events where day >= ? and name in ('landing', 'missao', 'checkout') group by day, name order by day",
+        sinceDay,
+      );
+      // abandono por lição: quantas contas abriram, até que passo chegaram e quantas terminaram
+      const lessons: Record<string, { started: number; done: number; steps: Record<number, number> }> = {};
+      for (const row of await db.all<{ data: string }>('select data from progress where updated_at >= ?', since)) {
+        let p: { seen?: Record<string, number>; done?: Record<string, true> };
+        try {
+          p = JSON.parse(row.data);
+        } catch {
+          continue;
+        }
+        for (const [slug, step] of Object.entries(p.seen ?? {})) {
+          if (!/^[a-z0-9-]{1,60}$/.test(slug) || !Number.isInteger(step)) continue;
+          const l = (lessons[slug] ??= { started: 0, done: 0, steps: {} });
+          l.started++;
+          l.steps[step] = (l.steps[step] ?? 0) + 1;
+          if (p.done?.[slug]) l.done++;
+        }
+      }
+      return json(res, 200, { days, funnel, events, daily, lessons });
     }
 
     if (m === 'GET' && path === '/api/admin/resumo') {
