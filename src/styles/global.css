@@ -1312,6 +1312,10 @@ input[type='range']:active::-webkit-slider-thumb {
   gap: var(--s-2);
   margin-bottom: var(--s-4);
 }
+/* `display: grid` venceria o atributo `hidden` (a aba de modelos aparecia junto das missões) */
+.lab__presets[hidden] {
+  display: none;
+}
 .preset {
   display: flex;
   flex-direction: column;
@@ -1338,6 +1342,45 @@ input[type='range']:active::-webkit-slider-thumb {
 .preset.is-on {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+.missions__filter {
+  margin-bottom: var(--s-3);
+}
+.missions__filter small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.missions__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--s-2);
+  margin-bottom: var(--s-2);
+}
+.missions__head b {
+  font-size: var(--text-sm);
+}
+.missions__head b::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--lv, var(--accent));
+}
+.missions__level--iniciante { --lv: var(--good); }
+.missions__level--intermediario { --lv: var(--warn); }
+.missions__level--avancado { --lv: var(--bad); }
+.missions__head span {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.missions__head small {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .lab__grid {
   display: grid;

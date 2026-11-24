@@ -659,6 +659,38 @@ export const LABELS_EN: Record<string, string> = {
   'Cada pedido gera um PDF que leva ~700 ms dentro da API, e chegam 8 por segundo. A API vive sem vagas e os usuários esperam. Responda rápido e gere os PDFs depois.':
     'Each request generates a PDF that takes ~700 ms inside the API, and 8 arrive per second. The API is always out of slots and users wait. Respond fast and generate the PDFs later.',
   'Uma fila e workers. Quantos workers? Chegada × tempo por job, com folga.': 'A queue and workers. How many workers? Arrival rate × time per job, with headroom.',
+  'A máquina certa': 'The right machine',
+  'Um servidor numa máquina pequena (2 vCPU) recebe 150 pedidos por segundo. Ele tem vagas sobrando, mas a CPU não dá conta. Escolha uma máquina que aguente, sem estourar o orçamento.':
+    'A server on a small machine (2 vCPU) receives 150 requests per second. It has slots to spare, but the CPU cannot keep up. Pick a machine that holds the load without blowing the budget.',
+  'Cada pedido gasta ~40 ms de CPU. Quantos núcleos 150 pedidos por segundo ocupam? Dá para crescer na vertical ou na horizontal.':
+    'Each request uses ~40 ms of CPU. How many cores do 150 requests per second keep busy? You can grow vertically or horizontally.',
+  'Um cliente abusivo': 'An abusive client',
+  'Três clientes fazem 15 pedidos por segundo cada. Um script mal escrito manda 400 por segundo direto na API, que aguenta ~100, e derruba todo mundo. Proteja os clientes legítimos sem bloquear ninguém na mão.':
+    'Three clients send 15 requests per second each. A badly written script sends 400 per second straight at the API, which handles ~100, and takes everyone down. Protect the legitimate clients without blocking anyone by hand.',
+  'Um rate limiter entre os clientes e a API, com um limite por cliente. Some o que cada um pode mandar e compare com ~100/s.':
+    'A rate limiter between the clients and the API, with a per-client limit. Add up what each one may send and compare it with ~100/s.',
+  'o script continua atacando': 'the script keeps attacking',
+  'A tempestade de retries': 'The retry storm',
+  'Aos 2 s a API fica lenta por 3 s e depois volta ao normal. Mas o sistema não volta: os clientes repetem na hora cada pedido que estoura o timeout, e a fila longa só guarda trabalho que ninguém mais espera. Faça o sistema se recuperar sozinho.':
+    'At 2 s the API gets slow for 3 s and then returns to normal. But the system does not: clients immediately retry every request that times out, and the long queue only holds work nobody is waiting for anymore. Make the system recover on its own.',
+  'Duas alavancas: retries espaçados (backoff) e uma fila curta, que recusa na hora o que não terminaria antes do timeout.':
+    'Two levers: spaced-out retries (backoff) and a short queue, which rejects right away what would not finish before the timeout.',
+  'O frete travou na Black Friday': 'Shipping froze on Black Friday',
+  'Catálogo e checkout passam pela mesma loja; só o checkout chama o serviço de frete. Aos 2 s o frete trava e não volta. Hoje a loja espera para sempre, sem breaker e sem fallback, e o catálogo cai junto. Mantenha os dois de pé e o checkout rápido.':
+    'Catalog and checkout go through the same store; only checkout calls the shipping service. At 2 s shipping freezes and does not come back. Today the store waits forever, with no breaker and no fallback, and the catalog goes down with it. Keep both up and checkout fast.',
+  'Selecione a Loja: timeout na chamada protege as vagas, o breaker corta a espera e o fallback troca o erro por uma resposta degradada.':
+    'Select the Store: a call timeout protects the slots, the breaker cuts the wait and the fallback swaps the error for a degraded response.',
+  'O pico dentro do orçamento': 'The peak within budget',
+  'Dez servidores ficam ligados o dia todo para aguentar o pico de 500 pedidos por segundo, e a conta passa de US$ 1.400. O tráfego sobe aos poucos a partir dos 4 s. Aguente o pico sem erro gastando no máximo US$ 1.000 por mês.':
+    'Ten servers stay on all day to handle the 500 requests per second peak, and the bill goes past US$ 1,400. Traffic ramps up from 4 s. Handle the peak without errors spending at most US$ 1,000 per month.',
+  'Quantos servidores o pico precisa de fato? Desligar o excesso na mão funciona; o autoscaling do load balancer faz isso sozinho, se a utilização alvo não for folgada demais.':
+    'How many servers does the peak really need? Turning off the excess by hand works; the load balancer autoscaling does it on its own, as long as the target utilization is not too loose.',
+  'no pico (≥ 480 pedidos/s)': 'at the peak (≥ 480 requests/s)',
+  'Black Friday do zero': 'Black Friday from scratch',
+  'Um app sozinho na frente de um banco recebe 600 pedidos por segundo de leitura. O servidor aguenta ~100 e o banco ~160. Monte a arquitetura inteira: atenda todo mundo, poupe o banco e caiba no orçamento.':
+    'A lone app in front of a database receives 600 read requests per second. The server handles ~100 and the database ~160. Build the whole architecture: serve everyone, spare the database and fit the budget.',
+  'Uma camada não basta: servidores atrás de um load balancer, todos chamando o mesmo cache na frente do banco. E o cache precisa ter espaço para as chaves mais pedidas.':
+    'One layer is not enough: servers behind a load balancer, all calling the same cache in front of the database. And the cache needs room for the most requested keys.',
 };
 
 const PREFIX: Record<string, string> = {

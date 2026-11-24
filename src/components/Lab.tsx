@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MISSIONS, getMission, type Mission } from '@/course/missions';
+import { MISSIONS, MISSION_LEVELS, getMission, type Mission, type MissionLevel } from '@/course/missions';
 import { playerHoldMs } from '@/course/types';
 import { progress, useProgress } from '@/lib/progress';
 import { COL, cache, db, ids, lb, limiter, pool, queue, server, spread, users, worker } from '@/course/builders';
@@ -1001,23 +1001,49 @@ function Lab() {
   );
 }
 
+/** Lista de missões agrupada por nível, com um filtro (todas ou um nível só) e o placar de cada nível. */
 function MissionList({ active, onStart }: { active: string | null; onStart: (m: Mission) => void }) {
   const lang = useLang();
   const t = useT().lab;
   const p = useProgress();
+  const [level, setLevel] = useState<MissionLevel | 'todas'>('todas');
+  const isDone = (m: Mission) => !!p.challenges[`lab:${m.id}`];
+  const groups = MISSION_LEVELS.map((lv) => ({ lv, items: MISSIONS.filter((m) => m.level === lv) })).filter((g) => g.items.length > 0);
+  const shown = level === 'todas' ? groups : groups.filter((g) => g.lv === level);
   return (
-    <div className="lab__presets" aria-label={t.missions}>
-      {MISSIONS.map((m) => {
-        const done = !!p.challenges[`lab:${m.id}`];
-        return (
-          <button key={m.id} type="button" className={`preset${active === m.id ? ' is-on' : ''}`} onClick={() => onStart(m)}>
-            <b>
-              {tr(m.title, lang)} {done && <span className="chip chip--good">{t.done}</span>}
-            </b>
-            <span>{tr(m.brief, lang)}</span>
-          </button>
-        );
-      })}
+    <div className="missions">
+      <div className="segmented segmented--sm missions__filter" role="radiogroup" aria-label={t.levelFilter}>
+        {(['todas', ...groups.map((g) => g.lv)] as const).map((lv) => {
+          const items = lv === 'todas' ? MISSIONS : groups.find((g) => g.lv === lv)!.items;
+          return (
+            <button key={lv} type="button" role="radio" aria-checked={level === lv} className={level === lv ? 'is-on' : ''} onClick={() => setLevel(lv)}>
+              {lv === 'todas' ? t.allLevels : t.levels[lv]}{' '}
+              <small>
+                {items.filter(isDone).length}/{items.length}
+              </small>
+            </button>
+          );
+        })}
+      </div>
+      {shown.map((g) => (
+        <section key={g.lv} className={`missions__level missions__level--${g.lv}`} aria-label={t.levels[g.lv]}>
+          <header className="missions__head">
+            <b>{t.levels[g.lv]}</b>
+            <span>{t.levelBlurb[g.lv]}</span>
+            <small>{t.levelDone(g.items.filter(isDone).length, g.items.length)}</small>
+          </header>
+          <div className="lab__presets">
+            {g.items.map((m) => (
+              <button key={m.id} type="button" className={`preset${active === m.id ? ' is-on' : ''}`} onClick={() => onStart(m)}>
+                <b>
+                  {tr(m.title, lang)} {isDone(m) && <span className="chip chip--good">{t.done}</span>}
+                </b>
+                <span>{tr(m.brief, lang)}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
