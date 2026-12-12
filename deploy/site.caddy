@@ -1,17 +1,27 @@
 # Rotas do site, compartilhadas pela produção (Caddyfile) e pelo ambiente local em Docker (Caddyfile.dev).
 encode zstd gzip
 
+# X-Client-IP: o IP real de quem pediu (atrás do Cloudflare, o CF-Connecting-IP; veja o Caddyfile).
+# O Caddy sobrescreve o cabeçalho, então quem pede não consegue forjá-lo; a API usa ele no limite por IP.
 handle /api/* {
-	reverse_proxy api:8787
+	reverse_proxy api:8787 {
+		header_up X-Client-IP {client_ip}
+	}
 }
 
 # link compartilhado do desafio da semana: a API monta a página com as tags Open Graph do resultado (ADR 0018)
 @resultado path /r/* /en/r/*
 handle @resultado {
-	reverse_proxy api:8787
+	reverse_proxy api:8787 {
+		header_up X-Client-IP {client_ip}
+	}
 }
 
-# lições pagas completas (scripts/split-lessons.mjs): só com sessão que tem acesso
+# endereços antigos da página de compra (o curso virou livre): vão para a página de contribuição
+redir /assinar /apoie permanent
+redir /en/pricing /en/support permanent
+
+# lições completas (scripts/split-lessons.mjs): só com conta e perfil completo
 handle /conteudo/* {
 	forward_auth api:8787 {
 		uri /api/acesso
@@ -21,9 +31,10 @@ handle /conteudo/* {
 	file_server
 }
 
-# páginas do app (em português e em /en/): só com sessão (a lição grátis e o Laboratório também). Sem sessão, a API responde
-# 302 para /entrar?volta=<página> e o Caddy repassa. /conta cuida do login na própria página.
-@app path /app /app/* /licoes /licoes/* /lab /lab/* /glossario /glossario/* /progresso /progresso/* /certificado /certificado/* /en/app /en/app/* /en/lessons /en/lessons/* /en/lab /en/lab/* /en/glossary /en/glossary/* /en/progress /en/progress/* /en/certificate /en/certificate/*
+# páginas do app (em português e em /en/): só com conta e perfil completo (ADR 0020). As lições ficam fora:
+# a página de cada uma é pública com os primeiros passos (para o Google achar), e o resto vem de /conteudo/*.
+# Sem sessão, a API responde 302 para /entrar?volta=<página>; sem perfil, para /conta?completar=1.
+@app path /app /app/* /lab /lab/* /glossario /glossario/* /progresso /progresso/* /certificado /certificado/* /en/app /en/app/* /en/lab /en/lab/* /en/glossary /en/glossary/* /en/progress /en/progress/* /en/certificate /en/certificate/*
 handle @app {
 	forward_auth api:8787 {
 		uri /api/sessao
@@ -72,8 +83,9 @@ header @assets Cache-Control "public, max-age=31536000, immutable"
 # CSP: scripts só do próprio site (o HTML ainda traz, em <meta>, o hash de cada script inline; veja
 # scripts/csp-meta.mjs). CSS inline liberado porque as páginas usam style="--chapter:...".
 # Foto do perfil vem do Google; ANALYTICS_ORIGIN (opcional) libera o script e o envio do analytics.
+# challenges.cloudflare.com: o widget anti-robô (Turnstile) da página de entrar, que roda num iframe.
 header {
-	Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' {$ANALYTICS_ORIGIN}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://lh3.googleusercontent.com; font-src 'self'; connect-src 'self' {$ANALYTICS_ORIGIN}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+	Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com {$ANALYTICS_ORIGIN}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://lh3.googleusercontent.com; font-src 'self'; connect-src 'self' {$ANALYTICS_ORIGIN}; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 	X-Content-Type-Options nosniff
 	Referrer-Policy strict-origin-when-cross-origin
 	Permissions-Policy "camera=(), microphone=(), geolocation=()"
