@@ -1,27 +1,29 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { progress, useProgress } from "@/lib/progress";
-import { useAccount } from "@/lib/account";
+import { api, useAccount } from "@/lib/account";
 import { courseStats, type LessonInfo } from "@/lib/stats";
 import { computeGame } from "@/lib/gamification";
 import "@/styles/game.css";
-import { hoursOf, intl, path, type Lang } from "@/i18n";
+import { hoursOf, path } from "@/i18n";
 import { withLang, useLang, useT } from "@/i18n/react";
+import { CertificateSheet, topicsOf } from "./CertificateSheet";
 
 interface Props {
   lessons: LessonInfo[];
   chapters: { id: string; title: string }[];
 }
 
-const fmtDate = (iso: string, lang: Lang) =>
-  new Date(iso).toLocaleDateString(intl(lang), {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
+interface Issued {
+  code: string;
+  name: string;
+  issuedAt: string;
+  url: string;
+}
 
 /**
- * Certificado de conclusão gerado no navegador a partir do progresso local.
- * É um comprovante pessoal, não uma credencial verificável (o nome vem do perfil da conta, se houver).
+ * Certificado de conclusão verificável (ADR 0021). Com o curso inteiro concluído, a página pede à API
+ * a emissão: ela confere o progresso salvo na conta, usa o nome do perfil e devolve um código único.
+ * O código e o QR code levam à verificação pública. Quem apoia o projeto ganha o selo no certificado.
  */
 function Certificate({ lessons, chapters }: Props) {
   const lang = useLang();
@@ -30,24 +32,64 @@ function Certificate({ lessons, chapters }: Props) {
   const p = useProgress();
   const s = courseStats(p, lessons);
   const game = computeGame(p, lessons, { chapters, lang });
-  const [name, setName] = useState("");
-  const [hydrated, setHydrated] = useState(false);
-
   const acct = useAccount();
-  const profileName = acct.profile?.name;
-  // extra de apoiador (ADR 0020): selo no certificado
-  const supporter = acct.supporter?.level ?? 0;
-  useEffect(() => {
-    setHydrated(true);
-    setName(progress.get().name ?? "");
-  }, []);
-  // sem nome escolhido aqui, usa o do perfil da conta
-  useEffect(() => {
-    if (profileName && !progress.get().name) setName(profileName);
-  }, [profileName]);
+  const [hydrated, setHydrated] = useState(false);
+  const [issued, setIssued] = useState<Issued | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const tries = useRef(0);
+
+  const profileName = acct.profile?.name?.trim() ?? "";
+  const minutes = lessons.reduce((a, l) => a + l.minutes, 0);
+  const quizPct = s.quizRate === null ? null : Math.round(s.quizRate * 100);
+
+  useEffect(() => setHydrated(true), []);
   useEffect(() => {
     if (s.complete) progress.certify();
   }, [s.complete]);
+
+  const issue = async () => {
+    setError(null);
+    try {
+      const r = await api<Issued>("/api/certificado", {
+        lang,
+        quizPct,
+        challengesDone: s.challengesDone,
+        challengesTotal: s.challengesTotal,
+        level: game.level.name,
+        mastery: game.mastery,
+        minutes,
+      });
+      setIssued(r);
+    } catch (err) {
+      // o progresso pode ainda estar indo para a conta: tenta de novo algumas vezes
+      if (tries.current++ < 3) setTimeout(issue, 2500);
+      else setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  // emite (ou atualiza) quando o curso está completo e a conta tem nome; o nome segue o perfil
+  useEffect(() => {
+    if (
+      !hydrated ||
+      !s.complete ||
+      acct.status !== "ok" ||
+      !acct.email ||
+      !profileName
+    )
+      return;
+    tries.current = 0;
+    issue();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    hydrated,
+    s.complete,
+    acct.status,
+    acct.email,
+    profileName,
+    quizPct,
+    game.mastery,
+  ]);
 
   if (!hydrated) return <div className="cert-wait" aria-busy="true" />;
 
@@ -63,112 +105,92 @@ function Certificate({ lessons, chapters }: Props) {
     );
   }
 
-  const hours = hoursOf(
-    lang,
-    lessons.reduce((a, l) => a + l.minutes, 0),
-  );
-  const shown = name.trim() || t.yourName;
-  const topics = chapters
-    // minúscula só na primeira letra: siglas (IA, API) continuam maiúsculas
-    .map((c) =>
-      /^[A-ZÀ-Ú][a-zà-ú]/.test(c.title)
-        ? c.title[0].toLowerCase() + c.title.slice(1)
-        : c.title,
-    )
-    .join(", ")
-    .replace(/, ([^,]*)$/, `${t.and}$1`);
+  if (acct.status === "ok" && !profileName) {
+    return (
+      <div className="cert-locked">
+        <h2>{t.needName}</h2>
+        <a
+          className="btn btn--primary"
+          href={`${path(lang, "account")}#perfil`}
+        >
+          {t.editName}
+        </a>
+      </div>
+    );
+  }
 
+  const supporter = acct.supporter?.level ?? 0;
   return (
     <>
       <div className="cert-controls">
-        <label className="cert-name">
+        <div className="cert-name">
           <span>{t.nameLabel}</span>
-          <input
-            type="text"
-            value={name}
-            maxLength={80}
-            autoComplete="name"
-            placeholder={t.namePh}
-            onChange={(e) => setName(e.target.value)}
-            onBlur={() => progress.setName(name)}
-          />
-        </label>
-        <button
-          type="button"
-          className="btn btn--primary"
-          disabled={!name.trim()}
-          onClick={() => {
-            progress.setName(name);
-            window.print();
-          }}
-        >
-          {t.print}
-        </button>
+          <b>{issued?.name ?? profileName}</b>
+          <a href={`${path(lang, "account")}#perfil`}>{t.editName}</a>
+        </div>
+        <div className="cert-actions">
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={!issued}
+            onClick={() => window.print()}
+          >
+            {issued ? t.print : t.issuing}
+          </button>
+          {issued && (
+            <button
+              type="button"
+              className="btn"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(issued.url);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                } catch {
+                  /* sem permissão de área de transferência */
+                }
+              }}
+            >
+              {copied ? t.copied : t.copyLink}
+            </button>
+          )}
+        </div>
       </div>
       <p className="muted cert-about">{t.about}</p>
-
-      <article className="cert" aria-label={t.aria}>
-        <div className="cert__frame">
-          <p className="cert__eyebrow">{t.heading}</p>
-          <p className="cert__lead">{t.certify}</p>
-          <h2
-            className={`cert__name${name.trim() ? "" : " cert__name--empty"}`}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}{" "}
+          <button
+            type="button"
+            className="btn btn--sm"
+            onClick={() => {
+              tries.current = 3;
+              issue();
+            }}
           >
-            {shown}
-          </h2>
-          {supporter > 0 && (
-            <p className="cert__supporter">
-              <span
-                className={`chip ${supporter === 2 ? "chip--accent" : "chip--good"}`}
-              >
-                {lang === "en"
-                  ? supporter === 2
-                    ? "Gold supporter"
-                    : "Supporter"
-                  : supporter === 2
-                    ? "Apoiador ouro"
-                    : "Apoiador"}
-              </span>
-            </p>
-          )}
-          <p className="cert__lead">
-            {t.body1}
-            <b>{T.brand}</b>
-            {t.body2({ total: s.total, hours, topics })}
-          </p>
-          <dl className="cert__facts">
-            <div>
-              <dt>{t.challenges}</dt>
-              <dd>
-                {s.challengesDone}/{s.challengesTotal}
-              </dd>
-            </div>
-            <div>
-              <dt>{t.quiz}</dt>
-              <dd>
-                {s.quizRate === null ? "—" : `${Math.round(s.quizRate * 100)}%`}
-              </dd>
-            </div>
-            <div>
-              <dt>{t.date}</dt>
-              <dd>
-                {fmtDate(p.certifiedAt ?? new Date().toISOString(), lang)}
-              </dd>
-            </div>
-            <div>
-              <dt>{t.level}</dt>
-              <dd>{game.level.name}</dd>
-            </div>
-          </dl>
-          {game.mastery && (
-            <p className="cert__seal" aria-label={t.seal}>
-              <span aria-hidden="true">★</span>
-              {t.sealText}
-            </p>
-          )}
-          <p className="cert__note">{t.note}</p>
-        </div>
-      </article>
+            {t.retry}
+          </button>
+        </p>
+      )}
+
+      <CertificateSheet
+        lang={lang}
+        data={{
+          code: issued?.code ?? null,
+          name: issued?.name ?? profileName,
+          issuedAt:
+            issued?.issuedAt ?? p.certifiedAt ?? new Date().toISOString(),
+          lessons: s.total,
+          hours: hoursOf(lang, minutes),
+          topics: topicsOf(chapters, t.and),
+          quizPct,
+          challenges: `${s.challengesDone}/${s.challengesTotal}`,
+          level: game.level.name,
+          mastery: game.mastery,
+          supporter,
+          verifyUrl: issued?.url ?? null,
+        }}
+      />
     </>
   );
 }

@@ -38,6 +38,7 @@ export const ROUTES = {
   glossary: { pt: '/glossario', en: '/en/glossary' },
   progress: { pt: '/progresso', en: '/en/progress' },
   certificate: { pt: '/certificado', en: '/en/certificate' },
+  verify: { pt: '/verificar', en: '/en/verify' },
   account: { pt: '/conta', en: '/en/account' },
   /** públicas de aquisição (ADR 0018) */
   challenge: { pt: '/desafio', en: '/en/challenge' },

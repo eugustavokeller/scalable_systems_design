@@ -105,13 +105,6 @@
   color: var(--accent);
 }
 
-.cert__seal {
-  margin: 2.5cqw 0 0;
-  font-size: max(11px, 1.4cqw);
-  font-weight: 600;
-  color: var(--accent);
-}
-
 @media (max-width: 560px) {
   .game {
     grid-template-columns: 1fr;

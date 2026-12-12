@@ -176,7 +176,7 @@ li[data-state='done'] .dash__dot {
   }
 }
 
-/* ---- certificado ---- */
+/* ---- certificado (ADR 0021) ---- */
 .cert-wait {
   min-height: 420px;
 }
@@ -197,87 +197,329 @@ li[data-state='done'] .dash__dot {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--s-3);
-  margin-bottom: var(--s-6);
+  justify-content: space-between;
+  gap: var(--s-4);
+  max-width: 1040px;
+  margin-bottom: var(--s-3);
 }
 .cert-name {
   display: grid;
-  gap: var(--s-1);
+  gap: 2px;
+  font-size: var(--text-sm);
+}
+.cert-name span {
   font-size: var(--text-xs);
   color: var(--muted);
 }
-.cert-name input {
-  width: min(360px, 80vw);
-  padding: var(--s-2) var(--s-3);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  font-size: var(--text-base);
+.cert-name b {
+  font-size: var(--text-lg);
 }
+.cert-name a {
+  font-size: var(--text-xs);
+}
+.cert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+.cert-about {
+  max-width: 1040px;
+  margin: 0 0 var(--s-5);
+}
+
+/* A folha: A4 deitado (1,414:1). Medidas em cqw para a tela e a impressão ficarem iguais. */
 .cert {
-  max-width: 960px;
-  aspect-ratio: 1.414;
-  padding: var(--s-4);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-pop);
+  max-width: 1040px;
   container-type: inline-size;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+}
+.cert__sheet {
+  aspect-ratio: 1.414;
+  padding: 2.2cqw;
+  border-radius: var(--radius-lg);
+  background:
+    radial-gradient(120% 90% at 0% 0%, var(--accent-soft), transparent 55%),
+    radial-gradient(120% 90% at 100% 100%, var(--good-soft), transparent 55%),
+    var(--surface);
 }
 .cert__frame {
+  position: relative;
   height: 100%;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: 3.2cqw 4.6cqw 3cqw;
+  border: 0.25cqw solid var(--accent);
+  outline: 0.1cqw solid var(--border-strong);
+  outline-offset: -1.1cqw;
+  border-radius: 0.6cqw;
+}
+.cert__corner {
+  position: absolute;
+  width: 4.5cqw;
+  height: 4.5cqw;
+  border: 0.35cqw solid var(--accent);
+}
+.cert__corner--tl {
+  top: 1.8cqw;
+  left: 1.8cqw;
+  border-right: 0;
+  border-bottom: 0;
+}
+.cert__corner--tr {
+  top: 1.8cqw;
+  right: 1.8cqw;
+  border-left: 0;
+  border-bottom: 0;
+}
+.cert__corner--bl {
+  bottom: 1.8cqw;
+  left: 1.8cqw;
+  border-right: 0;
+  border-top: 0;
+}
+.cert__corner--br {
+  bottom: 1.8cqw;
+  right: 1.8cqw;
+  border-left: 0;
+  border-top: 0;
+}
+
+.cert__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2cqw;
+}
+.cert__brand {
+  display: flex;
+  align-items: center;
+  gap: 1cqw;
+  line-height: 1.15;
+}
+.cert__brand b {
+  display: block;
+  font: 700 1.7cqw / 1.1 var(--font-display);
+}
+.cert__brand small {
+  font: 500 1.05cqw / 1 var(--font-mono);
+  color: var(--muted);
+}
+.cert__mark {
+  display: grid;
+  place-items: center;
+  width: 3.4cqw;
+  height: 3.4cqw;
+  border-radius: 0.8cqw;
+  background: var(--accent);
+  color: var(--surface);
+}
+.cert__mark svg {
+  width: 2cqw;
+  height: 2cqw;
+}
+.cert__no {
+  font: 500 1.1cqw / 1 var(--font-mono);
+  color: var(--muted);
+}
+.cert__no b {
+  color: var(--text);
+  letter-spacing: 0.06em;
+}
+
+.cert__body {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 5cqw 8cqw;
-  border: 2px solid var(--border-strong);
-  border-radius: var(--radius);
-  background:
-    radial-gradient(circle at 0 0, var(--accent-soft), transparent 40%),
-    radial-gradient(circle at 100% 100%, var(--good-soft), transparent 40%);
 }
 .cert__eyebrow {
-  margin: auto 0 3cqw;
-  font: 600 max(11px, 1.4cqw) / 1 var(--font-mono);
-  letter-spacing: 0.2em;
+  margin: 0 0 1.6cqw;
+  font: 600 1.25cqw / 1 var(--font-mono);
+  letter-spacing: 0.32em;
   text-transform: uppercase;
   color: var(--accent);
 }
 .cert__lead {
   margin: 0;
-  max-width: 60ch;
-  font-size: max(13px, 1.8cqw);
+  font-size: 1.6cqw;
   color: var(--text-2);
 }
 .cert__name {
-  margin: 1.5cqw 0 2cqw;
-  font-size: max(24px, 5.2cqw);
-  line-height: 1.1;
-  letter-spacing: -0.03em;
+  margin: 0.9cqw 0 0;
+  font: 700 5cqw / 1.05 var(--font-display);
+  letter-spacing: -0.025em;
 }
-.cert__name--empty {
-  color: var(--muted);
-  font-style: italic;
+.cert__rule {
+  display: block;
+  width: 22cqw;
+  height: 0.18cqw;
+  margin: 1.8cqw 0;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+}
+.cert__text {
+  max-width: 64ch;
+  margin: 0;
+  font-size: 1.55cqw;
+  line-height: 1.55;
+  color: var(--text-2);
 }
 .cert__facts {
   display: flex;
-  gap: 5cqw;
-  margin: 4cqw 0 0;
+  justify-content: center;
+  gap: 1.4cqw;
+  margin: 2.6cqw 0 0;
+}
+.cert__facts > div {
+  min-width: 13cqw;
+  padding: 1cqw 1.6cqw;
+  border: 0.1cqw solid var(--border);
+  border-radius: 0.8cqw;
+  background: var(--surface);
 }
 .cert__facts dt {
-  font-size: max(10px, 1.2cqw);
+  font-size: 1cqw;
   color: var(--muted);
 }
 .cert__facts dd {
   margin: 0.4cqw 0 0;
-  font: 600 max(13px, 1.9cqw) / 1.2 var(--font-mono);
+  font: 600 1.55cqw / 1.2 var(--font-mono);
 }
-.cert__note {
-  margin: auto 0 0;
-  padding-top: 3cqw;
-  font-size: max(9px, 1.05cqw);
+
+.cert__bottom {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: end;
+  gap: 2cqw;
+}
+.cert__sign {
+  display: grid;
+  justify-items: start;
+  gap: 0.2cqw;
+}
+.cert__signature {
+  font: italic 600 2.4cqw / 1 var(--font-display);
+  letter-spacing: -0.02em;
+  color: var(--text-2);
+  transform: rotate(-3deg);
+  transform-origin: left bottom;
+}
+.cert__signline {
+  width: 22cqw;
+  height: 0.1cqw;
+  margin: 0.4cqw 0 0.5cqw;
+  background: var(--border-strong);
+}
+.cert__sign b {
+  font-size: 1.2cqw;
+}
+.cert__sign small {
+  font-size: 0.95cqw;
   color: var(--muted);
+}
+.cert__seals {
+  display: flex;
+  gap: 1.6cqw;
+}
+.cert__verify {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1cqw;
+  text-align: right;
+}
+.cert__verify span {
+  display: grid;
+  gap: 0.3cqw;
+  order: -1;
+}
+.cert__verify b {
+  font-size: 1.1cqw;
+}
+.cert__verify small {
+  max-width: 20cqw;
+  font: 500 0.9cqw / 1.3 var(--font-mono);
+  color: var(--muted);
+  word-break: break-all;
+}
+.cert__qr {
+  width: 8.5cqw;
+  height: 8.5cqw;
+  border-radius: 0.4cqw;
+}
+.cert__qr--empty {
+  display: block;
+  border: 0.1cqw dashed var(--border-strong);
+}
+
+/* medalhas: domínio (cor do tema), apoiador (verde) e apoiador ouro (âmbar) */
+.cert-seal {
+  display: grid;
+  justify-items: center;
+  gap: 0.4cqw;
+  margin: 0;
+  text-align: center;
+  --seal: var(--accent);
+}
+.cert-seal--supporter {
+  --seal: var(--good);
+}
+.cert-seal--gold {
+  --seal: var(--warn);
+}
+.cert-seal svg {
+  width: 9cqw;
+  height: 9cqw;
+}
+.cert-seal__edge {
+  fill: var(--seal);
+}
+.cert-seal__ring {
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 1.6;
+}
+.cert-seal__core {
+  fill: var(--seal);
+}
+.cert-seal__icon {
+  fill: var(--surface);
+}
+.cert-seal figcaption {
+  display: grid;
+  gap: 0.15cqw;
+}
+.cert-seal b {
+  font-size: 1.1cqw;
+  color: var(--text);
+}
+.cert-seal span {
+  max-width: 13cqw;
+  font-size: 0.85cqw;
+  color: var(--muted);
+}
+
+/* verificação pública */
+.verify__form {
+  max-width: 520px;
+  margin-bottom: var(--s-5);
+}
+.verify__row {
+  display: flex;
+  gap: var(--s-2);
+}
+.verify__row input {
+  flex: 1;
+  font-family: var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.verify__ok {
+  display: grid;
+  gap: var(--s-1);
+  max-width: 1040px;
+  margin-bottom: var(--s-5);
 }
 
 @media print {
@@ -292,9 +534,15 @@ li[data-state='done'] .dash__dot {
   body:has(.cert) .sidebar,
   body:has(.cert) .tabbar,
   body:has(.cert) .footer,
+  body:has(.cert) .sitebar,
+  body:has(.cert) .banner,
   body:has(.cert) .skip,
+  .page-head,
   .cert-head,
-  .cert-controls {
+  .cert-controls,
+  .cert-about,
+  .verify__form,
+  .verify__ok {
     display: none !important;
   }
   body:has(.cert) .main {
@@ -304,12 +552,15 @@ li[data-state='done'] .dash__dot {
   .cert {
     max-width: none;
     width: 100vw;
-    height: 100vh;
-    aspect-ratio: auto;
     box-shadow: none;
     border-radius: 0;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+  .cert__sheet {
+    height: 100vh;
+    aspect-ratio: auto;
+    border-radius: 0;
   }
 }
 
