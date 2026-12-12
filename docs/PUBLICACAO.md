@@ -31,6 +31,27 @@ Para testar a plataforma como na produção (Caddy protegendo `/conteudo/*`, Pos
 
 Libere as portas 80 e 443 no firewall da VPS (painel da Hostinger e `ufw`, se ativo).
 
+## VPS compartilhada
+
+Quando as portas 80 e 443 já são de outro proxy na VPS (Caddy, nginx ou Traefik de outros projetos), o projeto sobe sem elas:
+
+```bash
+docker compose -f docker-compose.yml -f deploy/compose.proxy.yml up -d --build
+```
+
+O Caddy do projeto escuta só em `127.0.0.1:8090` (mude com `WEB_PORT` no `.env`) e serve em HTTP (`deploy/Caddyfile.proxy`). No proxy da máquina, crie o site do domínio apontando para lá. Exemplo com Caddy:
+
+```caddy
+breakthesystems.com, www.breakthesystems.com {
+	reverse_proxy 127.0.0.1:8090 {
+		# só o Cloudflare diz quem é o visitante; qualquer outro remetente tem o IP da conexão
+		header_up CF-Connecting-IP {client_ip}
+	}
+}
+```
+
+Com `trusted_proxies` do Cloudflare e `client_ip_headers CF-Connecting-IP` no bloco global desse Caddy (como em `deploy/Caddyfile`), o `{client_ip}` já é o IP real. Com nginx, use `set_real_ip_from` com as faixas do Cloudflare, `real_ip_header CF-Connecting-IP` e `proxy_set_header CF-Connecting-IP $remote_addr`. O importante é o proxy da máquina **reescrever** o cabeçalho: se ele só repassar o que chegou, quem acessar o IP da VPS direto consegue fingir outro IP e escapar do limite por IP.
+
 ## Variáveis
 
 | Variável | Onde | Para quê |

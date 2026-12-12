@@ -1,0 +1,19 @@
+# VPS compartilhada: o proxy que já existe na máquina (com o HTTPS dos outros sites) termina o TLS e
+# repassa breakthesystems.com para cá em HTTP, numa porta só do localhost (deploy/compose.proxy.yml).
+# Confiamos no CF-Connecting-IP só quando quem conecta é o proxy da máquina (rede do Docker). Para isso
+# não virar brecha, o proxy da máquina precisa sobrescrever CF-Connecting-IP quando a conexão não vier
+# das faixas do Cloudflare (docs/PUBLICACAO.md, "VPS compartilhada").
+{
+	auto_https off
+	servers {
+		trusted_proxies static private_ranges
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+	}
+}
+
+:80 {
+	import site.caddy
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	@www host www.{$DOMAIN}
+	redir @www https://{$DOMAIN}{uri} permanent
+}

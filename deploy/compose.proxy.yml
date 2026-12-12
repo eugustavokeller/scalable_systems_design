@@ -1,0 +1,11 @@
+# VPS compartilhada (as portas 80/443 já são de outro proxy):
+#   docker compose -f docker-compose.yml -f deploy/compose.proxy.yml up -d --build
+# O Caddy do projeto escuta só em 127.0.0.1:${WEB_PORT}; o proxy da máquina aponta o domínio para lá.
+services:
+  web:
+    ports: !override
+      - '127.0.0.1:${WEB_PORT:-8090}:80'
+    volumes:
+      - ./deploy/Caddyfile.proxy:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
