@@ -4,7 +4,7 @@ import type { Lang } from '@/i18n';
 
 /**
  * Markup mínimo e seguro (sem innerHTML): **negrito**, `código`, [[termo]].
- * O original injetava HTML de strings traduzidas direto no DOM; aqui nada vira HTML.
+ * Nada vira HTML: strings traduzidas nunca entram no DOM como markup.
  */
 const TOKEN = /(\*\*[^*]+\*\*|`[^`]+`|\[\[[^\]]+\]\])/g;
 

@@ -4,7 +4,7 @@ import { Icon } from './Icon';
 import { rich } from './RichText';
 import { useLang, useT } from '@/i18n/react';
 
-/** Prática de recuperação: o original não tinha nenhuma forma de checar o que foi aprendido. */
+/** Prática de recuperação: checa o que foi aprendido ao fim da lição. */
 export function Quiz({ questions, onFinish }: { questions: QuizQuestion[]; onFinish: (score: number) => void }) {
   const lang = useLang();
   const t = useT().quiz;

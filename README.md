@@ -2,7 +2,7 @@
 
 Curso interativo de system design em que **cada número vem de uma simulação**. Você mexe nos parâmetros, derruba servidores, cumpre desafios e vê p95, erros e custo reagirem ao vivo.
 
-Reconstrução crítica de [designed-to-scale.vercel.app](https://designed-to-scale.vercel.app). A análise está em [`docs/ANALISE.md`](docs/ANALISE.md) os padrões do projeto em [`docs/PADROES.md`](docs/PADROES.md) e as decisões de arquitetura em [`docs/adr/`](docs/adr/).
+Os padrões do projeto estão em [`docs/PADROES.md`](docs/PADROES.md) e as decisões de arquitetura em [`docs/adr/`](docs/adr/).
 
 ## Rodando
 
