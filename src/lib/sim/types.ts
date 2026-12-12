@@ -1,7 +1,7 @@
 /**
  * Tipos do motor de simulação.
  *
- * Diferente do site original (que tinha métricas fixas por passo), aqui cada
+ * Nenhuma métrica é escrita à mão: cada
  * número é CALCULADO por uma simulação de eventos discretos. O autor da lição
  * descreve a topologia e os parâmetros; o resto emerge.
  */

@@ -2,9 +2,9 @@
 
 Curso interativo, **gratuito e de código aberto** de system design em que **cada número vem de uma simulação**. Você mexe nos parâmetros, derruba servidores, cumpre desafios e vê p95, erros e custo reagirem ao vivo.
 
-No ar em **[breakthesystems.com](https://breakthesystems.com)** (português na raiz, inglês em `/en/`). O curso inteiro é grátis com uma conta e um perfil curto; quem quiser apoia com qualquer valor a partir de US$ 1 (ADR 0020).
+No ar em **[breakthesystems.com](https://breakthesystems.com)** (português na raiz, inglês em `/en/`). O curso inteiro é grátis com uma conta e um perfil curto; quem quiser apoia com qualquer valor a partir de R$ 5 ou US$ 1 (ADR 0020).
 
-Reconstrução crítica de [designed-to-scale.vercel.app](https://designed-to-scale.vercel.app). A análise está em [`docs/ANALISE.md`](docs/ANALISE.md) os padrões do projeto em [`docs/PADROES.md`](docs/PADROES.md) e as decisões de arquitetura em [`docs/adr/`](docs/adr/).
+Os padrões do projeto estão em [`docs/PADROES.md`](docs/PADROES.md) e as decisões de arquitetura em [`docs/adr/`](docs/adr/).
 
 ## Rodando
 
