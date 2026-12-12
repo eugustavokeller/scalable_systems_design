@@ -57,9 +57,9 @@ Enquanto a tela de consentimento estiver em **teste**, só os e-mails listados c
 
 3. Recarregue a lição: os passos pagos aparecem e `/conteudo/<slug>.js` responde 200. Com `"access":false` o bloqueio volta.
 
-## Testar o pagamento (Stripe em modo de teste)
+## Testar as contribuições (Stripe em modo de teste)
 
-1. Copie `deploy/env.dev.example` para `.env.dev` e preencha `STRIPE_SECRET_KEY` (`sk_test_...`) e `STRIPE_PRICE_ID` de um preço **avulso** (não recorrente) criado no modo de teste. Para testar o `/en/pricing` em dólar, crie um segundo preço em USD no mesmo produto e ponha em `STRIPE_PRICE_ID_EN`.
+1. Copie `deploy/env.dev.example` para `.env.dev` e preencha `STRIPE_SECRET_KEY` (`sk_test_...`). Não precisa criar preço: o valor vem do formulário de `/apoie` (ADR 0020).
 2. Gere o segredo do webhook e cole em `STRIPE_WEBHOOK_SECRET` (ele não muda entre execuções):
 
    ```bash
@@ -67,11 +67,11 @@ Enquanto a tela de consentimento estiver em **teste**, só os e-mails listados c
    ```
 
 3. Suba com o perfil do Stripe: `docker compose -f compose.dev.yml --profile stripe up --build`.
-4. Em `/assinar`, pague com o cartão de teste `4242 4242 4242 4242` (qualquer validade futura e CVC). O stripe-cli repassa o `checkout.session.completed` para a API e o acesso é liberado. Para testar o reembolso, reembolse a compra no painel do Stripe (modo de teste): o `charge.refunded` revoga o acesso.
+4. Entre, complete o perfil e, em `/apoie`, contribua com o cartão de teste `4242 4242 4242 4242` (qualquer validade futura e CVC), uma vez em "Uma vez" e outra em "Todo mês". O stripe-cli repassa `checkout.session.completed` e `invoice.paid` para a API e `/conta` mostra o selo de apoiador. Para testar o reembolso, reembolse no painel do Stripe (modo de teste): o `charge.refunded` tira os extras, e o curso continua aberto.
 
 ## Validação completa
 
-`npm run test:plataforma` roda o ponta a ponta no navegador contra este ambiente (login, acesso pago com webhooks assinados, progresso, painel, persistência e Redis caindo). O que cada teste cobre e o que ainda é manual está em [`VALIDACAO.md`](VALIDACAO.md).
+`npm run test:plataforma` roda o ponta a ponta no navegador contra este ambiente (login, perfil que libera o curso, contribuições com webhooks assinados, progresso, painel, persistência e Redis caindo). O que cada teste cobre e o que ainda é manual está em [`VALIDACAO.md`](VALIDACAO.md).
 
 ## Testes da API no Postgres e no Redis
 
