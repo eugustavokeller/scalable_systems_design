@@ -128,6 +128,20 @@ const SQLITE_MIGRATIONS = [
      primary key (team_id, email)
    );
    create index team_members_user on team_members(user_id);`,
+  // v7: curso livre com cadastro (ADR 0020): perfil obrigatório, aceite dos termos, mural de apoiadores e contribuições
+  `alter table users add column country text;
+   alter table users add column role text;
+   alter table users add column level text;
+   alter table users add column goal text;
+   alter table users add column source text;
+   alter table users add column terms_version text;
+   alter table users add column terms_at text;
+   alter table users add column marketing integer not null default 0;
+   alter table users add column on_wall integer not null default 0;
+   alter table purchases add column customer text;
+   alter table purchases add column subscription text;
+   create index purchases_user on purchases(user_id);
+   create index purchases_customer on purchases(customer);`,
 ];
 
 // Mesmo esquema. Datas continuam em texto ISO e prazos em milissegundos (bigint), como no SQLite,
@@ -240,6 +254,20 @@ const POSTGRES_MIGRATIONS = [
      primary key (team_id, email)
    );
    create index team_members_user on team_members(user_id);`,
+  // v7: curso livre com cadastro (ADR 0020): perfil obrigatório, aceite dos termos, mural de apoiadores e contribuições
+  `alter table users add column country text;
+   alter table users add column role text;
+   alter table users add column level text;
+   alter table users add column goal text;
+   alter table users add column source text;
+   alter table users add column terms_version text;
+   alter table users add column terms_at text;
+   alter table users add column marketing integer not null default 0;
+   alter table users add column on_wall integer not null default 0;
+   alter table purchases add column customer text;
+   alter table purchases add column subscription text;
+   create index purchases_user on purchases(user_id);
+   create index purchases_customer on purchases(customer);`,
 ];
 
 /** `DATABASE_URL` com postgres:// usa o Postgres; qualquer outra coisa é o caminho de um arquivo SQLite. */

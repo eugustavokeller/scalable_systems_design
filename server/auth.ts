@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { DB } from './db.ts';
 import type { Cache } from './cache.ts';
+import { COUNTRY, GOALS, LEVELS, ROLES, SOURCES, TERMS_VERSION, oneOf } from '../src/lib/profileFields.ts';
 
 /** Tokens aleatórios guardados só como hash: vazar o banco não vaza sessões nem links de login. */
 export const newToken = () => randomBytes(32).toString('base64url');
@@ -25,10 +26,29 @@ export interface User {
   origin_checkout: string | null;
   /** quando a pessoa provou que o e-mail é dela (link do e-mail ou Google). null: conta criada por um checkout */
   email_verified_at: string | null;
+  /** perfil exigido para liberar o curso (ADR 0020) */
+  country: string | null;
+  role: string | null;
+  level: string | null;
+  goal: string | null;
+  source: string | null;
+  /** versão dos termos aceita e quando */
+  terms_version: string | null;
+  terms_at: string | null;
+  /** aceitou receber novidades por e-mail (opcional, nunca condição de acesso) */
+  marketing: number;
+  /** quer aparecer no mural de apoiadores */
+  on_wall: number;
 }
 
 /** Colunas do usuário, com o prefixo da tabela quando há join. */
-const cols = (t = '') => ['id', 'email', 'paid_at', 'revoked_at', 'google_sub', 'name', 'headline', 'avatar_url', 'show_avatar', 'access_source', 'origin_checkout', 'email_verified_at'].map((c) => t + c).join(', ');
+const cols = (t = '') =>
+  [
+    'id', 'email', 'paid_at', 'revoked_at', 'google_sub', 'name', 'headline', 'avatar_url', 'show_avatar', 'access_source', 'origin_checkout', 'email_verified_at',
+    'country', 'role', 'level', 'goal', 'source', 'terms_version', 'terms_at', 'marketing', 'on_wall',
+  ]
+    .map((c) => t + c)
+    .join(', ');
 
 export const normalizeEmail = (e: unknown) => (typeof e === 'string' ? e.trim().toLowerCase() : '');
 export const validEmail = (e: string) => e.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
@@ -38,7 +58,15 @@ export async function upsertUser(db: DB, email: string, now: Date): Promise<User
   return (await db.get<User>(`select ${cols()} from users where email = ?`, email))!;
 }
 
-export const hasAccess = (u: User | null) => !!u && !!u.paid_at && !u.revoked_at;
+/** Perfil completo: nome, país, área, nível, objetivo e os termos da versão atual aceitos. */
+export const profileComplete = (u: User | null) =>
+  !!u && !!u.name && !!u.country && !!u.role && !!u.level && !!u.goal && !!u.terms_at && u.terms_version === TERMS_VERSION;
+
+/**
+ * Curso livre com cadastro (ADR 0020): lê o curso inteiro quem provou o e-mail e completou o perfil.
+ * Pagamento não libera nem tira acesso; contribuições só dão extras.
+ */
+export const hasAccess = (u: User | null) => !!u && !!u.email_verified_at && profileComplete(u);
 
 /**
  * Link de login por e-mail. Guarda o e-mail, não o usuário: a conta só é criada quando o link é usado,
@@ -167,14 +195,28 @@ export interface Profile {
 
 const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) || null : null);
 
-export async function updateProfile(db: DB, cache: Cache, userId: number, p: Record<string, unknown>) {
+/**
+ * Salva o perfil. Campos de lista só aceitam as opções conhecidas (o resto vira null). O aceite dos
+ * termos só é gravado quando a pessoa marca a caixa (`acceptTerms: true`), com a versão e a data:
+ * é a prova do aceite. Desmarcar depois não apaga o aceite já dado.
+ */
+export async function updateProfile(db: DB, cache: Cache, userId: number, p: Record<string, unknown>, now = new Date()) {
+  const country = typeof p.country === 'string' && COUNTRY.test(p.country.toUpperCase()) ? p.country.toUpperCase() : null;
   await db.run(
-    'update users set name = ?, headline = ?, show_avatar = ? where id = ?',
+    `update users set name = ?, headline = ?, show_avatar = ?, country = ?, role = ?, level = ?, goal = ?, source = ?, marketing = ?, on_wall = ? where id = ?`,
     clean(p.name, 80),
     clean(p.headline, 120),
     p.showAvatar === false ? 0 : 1,
+    country,
+    oneOf(ROLES, p.role),
+    oneOf(LEVELS, p.level),
+    oneOf(GOALS, p.goal),
+    oneOf(SOURCES, p.source),
+    p.marketing === true ? 1 : 0,
+    p.onWall === true ? 1 : 0,
     userId,
   );
+  if (p.acceptTerms === true) await db.run('update users set terms_version = ?, terms_at = ? where id = ?', TERMS_VERSION, now.toISOString(), userId);
   await forgetUser(cache, userId);
 }
 
@@ -186,11 +228,20 @@ export const publicProfile = (u: User) => ({
   hasAvatar: !!u.avatar_url,
   showAvatar: !!u.show_avatar,
   google: !!u.google_sub,
+  country: u.country,
+  role: u.role,
+  level: u.level,
+  goal: u.goal,
+  source: u.source,
+  marketing: !!u.marketing,
+  onWall: !!u.on_wall,
+  termsAccepted: !!u.terms_at && u.terms_version === TERMS_VERSION,
+  complete: profileComplete(u),
 });
 
 /**
  * Exclusão da conta (LGPD): apaga sessões, progresso e dados de perfil e tira o e-mail.
- * As compras ficam, ligadas a um registro anônimo, porque são registro fiscal.
+ * As contribuições ficam, ligadas a um registro anônimo, porque são registro fiscal.
  */
 export async function deleteAccount(db: DB, cache: Cache, userId: number, now: Date) {
   await db.run('delete from sessions where user_id = ?', userId);
@@ -199,7 +250,8 @@ export async function deleteAccount(db: DB, cache: Cache, userId: number, now: D
   await db.run('delete from progress where user_id = ?', userId);
   await db.run('update suggestions set email = null, user_id = null where user_id = ?', userId);
   await db.run(
-    `update users set email = ?, google_sub = null, name = null, headline = null, avatar_url = null, revoked_at = coalesce(revoked_at, ?) where id = ?`,
+    `update users set email = ?, google_sub = null, name = null, headline = null, avatar_url = null, country = null, role = null, level = null, goal = null,
+       source = null, marketing = 0, on_wall = 0, revoked_at = coalesce(revoked_at, ?) where id = ?`,
     `excluida-${userId}@contas.invalid`,
     now.toISOString(),
     userId,
