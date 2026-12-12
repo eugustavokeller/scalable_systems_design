@@ -1,33 +1,33 @@
 import { expect, test } from '@playwright/test';
 
 /**
- * Acesso pago: só faz sentido no site construído com PUBLIC_PAYWALL=1
+ * Cadastro para ver a lição inteira (ADR 0020): só faz sentido no site construído com PUBLIC_PAYWALL=1
  * (`PUBLIC_PAYWALL=1 npm run build`, depois `npm run test:e2e`). A API é simulada aqui.
  */
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
-test.skip(env.PUBLIC_PAYWALL !== '1', 'só no build com acesso pago');
+test.skip(env.PUBLIC_PAYWALL !== '1', 'só no build com o cadastro ligado');
 
-// o app só abre com conta: os dois casos estão logados, com e sem a compra
-const me = (access: boolean) => ({ email: 'aluno@example.com', access, payments: true });
+// os dois casos estão logados: sem perfil completo (sem acesso) e com perfil completo
+const me = (access: boolean) => ({ email: 'aluno@example.com', access, profileComplete: access, emailVerified: true, payments: true });
 
-test('sem acesso: o passo pago mostra o pedido de compra e o conteúdo não é baixado', async ({ page }) => {
+test('sem perfil: o passo fechado pede para completar o perfil e o conteúdo não é baixado', async ({ page }) => {
   const paid: string[] = [];
   page.on('request', (r) => r.url().includes('/conteudo/') && paid.push(r.url()));
   await page.route('**/api/me', (r) => r.fulfill({ json: me(false) }));
   await page.goto('/licoes/cache#passo-3');
-  await expect(page.getByText('fazem parte do curso completo')).toBeVisible();
+  await expect(page.getByText('Completar o perfil')).toBeVisible();
   expect(paid).toEqual([]);
 });
 
-test('com acesso: o passo pago é carregado sob demanda e roda', async ({ page }) => {
+test('com perfil: o passo fechado é carregado sob demanda e roda', async ({ page }) => {
   await page.route('**/api/me', (r) => r.fulfill({ json: me(true) }));
   await page.goto('/licoes/cache#passo-4');
   await expect(page.getByRole('heading', { name: 'Alivie o banco' })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Mostrar uma solução')).toBeVisible();
-  await expect(page.getByText('fazem parte do curso completo')).toHaveCount(0);
+  await expect(page.getByText('Completar o perfil')).toHaveCount(0);
 });
 
-test('o bundle público não leva o texto dos passos pagos', async ({ page }) => {
+test('o bundle público não leva o texto dos passos fechados', async ({ page }) => {
   await page.route('**/api/me', (r) => r.fulfill({ json: me(false) }));
   await page.goto('/licoes/cache');
   await page.waitForLoadState('networkidle');
@@ -45,18 +45,11 @@ test('o bundle público não leva o texto dos passos pagos', async ({ page }) =>
   }
 });
 
-// "Curso completo" é oferta de compra: some da barra lateral para quem já comprou, em qualquer página do app
-for (const path of ['/conta', '/progresso', '/lab', '/app']) {
-  test(`com acesso: ${path} não oferece o curso completo`, async ({ page }) => {
-    await page.route('**/api/me', (r) => r.fulfill({ json: me(true) }));
-    await page.goto(path);
-    await expect(page.locator('html')).toHaveAttribute('data-access', '1');
-    await expect(page.locator('.sidenav__buy')).toBeHidden();
+// "Apoie o projeto" fica na barra lateral para todo mundo, com ou sem perfil (o curso é livre)
+for (const access of [true, false]) {
+  test(`${access ? 'com' : 'sem'} perfil: a barra lateral mostra o apoio`, async ({ page }) => {
+    await page.route('**/api/me', (r) => r.fulfill({ json: me(access) }));
+    await page.goto('/conta');
+    await expect(page.locator('.sidenav__buy')).toBeVisible();
   });
 }
-
-test('sem acesso: a barra lateral oferece o curso completo', async ({ page }) => {
-  await page.route('**/api/me', (r) => r.fulfill({ json: me(false) }));
-  await page.goto('/conta');
-  await expect(page.locator('.sidenav__buy')).toBeVisible();
-});

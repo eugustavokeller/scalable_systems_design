@@ -7,4 +7,3 @@ services:
     environment:
       STRIPE_SECRET_KEY: sk_test_e2e_sem_rede
       STRIPE_WEBHOOK_SECRET: whsec_e2e_somente_local
-      STRIPE_PRICE_ID: price_e2e

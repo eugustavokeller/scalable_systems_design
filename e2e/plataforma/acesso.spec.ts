@@ -10,7 +10,7 @@ import Stripe from 'stripe';
 const MAILPIT = 'http://localhost:8025';
 const WEBHOOK_SECRET = 'whsec_e2e_somente_local';
 const ADMIN = 'admin@teste.dev';
-const PAID_LESSON = '/licoes/cache#passo-4'; // capítulo pago, depois da prévia
+const PAID_LESSON = '/licoes/cache#passo-4'; // depois da prévia: só com conta e perfil (ADR 0020)
 const PAID_TITLE = 'Alivie o banco';
 const stripe = new Stripe('sk_test_e2e_sem_rede');
 const run = Date.now().toString(36);
@@ -42,6 +42,14 @@ async function login(page: Page, to: string) {
   await expect(page).toHaveURL(/\/conta/);
 }
 
+/** Completa o perfil (ADR 0020): libera o curso inteiro. */
+async function completeProfile(page: Page) {
+  const r = await page.request.post('/api/perfil', {
+    data: { name: 'Ada Lovelace', country: 'BR', role: 'backend', level: 'pleno', goal: 'entrevista', acceptTerms: true },
+  });
+  expect(r.status()).toBe(200);
+}
+
 const me = async (page: Page) => (await page.request.get('/api/me')).json();
 const conteudo = async (page: Page) => (await page.request.get('/conteudo/cache.js')).status();
 
@@ -52,15 +60,16 @@ async function webhook(req: APIRequestContext, type: string, object: Record<stri
   const r = await req.post('/api/stripe/webhook', { data: payload, headers: { 'content-type': 'application/json', 'stripe-signature': signature } });
   return { status: r.status(), body: await r.json() };
 }
-const checkoutPaid = (to: string, pi: string, produto = 'curso-completo') => ({
+const checkoutPaid = (userId: number, pi: string, produto = 'contribuicao') => ({
   id: `cs_test_${pi}`,
   object: 'checkout.session',
   payment_status: 'paid',
-  customer_details: { email: to },
-  amount_total: 19700,
-  currency: 'brl',
+  client_reference_id: String(userId),
+  customer: `cus_${pi}`,
+  amount_total: 500,
+  currency: 'usd',
   payment_intent: pi,
-  metadata: { produto },
+  metadata: { produto, usuario: String(userId) },
 });
 const refund = (pi: string) => ({ id: `ch_${pi}`, object: 'charge', payment_intent: pi, refunded: true });
 
@@ -68,16 +77,16 @@ test.beforeEach(() => {
   resetLimits();
 });
 
-test('visitante: o app pede login (e volta para a página), conteúdo pago 403, APIs de conta e painel fechadas', async ({ page }) => {
-  for (const path of ['/app', '/licoes/latencia-e-vazao', '/lab', '/glossario', '/progresso']) {
+test('visitante: o app pede login (e volta para a página), lição completa 403, APIs de conta e painel fechadas', async ({ page }) => {
+  for (const path of ['/app', '/lab', '/glossario', '/progresso']) {
     const r = await page.request.get(path, { maxRedirects: 0 });
     expect(r.status(), path).toBe(302);
     expect(r.headers().location, path).toBe(`/entrar?volta=${encodeURIComponent(path)}`);
   }
   // o site público abre sem conta
-  for (const path of ['/', '/assinar', '/entrar', '/termos']) expect((await page.request.get(path)).status(), path).toBe(200);
-  await page.goto('/licoes/cache');
-  await expect(page).toHaveURL(/\/entrar\/?\?volta=%2Flicoes%2Fcache$/);
+  for (const path of ['/', '/apoie', '/entrar', '/termos']) expect((await page.request.get(path)).status(), path).toBe(200);
+  // as lições são públicas como prévia (para o Google); o resto da lição não sai sem conta
+  expect((await page.request.get('/licoes/cache')).status()).toBe(200);
   expect(await conteudo(page)).toBe(403);
   expect((await page.request.get('/api/progresso')).status()).toBe(401);
   expect((await page.request.get('/api/admin/resumo')).status()).toBe(401);
@@ -87,17 +96,17 @@ test('visitante: o app pede login (e volta para a página), conteúdo pago 403, 
   expect(adm.headers().location).toBe(`/entrar?volta=${encodeURIComponent('/admin')}`);
 });
 
-test('logado sem pagar: lição grátis inteira, as outras só com a prévia', async ({ page }) => {
+test('logado sem perfil: lição de abertura inteira, as outras só com a prévia e o pedido de perfil', async ({ page }) => {
   await login(page, email('previa'));
   await page.goto(PAID_LESSON);
-  await expect(page.getByText('fazem parte do curso completo').first()).toBeVisible();
+  await expect(page.getByText('Completar o perfil').first()).toBeVisible();
   await expect(page.getByRole('heading', { name: PAID_TITLE })).toHaveCount(0);
-  await page.goto('/licoes/latencia-e-vazao#passo-4'); // a lição grátis
-  await expect(page.getByText('fazem parte do curso completo')).toHaveCount(0);
-  // as outras lições de Fundamentos são pagas depois do primeiro passo
-  await page.goto('/licoes/gargalo#passo-2');
-  await expect(page.getByText('fazem parte do curso completo').first()).toBeVisible();
+  await page.goto('/licoes/latencia-e-vazao#passo-4'); // a lição de abertura
+  await expect(page.getByText('Completar o perfil')).toHaveCount(0);
   expect((await page.request.get('/conteudo/gargalo.js')).status()).toBe(403);
+  // o app pede o perfil e volta
+  const r = await page.request.get('/lab', { maxRedirects: 0 });
+  expect(r.headers().location).toBe(`/conta?completar=1&volta=${encodeURIComponent('/lab')}`);
 });
 
 test('login por link: entra, o link vale uma vez, sai; o limite por IP segura tentativa em massa', async ({ page }) => {
@@ -106,7 +115,8 @@ test('login por link: entra, o link vale uma vez, sai; o limite por IP segura te
   const link = await loginLink(page.request, to);
   await page.goto(link);
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await expect(page.getByText('Você entrou.')).toBeVisible();
+  // conta nova: a página de conta pede o perfil
+  await expect(page.getByText('complete o perfil para liberar o curso')).toBeVisible();
   expect((await me(page)).email).toBe(to);
   await page.goto(link);
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
@@ -124,35 +134,34 @@ test('login por link: entra, o link vale uma vez, sai; o limite por IP segura te
   expect(codes).toEqual([200, 200, 200, 200, 200, 429]);
 });
 
-test('logado sem pagar não vê o conteúdo; pagamento libera; reembolso tira na hora', async ({ page }) => {
-  const to = email('compra');
+test('o perfil libera o curso; contribuir só dá extras; reembolso tira os extras', async ({ page }) => {
+  const to = email('perfil-livre');
   await login(page, to);
-  expect(await me(page)).toMatchObject({ email: to, access: false });
+  expect(await me(page)).toMatchObject({ email: to, access: false, profileComplete: false });
   expect(await conteudo(page)).toBe(403); // e fica no cache de sessão
-
-  // assinatura errada e outro produto da mesma conta Stripe não liberam
-  expect((await webhook(page.request, 'checkout.session.completed', checkoutPaid(to, `pi_${run}_x`), undefined, 'whsec_errado')).status).toBe(400);
-  await webhook(page.request, 'checkout.session.completed', checkoutPaid(to, `pi_${run}_e`, 'ebook'));
-  expect((await me(page)).access).toBe(false);
-
-  const pi = `pi_${run}_ok`;
-  const paidEvent = `evt_${run}_pago`;
-  expect((await webhook(page.request, 'checkout.session.completed', checkoutPaid(to, pi), paidEvent)).body).toEqual({ received: true });
-  expect((await me(page)).access).toBe(true);
+  await completeProfile(page);
+  expect(await me(page)).toMatchObject({ access: true, profileComplete: true });
   expect(await conteudo(page)).toBe(200);
   await page.goto(PAID_LESSON);
   await expect(page.getByRole('heading', { name: PAID_TITLE })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText('fazem parte do curso completo')).toHaveCount(0);
 
+  // a conta vai no checkout (client_reference_id); o id vem do banco do ambiente Docker
+  const id = Number(compose(`exec -T postgres psql -U sqe -d sqe -tAc "select id from users where email = '${to}'"`).trim());
+  // assinatura errada e outro produto da mesma conta Stripe não contam
+  expect((await webhook(page.request, 'checkout.session.completed', checkoutPaid(id, `pi_${run}_x`), undefined, 'whsec_errado')).status).toBe(400);
+  await webhook(page.request, 'checkout.session.completed', checkoutPaid(id, `pi_${run}_e`, 'ebook'));
+  expect((await me(page)).supporter.level).toBe(0);
+
+  const pi = `pi_${run}_ok`;
+  const paidEvent = `evt_${run}_pago`;
+  expect((await webhook(page.request, 'checkout.session.completed', checkoutPaid(id, pi), paidEvent)).body).toEqual({ received: true });
+  expect((await me(page)).supporter).toMatchObject({ total: 500, level: 1 });
   // o Stripe reenvia: o mesmo evento não é aplicado duas vezes
-  expect((await webhook(page.request, 'checkout.session.completed', checkoutPaid(to, pi), paidEvent)).body).toEqual({ received: true, duplicate: true });
+  expect((await webhook(page.request, 'checkout.session.completed', checkoutPaid(id, pi), paidEvent)).body).toEqual({ received: true, duplicate: true });
 
   await webhook(page.request, 'charge.refunded', refund(pi));
-  expect((await me(page)).access).toBe(false);
-  expect(await conteudo(page)).toBe(403);
-  // evento antigo de pagamento chegando depois do reembolso não religa
-  await webhook(page.request, 'checkout.session.completed', checkoutPaid(to, pi));
-  expect((await me(page)).access).toBe(false);
+  expect((await me(page)).supporter.level).toBe(0);
+  expect(await conteudo(page)).toBe(200); // o curso continua livre
 });
 
 test('progresso fica na conta: outro navegador entra e encontra o mesmo progresso', async ({ browser }) => {
@@ -164,6 +173,7 @@ test('progresso fica na conta: outro navegador entra e encontra o mesmo progress
   await a.goto('/licoes/cache#passo-1');
   await expect.poll(async () => (await (await a.request.get('/api/progresso')).json()).data?.seen, { timeout: 10_000 }).toMatchObject({ 'latencia-e-vazao': 2, cache: 0 });
 
+  await completeProfile(a);
   const b = await (await browser.newContext()).newPage();
   resetLimits();
   await login(b, to);
@@ -175,15 +185,14 @@ test('progresso fica na conta: outro navegador entra e encontra o mesmo progress
   await expect(b.getByText('salvo na sua conta')).toBeVisible();
 });
 
-test('admin vem do .env: abre o painel, libera um aluno e o acesso vale na hora', async ({ page, browser }) => {
+test('admin vem do .env: abre o painel; aluno não vê o painel', async ({ page, browser }) => {
   const aluno = await (await browser.newContext()).newPage();
-  const to = email('cortesia');
-  await login(aluno, to);
-  expect(await conteudo(aluno)).toBe(403);
+  await login(aluno, email('aluno'));
   // aluno logado não vê o painel: vai para o app
   const adm = await aluno.request.get('/admin', { maxRedirects: 0 });
   expect(adm.status()).toBe(302);
   expect(adm.headers().location).toBe('/app');
+  expect((await aluno.request.get('/api/admin/resumo')).status()).toBe(403);
 
   await login(page, ADMIN);
   expect(await me(page)).toMatchObject({ admin: true, access: true });
@@ -191,21 +200,24 @@ test('admin vem do .env: abre o painel, libera um aluno e o acesso vale na hora'
   // casca própria: sem a barra lateral do app
   await expect(page.locator('.adm__bar')).toBeVisible();
   await expect(page.locator('.sidebar')).toHaveCount(0);
-  await page.getByLabel('E-mail do aluno').fill(to);
-  await page.getByRole('button', { name: 'Liberar curso' }).click();
-  await expect(page.getByText(`Acesso liberado para ${to}`)).toBeVisible();
-  expect(await conteudo(aluno)).toBe(200);
-  expect((await aluno.request.get('/api/admin/resumo')).status()).toBe(403);
 });
 
 test('perfil salvo no banco aparece no certificado e a conta pode ser excluída', async ({ page }) => {
   const to = email('perfil');
   await login(page, to);
   await page.getByLabel('Nome').fill('Ada Lovelace');
-  await page.getByLabel('O que você faz').fill('Analista de sistemas');
+  await page.getByLabel('País').selectOption('BR');
+  await page.getByLabel('Área').selectOption('backend');
+  await page.getByLabel('Nível').selectOption('pleno');
+  await page.getByLabel('Objetivo principal').selectOption('entrevista');
+  await page.getByLabel(/O que você faz/).fill('Analista de sistemas');
+  await page.getByRole('checkbox', { name: /Li e aceito/ }).check();
   await page.getByRole('button', { name: 'Salvar perfil' }).click();
   await expect(page.getByText('Perfil salvo.')).toBeVisible();
-  expect((await me(page)).profile).toMatchObject({ name: 'Ada Lovelace', headline: 'Analista de sistemas' });
+  expect((await me(page)).profile).toMatchObject({ name: 'Ada Lovelace', headline: 'Analista de sistemas', complete: true });
+  // LGPD: baixar meus dados
+  const dados = await (await page.request.get('/api/conta/dados')).json();
+  expect(dados.account).toMatchObject({ email: to, country: 'BR' });
 
   await page.getByText('Excluir minha conta').click();
   await page.getByLabel(/Para confirmar/).fill(to);
@@ -217,7 +229,7 @@ test('perfil salvo no banco aparece no certificado e a conta pode ser excluída'
 test('persistência: sessão e acesso sobrevivem a reiniciar a API e a perder o Redis inteiro', async ({ page }) => {
   const to = email('restart');
   await login(page, to);
-  await webhook(page.request, 'checkout.session.completed', checkoutPaid(to, `pi_${run}_rs`));
+  await completeProfile(page);
   expect(await conteudo(page)).toBe(200);
 
   compose('restart redis api');
