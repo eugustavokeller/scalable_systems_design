@@ -4,10 +4,10 @@
  *
  * `node scripts/split-lessons.mjs`          gera src/course/generated/<slug>.ts: a versão que vai para o
  *                                           site estático. Lições grátis reexportam a lição inteira; nas
- *                                           pagas, os passos depois da prévia viram stubs só com o título,
+ *                                           fechadas, os passos depois da prévia viram stubs só com o título,
  *                                           e o quiz sai. O texto e os desafios desses passos não entram no
  *                                           bundle público.
- * `node scripts/split-lessons.mjs --bundle` empacota as lições pagas completas em dist/conteudo/<slug>.js,
+ * `node scripts/split-lessons.mjs --bundle` empacota as lições fechadas completas em dist/conteudo/<slug>.js,
  *                                           servidas só para quem tem acesso (o Caddy pergunta à API).
  *
  * As regras (lições grátis e passos de prévia) vêm de src/lib/paywall.ts, lidas como texto.
@@ -163,12 +163,12 @@ async function bundle(paid) {
       });
     }
   }
-  console.log(`split-lessons: ${paid.length} lições pagas empacotadas em dist/conteudo/`);
+  console.log(`split-lessons: ${paid.length} lições completas empacotadas (só com conta e perfil) em dist/conteudo/`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const paid = generate();
-  console.log(`split-lessons: ${paid.length} lições pagas com prévia em src/course/generated/`);
+  console.log(`split-lessons: ${paid.length} lições com prévia pública em src/course/generated/`);
   // sem acesso pago, o site já leva as lições completas: não há o que proteger
   if (process.argv.includes('--bundle')) {
     if (process.env.PUBLIC_PAYWALL === '1') await bundle(paid);
