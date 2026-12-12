@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import qrcode from "qrcode-generator";
 import { intl, type Lang } from "@/i18n";
 import { useT } from "@/i18n/react";
-import { AUTHOR_NAME, SELLER_NAME } from "@/lib/site";
+import { AUTHOR_NAME, AUTHOR_URL, SELLER_NAME } from "@/lib/site";
 
 /** Dados impressos no certificado (os mesmos que a verificação pública devolve, ADR 0021). */
 export interface CertData {
@@ -197,7 +197,15 @@ export function CertificateSheet({
             <div className="cert__sign">
               <span className="cert__signature">{AUTHOR_NAME}</span>
               <span className="cert__signline" aria-hidden="true" />
-              <b>{AUTHOR_NAME}</b>
+              <b>
+                {AUTHOR_URL ? (
+                  <a href={AUTHOR_URL} rel="noopener" target="_blank">
+                    {AUTHOR_NAME}
+                  </a>
+                ) : (
+                  AUTHOR_NAME
+                )}
+              </b>
               <small>
                 {t.author} · {t.issuer} {SELLER_NAME}
               </small>

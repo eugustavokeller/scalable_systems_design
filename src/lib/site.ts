@@ -17,7 +17,7 @@ export const AUTHOR_NAME = v(env.PUBLIC_AUTHOR_NAME) ?? 'Gustavo Keller';
 export const AUTHOR_BIO =
   v(env.PUBLIC_AUTHOR_BIO) ??
   'Escreveu o motor de simulação deste curso e cada uma das lições, para ensinar system design do jeito que ele gostaria de ter aprendido: mexendo e vendo quebrar.';
-export const AUTHOR_URL = v(env.PUBLIC_AUTHOR_URL);
+export const AUTHOR_URL = v(env.PUBLIC_AUTHOR_URL) ?? 'https://www.linkedin.com/in/gustavo-keller-59124097';
 /** Apresentação do autor em inglês (PUBLIC_AUTHOR_BIO_EN); a padrão, traduzida, se não houver. */
 const AUTHOR_BIO_EN =
   v(env.PUBLIC_AUTHOR_BIO_EN) ??

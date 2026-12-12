@@ -850,3 +850,7 @@ li[data-state='done'] .dash__dot {
   margin: var(--s-2) 0 0;
   font-size: var(--text-sm);
 }
+.cert__sign b a {
+  color: inherit;
+  text-decoration: none;
+}
