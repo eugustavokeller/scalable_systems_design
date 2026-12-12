@@ -1,0 +1,19 @@
+---
+// Verificação pública do certificado (ADR 0021): não pede conta. O código vem em ?c=BTS-XXXX-XXXX.
+import Site from '../layouts/Site.astro';
+import VerifyCertificate from '../components/VerifyCertificate.tsx';
+import { chaptersIn } from '../course/curriculum';
+import { dict, langOf } from '../i18n';
+
+const lang = langOf(Astro.url.pathname);
+const t = dict(lang).verify;
+---
+
+<Site title={t.title} description={t.description}>
+  <header class="page-head">
+    <p class="eyebrow">{t.eyebrow}</p>
+    <h1 class="h2">{t.title}</h1>
+    <p class="lead">{t.lead}</p>
+  </header>
+  <VerifyCertificate client:load lang={lang} chapters={chaptersIn(lang).map(({ title }) => ({ title }))} />
+</Site>
