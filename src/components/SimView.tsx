@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { edgesOf, type Edge } from '@/lib/sim/engine';
 import type { Sim } from '@/lib/sim/engine';
-import type { NodeSpec, Scenario, Snapshot } from '@/lib/sim/types';
+import type { NodeSpec, Scenario, SlotStats, Snapshot } from '@/lib/sim/types';
 import { fmtMs, fmtNum } from '@/lib/metrics';
 import { iconPath } from './Icon';
 import { resourceLabel } from './Resources';
@@ -12,11 +12,11 @@ import { label as tr } from '@/i18n/labels';
 
 export const VIEW_W = 1000;
 export const VIEW_H = 560;
-const NW = 184;
-const NH = 70;
+const NW = 200;
+const NH = 82;
 const MAX_PARTICLES = 170;
 /** Coordenadas de autoria são abstratas; esticamos o eixo x para dar respiro às arestas. */
-const SX = 1.22;
+const SX = 1.1;
 const PAD = 36;
 const ASPECT = VIEW_W / VIEW_H;
 
@@ -72,7 +72,7 @@ function spaced(nodes: NodeSpec[]): NodeSpec[] {
     ys.sort((a, b) => a - b);
     for (let i = 1; i < ys.length; i++) minGap = Math.min(minGap, ys[i] - ys[i - 1]);
   }
-  const need = NH + 14;
+  const need = NH + 16;
   if (!(minGap < need) || minGap <= 0) return nodes;
   const k = need / minGap;
   const cy = (Math.min(...nodes.map((n) => n.y)) + Math.max(...nodes.map((n) => n.y))) / 2;
@@ -80,6 +80,21 @@ function spaced(nodes: NodeSpec[]): NodeSpec[] {
 }
 
 const clip = (s: string, n = 24) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** Nome em até duas linhas, quebrando entre palavras; o resto vira reticências. */
+function wrap(s: string, n = 18): string[] {
+  if (s.length <= n) return [s];
+  const words = s.split(' ');
+  let a = '';
+  let i = 0;
+  while (i < words.length && (a ? `${a} ${words[i]}` : words[i]).length <= n) a = a ? `${a} ${words[i++]}` : words[i++];
+  if (!a) return [clip(s, n)];
+  return [a, clip(words.slice(i).join(' '), n)];
+}
+
+/** Largura útil dentro do card (barra de vagas e de uso). */
+const INNER_W = NW - 28;
+const QUEUE_DOTS = 10;
 
 const KIND_HUE: Record<NodeSpec['kind'], string> = {
   client: 'var(--hue-slate)',
@@ -150,8 +165,13 @@ function subtitle(n: NodeSpec, snap: Snapshot | null, sim: Sim | null, lang: Lan
       return p('enabled') ? t.perClient(p('perClientRps') as number) : t.off;
     case 'db':
       return `${N(m.rps)}/s${m.stale ? t.stale(Math.round(m.stale * 100)) : ''}${m.queue ? t.queue(m.queue) : ''}`;
-    default:
-      return `${t.busy(Math.round(m.util * 100))}${m.queue ? t.queue(m.queue) : ''}${m.breaker && m.breaker !== 'closed' ? t.breaker(m.breaker === 'open') : ''}`;
+    default: {
+      const br = m.breaker && m.breaker !== 'closed' ? t.breaker(m.breaker === 'open') : '';
+      const sl = sim?.slots(n.id);
+      // com vagas desenhadas, o texto diz quantas estão em uso e quantas só esperam; a fila tem desenho próprio
+      if (sl) return `${sl.wait ? `${sl.work + sl.wait}/${sl.cap}${t.waitingDep(sl.wait)}` : t.slotsUsed(sl.work, sl.cap)}${br}`;
+      return `${t.busy(Math.round(m.util * 100))}${m.queue ? t.queue(m.queue) : ''}${br}`;
+    }
   }
 }
 
@@ -159,11 +179,60 @@ const utilTone = (u: number) => (u < 0.7 ? 'var(--good)' : u < 0.9 ? 'var(--warn
 
 interface Particle {
   el: SVGElement;
-  path: SVGPathElement;
+  /** Pacote andando numa aresta; sem `path`, é um sinal parado em `at` (ex.: ✕ de recusa). */
+  path?: SVGPathElement;
+  at?: { x: number; y: number };
   len: number;
   reverse: boolean;
   start: number;
   dur: number;
+}
+
+/** Vagas em fila de células: verde trabalhando, âmbar presa esperando o próximo salto, cinza livre. */
+function SlotBar({ sl }: { sl: SlotStats }) {
+  const gap = sl.cap <= 16 ? 2 : sl.cap <= 32 ? 1.5 : 1;
+  const w = (INNER_W - gap * (sl.cap - 1)) / sl.cap;
+  return (
+    <g className="slots">
+      {Array.from({ length: sl.cap }, (_, i) => (
+        <rect
+          key={i}
+          x={i * (w + gap)}
+          width={w}
+          height="8"
+          rx={Math.min(2, w / 2)}
+          className={i < sl.work ? 'slot slot--work' : i < sl.work + sl.wait ? 'slot slot--wait' : 'slot'}
+        />
+      ))}
+    </g>
+  );
+}
+
+/** Fila na entrada do nó, acima do card: um ponto por pedido esperando vaga, com o limite em contorno. */
+function QueueTray({ queued, max, label }: { queued: number; max: number; label: string }) {
+  const slots = Math.min(QUEUE_DOTS, Math.max(queued, max));
+  if (!slots) return null;
+  const step = 10;
+  const dotsW = slots * step;
+  const textW = label.length * 7 + 12;
+  const w = dotsW + textW + 8;
+  return (
+    <g className="qtray" transform={`translate(${NW - 10 - w},-26)`}>
+      <rect className="qtray__bg" width={w} height="18" rx="9" />
+      <text className="qtray__label" x="9" y="12.5">
+        {label}
+      </text>
+      {Array.from({ length: slots }, (_, i) => (
+        <circle
+          key={i}
+          cx={textW + 4 + i * step}
+          cy="9"
+          r="3.4"
+          className={i < queued ? 'qdot' : 'qdot qdot--free'}
+        />
+      ))}
+    </g>
+  );
 }
 
 interface Props {
@@ -247,8 +316,24 @@ export function SimView({ scenario, simRef, snap, epoch, speed, highlight = [], 
       el.setAttribute('class', `pkt pkt--${h.dir === 'res' ? (h.ok ? 'ok' : 'fail') : h.kind}`);
       g.appendChild(el);
       const fromClient = byId.get(h.dir === 'req' ? h.from : h.to)?.kind === 'client';
-      const slow = speedRef.current < 0.3 ? 1.9 : 1;
-      alive.push({ el, path, len, reverse, start: now, dur: (fromClient ? 640 : 420) * slow });
+      const slow = speedRef.current < 0.3 ? 1.8 : 1;
+      // duração proporcional à latência do salto (no ritmo da simulação), com piso para o olho acompanhar
+      const floor = (fromClient ? 520 : 340) * slow;
+      const dur = Math.min(1600, Math.max(floor, (h.ms ?? 1) / Math.max(0.05, speedRef.current)));
+      alive.push({ el, path, len, reverse, start: now, dur });
+    };
+
+    // recusa (fila cheia, sem vaga, descarte): um ✕ aparece sobre a fila do nó que recusou
+    const lastPop = new Map<string, number>();
+    const pop = (id: string, now: number) => {
+      const n = byId.get(id);
+      if (!n || now - (lastPop.get(id) ?? 0) < 220) return;
+      lastPop.set(id, now);
+      const el = document.createElementNS(ns, 'path');
+      el.setAttribute('d', 'M-4,-4 L4,4 M4,-4 L-4,4');
+      el.setAttribute('class', 'pkt-x');
+      g.appendChild(el);
+      alive.push({ el, at: { x: px(n) + NW / 2 - 18, y: n.y - NH / 2 - 17 }, len: 0, reverse: false, start: now, dur: 700 });
     };
 
     const frame = (now: number) => {
@@ -258,7 +343,10 @@ export function SimView({ scenario, simRef, snap, epoch, speed, highlight = [], 
         if (!reduced.current && hops.length) {
           const room = MAX_PARTICLES - alive.length;
           const keep = room <= 0 ? 0 : Math.min(1, room / hops.length);
-          for (const h of hops) if (Math.random() < keep) spawn(h, now);
+          for (const h of hops) {
+            if (h.dir === 'res' && !h.ok && (h.code === '503' || h.code === 'full')) pop(h.from, now);
+            if (Math.random() < keep) spawn(h, now);
+          }
         }
       }
       for (let i = alive.length - 1; i >= 0; i--) {
@@ -267,6 +355,12 @@ export function SimView({ scenario, simRef, snap, epoch, speed, highlight = [], 
         if (f >= 1) {
           p.el.remove();
           alive.splice(i, 1);
+          continue;
+        }
+        if (!p.path) {
+          const at = p.at!;
+          p.el.setAttribute('transform', `translate(${at.x},${(at.y - f * 10).toFixed(1)}) scale(${(1 + f * 0.5).toFixed(2)})`);
+          p.el.setAttribute('opacity', (1 - f).toFixed(2));
           continue;
         }
         const e = f < 0.5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2;
@@ -332,7 +426,9 @@ export function SimView({ scenario, simRef, snap, epoch, speed, highlight = [], 
           const down = !!m?.down;
           const unhealthy = m?.healthy === false && !down;
           const util = n.kind === 'server' || n.kind === 'db' || n.kind === 'worker' ? (m?.util ?? 0) : null;
+          const sl = util != null && !down && !m?.inactive ? (sim?.slots(n.id) ?? null) : null;
           const name = tr(n.label, lang);
+          const lines = wrap(name);
           const cls = [
             'node',
             `node--${n.kind}`,
@@ -372,23 +468,40 @@ export function SimView({ scenario, simRef, snap, epoch, speed, highlight = [], 
                 <rect className="node__iconbg" x="-3" y="-3" width="30" height="30" rx="8" />
                 <path d={iconPath(KIND_ICON[n.kind])} className="node__icon" />
               </g>
-              <text className="node__label" x="52" y="30">
-                {clip(name, 17)}
+              {lines.length === 1 ? (
+                <text className="node__label" x="52" y="31">
+                  {lines[0]}
+                </text>
+              ) : (
+                <text className="node__label node__label--2" x="52" y="24">
+                  <tspan x="52">{lines[0]}</tspan>
+                  <tspan x="52" dy="16">
+                    {lines[1]}
+                  </tspan>
+                </text>
+              )}
+              <text className="node__sub" x="52" y={lines.length === 1 ? 50 : 57}>
+                {clip(subtitle(n, snap, sim, lang), 21)}
               </text>
-              <text className="node__sub" x="52" y="48">
-                {clip(subtitle(n, snap, sim, lang))}
-              </text>
-              {util != null && !down && (
-                <g transform={`translate(14,${NH - 10})`}>
-                  <rect className="node__bar" width={NW - 28} height="3.5" rx="1.75" />
+              {sl && (
+                <g transform={`translate(14,${NH - 17})`}>
+                  <SlotBar sl={sl} />
+                </g>
+              )}
+              {util != null && !down && !sl && (
+                <g transform={`translate(14,${NH - 12})`}>
+                  <rect className="node__bar" width={INNER_W} height="5" rx="2.5" />
                   <rect
-                    width={Math.max(2, (NW - 28) * util)}
-                    height="3.5"
-                    rx="1.75"
+                    width={Math.max(2, INNER_W * util)}
+                    height="5"
+                    rx="2.5"
                     fill={utilTone(util)}
                     style={{ transition: 'width 300ms var(--ease-out)' }}
                   />
                 </g>
+              )}
+              {util != null && !down && m && (m.queue > 0 || ((sl?.queueMax ?? 0) > 0 && (sl?.queueMax ?? 0) <= QUEUE_DOTS)) && (
+                <QueueTray queued={m.queue} max={sl?.queueMax ?? 0} label={t.queueTray(m.queue)} />
               )}
               {down && (
                 <g transform={`translate(${NW - 22},12)`} className="node__badge node__badge--down">

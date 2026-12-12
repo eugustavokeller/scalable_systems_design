@@ -604,7 +604,24 @@ input[type='range']:active::-webkit-slider-thumb {
   display: inline-block;
 }
 .lg--read {
-  background: var(--accent);
+  background: var(--info);
+}
+.lg--work,
+.lg--wait {
+  width: 12px;
+  height: 7px;
+  border-radius: 2px;
+}
+.lg--work {
+  background: var(--good);
+}
+.lg--wait {
+  background: var(--warn);
+}
+.lg--queued {
+  background: var(--text-2);
+  width: 7px;
+  height: 7px;
 }
 .lg--write {
   background: var(--hue-violet);
@@ -993,7 +1010,7 @@ input[type='range']:active::-webkit-slider-thumb {
   stroke-dasharray: 3 5;
 }
 .pkt {
-  fill: var(--accent);
+  fill: var(--info);
 }
 .pkt--write {
   fill: var(--hue-violet);
@@ -1036,13 +1053,52 @@ input[type='range']:active::-webkit-slider-thumb {
 }
 .node__label {
   fill: var(--text);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
+.node__label--2 {
+  font-size: 13.5px;
+}
 .node__sub {
   fill: var(--muted);
-  font: 11px var(--font-mono);
+  font: 12px var(--font-mono);
+}
+/* vagas: verde trabalhando, âmbar presa esperando o próximo salto, cinza livre */
+.slot {
+  fill: var(--surface-3);
+  transition: fill var(--dur);
+}
+.slot--work {
+  fill: var(--good);
+}
+.slot--wait {
+  fill: var(--warn);
+}
+/* fila na entrada do nó */
+.qtray__bg {
+  fill: var(--node-fill);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.qtray__label {
+  fill: var(--text-2);
+  font: 600 10.5px var(--font-mono);
+}
+.qdot {
+  fill: var(--text-2);
+  transition: fill var(--dur);
+}
+.qdot--free {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 1.2;
+}
+.pkt-x {
+  fill: none;
+  stroke: var(--bad);
+  stroke-width: 2.4;
+  stroke-linecap: round;
 }
 .node__bar {
   fill: var(--surface-3);
