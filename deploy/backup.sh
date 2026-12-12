@@ -1,10 +1,17 @@
 #!/bin/sh
 # Backup diário do Postgres para FORA da VPS (docs/PUBLICACAO.md, seção Backup).
-# Requer o rclone configurado com um remoto S3/B2/R2 (rclone config) e a variável BACKUP_REMOTE,
-# ex.: BACKUP_REMOTE=b2:sqe-backups. Na crontab da VPS:
-#   15 3 * * * cd /caminho/do/projeto && BACKUP_REMOTE=b2:sqe-backups sh deploy/backup.sh >> backup.log 2>&1
+# Requer o rclone com um remoto S3/B2/R2 e, por cima dele, um remoto do tipo `crypt` (a política de
+# privacidade promete backups criptografados): BACKUP_REMOTE aponta para o crypt, ex.: sqe-crypt:
+# Na crontab da VPS:
+#   15 3 * * * cd /caminho/do/projeto && BACKUP_REMOTE=sqe-crypt: sh deploy/backup.sh >> backup.log 2>&1
 set -eu
-: "${BACKUP_REMOTE:?defina BACKUP_REMOTE (ex.: b2:sqe-backups)}"
+: "${BACKUP_REMOTE:?defina BACKUP_REMOTE (ex.: sqe-crypt:)}"
+# o dump tem e-mails e perfis: só sai da VPS criptografado
+remote_name="${BACKUP_REMOTE%%:*}"
+rclone listremotes --long | grep -Eq "^${remote_name}:[[:space:]]+crypt\b" || {
+  echo "backup: $remote_name não é um remoto crypt do rclone; veja docs/PUBLICACAO.md (Backup)" >&2
+  exit 1
+}
 KEEP_DAYS="${KEEP_DAYS:-30}"
 dir="$(mktemp -d)"
 trap 'rm -rf "$dir"' EXIT
