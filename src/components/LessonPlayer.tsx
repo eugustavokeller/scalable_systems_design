@@ -404,6 +404,9 @@ function LessonPlayer({ slug }: { slug: string }) {
               <span><i className="lg lg--heavy" />{t.legend.heavy}</span>
               <span><i className="lg lg--ok" />{t.legend.ok}</span>
               <span><i className="lg lg--fail" />{t.legend.fail}</span>
+              <span><i className="lg lg--work" />{t.legend.work}</span>
+              <span><i className="lg lg--wait" />{t.legend.wait}</span>
+              <span><i className="lg lg--queued" />{t.legend.queued}</span>
             </div>
           </section>
 
