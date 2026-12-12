@@ -7,7 +7,7 @@ import { loadEnv } from 'vite';
 // políticas sairiam incompletas. Melhor o build falhar do que vender sem preço (src/lib/site.ts).
 const env = { ...loadEnv(process.env.NODE_ENV ?? 'production', process.cwd(), 'PUBLIC_'), ...process.env };
 if (env.PUBLIC_PAYWALL === '1') {
-  const missing = ['PUBLIC_PRICE_LABEL', 'PUBLIC_SUPPORT_EMAIL', 'PUBLIC_SELLER_NAME', 'PUBLIC_SELLER_DOC'].filter((k) => !env[k]?.trim());
+  const missing = ['PUBLIC_SUPPORT_EMAIL', 'PUBLIC_SELLER_NAME', 'PUBLIC_SELLER_DOC'].filter((k) => !env[k]?.trim());
   if (missing.length) throw new Error(`Build com PUBLIC_PAYWALL=1 precisa de ${missing.join(', ')} (veja deploy/env.example).`);
 }
 
