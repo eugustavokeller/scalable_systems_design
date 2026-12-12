@@ -56,6 +56,18 @@ const num = (v: number | null) => {
   return v as number;
 };
 
+/** Arredonda todos os números a 12 algarismos significativos (estruturas aninhadas). */
+const round12 = (v: unknown): unknown =>
+  typeof v === 'number'
+    ? Number.isFinite(v)
+      ? Number(v.toPrecision(12))
+      : v
+    : Array.isArray(v)
+      ? v.map(round12)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, round12(x)]))
+        : v;
+
 describe('regressão: sem os parâmetros novos, nada muda', () => {
   interface Case {
     name: string;
@@ -85,7 +97,9 @@ describe('regressão: sem os parâmetros novos, nada muda', () => {
       for (const g of Object.values(now.byGroup as Record<string, Record<string, unknown>>)) delete g.p50;
       const kept: Record<string, unknown> = {};
       for (const k of Object.keys(golden)) kept[k] = now[k];
-      expect(kept).toEqual(golden);
+      // 12 algarismos significativos: a última casa do float muda com a versão do Node (ordem das somas no V8),
+      // sem que o motor mude; diferença de verdade em qualquer métrica aparece muito antes disso
+      expect(round12(kept)).toEqual(round12(golden));
       // sem sessão, as métricas de sessão ficam null; a do primário passa a existir sem mudar o resto
       expect(now.rywRate).toBeNull();
       expect(now.monotonicRate).toBeNull();
