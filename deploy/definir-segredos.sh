@@ -6,7 +6,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 [ -f .env ] || { echo "sem .env em $(pwd)" >&2; exit 1; }
-keys="${*:-STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET PUBLIC_TURNSTILE_SITEKEY TURNSTILE_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET SMTP_PASS}"
+keys="${*:-STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET PUBLIC_TURNSTILE_SITEKEY TURNSTILE_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET SMTP_PASS TELEGRAM_BOT_TOKEN}"
 for k in $keys; do
   printf '%s: ' "$k"
   stty -echo; read -r v; stty echo; echo

@@ -71,6 +71,7 @@ Com `trusted_proxies` do Cloudflare e `client_ip_headers CF-Connecting-IP` no bl
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | API | contribuições; sem as duas, a página Apoie avisa que ainda não está disponível. Não há preço cadastrado: o valor vem do formulário (US$ 1 a US$ 1.000) |
 | `STRIPE_PRODUCT_NAME` | API | opcional: nome que aparece no checkout e na fatura (padrão "Contribuição: Break the Systems") |
 | `TURNSTILE_SECRET` | API | chave secreta do Turnstile; com ela, o login por e-mail exige o desafio |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | API | opcionais: aviso no Telegram a cada inscrição nova (ADR 0022) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | API | e-mail com o link de login |
 | `POSTGRES_PASSWORD` | `.env` | senha do Postgres; o compose monta a `DATABASE_URL` da API com ela |
 | `DATABASE_URL` | API | `postgres://...` usa o Postgres; sem ela, SQLite em `DB_PATH` (padrão `data/app.db`) |
