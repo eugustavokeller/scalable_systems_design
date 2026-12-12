@@ -6,6 +6,7 @@ import { memoryCache, type Cache } from './cache.ts';
 import { pkce, type OAuthProvider } from './google.ts';
 import { parseResultPath, resultPage, weekKey } from './challenges.ts';
 import { CONTRIBUTION, CURRENCIES, GOLD_TOTAL, oneOf, toUsdCents, type Currency } from '../src/lib/profileFields.ts';
+import { ORDER } from '../src/course/order.ts';
 import {
   consumeLoginLink,
   createLoginLink,
@@ -169,6 +170,14 @@ function cookies(req: IncomingMessage): Record<string, string> {
 }
 
 /** Valor em centavos para o e-mail: "US$ 5.00". */
+/** Código do certificado: BTS-XXXX-XXXX, sem letras que se confundem (0/O, 1/I/L). */
+const CERT_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const certCode = () => {
+  const b = randomBytes(8);
+  const ch = [...b].map((x) => CERT_ALPHABET[x % CERT_ALPHABET.length]).join('');
+  return `BTS-${ch.slice(0, 4)}-${ch.slice(4)}`;
+};
+
 const money = (cents: number, currency: string | null) => {
   const c = (currency ?? 'usd').toLowerCase();
   if (c === 'brl') return `R$ ${(cents / 100).toFixed(2).replace('.', ',')}`;
@@ -190,6 +199,8 @@ export function createApp(deps: Deps) {
   const loginLimit = limiter(cache, 'login', 5, 15 * 60);
   const suggestLimit = limiter(cache, 'sugestao', 10, 15 * 60);
   const progressLimit = limiter(cache, 'progresso', 120, 15 * 60);
+  const certLimit = limiter(cache, 'certificado', 20, 15 * 60);
+  const verifyLimit = limiter(cache, 'verificar', 60, 60);
   const eventLimit = limiter(cache, 'evento', 300, 15 * 60);
   // por e-mail, além do limite por IP: um bot com muitos IPs não usa o SMTP do site para mandar e-mails a alguém
   const loginEmailLimit = limiter(cache, 'login-email', 3, 60 * 60);
@@ -472,6 +483,73 @@ export function createApp(deps: Deps) {
       return json(res, 200, { ok: true, updatedAt: t });
     }
 
+    /*
+     * Certificado verificável (ADR 0021). A conta pede a emissão quando o progresso salvo nela tem
+     * todas as lições concluídas; a API confere isso, guarda o nome do perfil e devolve um código.
+     * Quem recebe o certificado confere em /verificar?c=CODIGO (página pública, sem conta).
+     */
+    if (m === 'POST' && path === '/api/certificado') {
+      const u = await requireUser(user());
+      await certLimit(String(u.id));
+      if (!hasAccess(u)) throw new HttpError(403, 'Complete o perfil para emitir o certificado.');
+      if (!u.name?.trim()) throw new HttpError(400, 'Coloque o seu nome no perfil para emitir o certificado.');
+      const b = await readJson(req);
+      const lang = b.lang === undefined ? langOfReq(req) : asLang(b.lang);
+      const row = await db.get<{ data: string }>('select data from progress where user_id = ?', u.id);
+      const prog = row ? (JSON.parse(row.data) as { done?: Record<string, unknown> }) : null;
+      const done = ORDER.filter((slug) => prog?.done?.[slug] === true).length;
+      if (done < ORDER.length) throw new HttpError(400, 'O curso ainda não está completo na sua conta. Abra o seu progresso para salvar as lições que faltam.');
+      const int = (v: unknown, max: number) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max ? (v as number) : null);
+      const quizPct = int(b.quizPct, 100);
+      const cd = int(b.challengesDone, 10_000);
+      const ct = int(b.challengesTotal, 10_000);
+      const challenges = cd !== null && ct !== null && cd <= ct ? `${cd}/${ct}` : null;
+      const level = typeof b.level === 'string' ? b.level.slice(0, 60) : null;
+      const minutes = int(b.minutes, 100_000) ?? 0;
+      const mastery = b.mastery === true && quizPct !== null && quizPct >= 90 ? 1 : 0;
+      const t = new Date(now()).toISOString();
+      const old = await db.get<{ code: string; issued_at: string }>('select code, issued_at from certificates where user_id = ?', u.id);
+      const code = old?.code ?? certCode();
+      if (old) {
+        await db.run(
+          'update certificates set name = ?, lang = ?, lessons = ?, minutes = ?, quiz_pct = ?, challenges = ?, level = ?, mastery = ?, updated_at = ? where user_id = ?',
+          u.name.trim(), lang, ORDER.length, minutes, quizPct, challenges, level, mastery, t, u.id,
+        );
+      } else {
+        await db.run(
+          'insert into certificates (code, user_id, name, lang, lessons, minutes, quiz_pct, challenges, level, mastery, issued_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          code, u.id, u.name.trim(), lang, ORDER.length, minutes, quizPct, challenges, level, mastery, t, t,
+        );
+      }
+      return json(res, 200, { code, name: u.name.trim(), issuedAt: old?.issued_at ?? t, url: `${baseUrl}${page(lang, 'verify')}?c=${code}` });
+    }
+
+    if (m === 'GET' && path.startsWith('/api/certificado/')) {
+      await verifyLimit(ip(req));
+      const code = decodeURIComponent(path.slice('/api/certificado/'.length)).toUpperCase().replace(/[^A-Z0-9-]/g, '');
+      const c = await db.get<{ user_id: number; name: string; lessons: number; minutes: number; quiz_pct: number | null; challenges: string | null; level: string | null; mastery: number; issued_at: string }>(
+        'select c.user_id, c.name, c.lessons, c.minutes, c.quiz_pct, c.challenges, c.level, c.mastery, c.issued_at from certificates c join users u on u.id = c.user_id where c.code = ? and u.revoked_at is null',
+        code,
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      if (!c) return json(res, 404, { valid: false });
+      // selo de apoiador: o nível de hoje (contribuição reembolsada tira o selo)
+      const s = await supporter(c.user_id);
+      return json(res, 200, {
+        valid: true,
+        code,
+        name: c.name,
+        lessons: c.lessons,
+        minutes: c.minutes,
+        quizPct: c.quiz_pct,
+        challenges: c.challenges,
+        level: c.level,
+        mastery: !!c.mastery,
+        issuedAt: c.issued_at,
+        supporter: s.level,
+      });
+    }
+
     if (m === 'POST' && path === '/api/conta/excluir') {
       const u = await requireUser(user());
       // confirmação digitada: o e-mail da conta
@@ -646,6 +724,7 @@ export function createApp(deps: Deps) {
         },
         progress: progress ? { data: JSON.parse(progress.data), updatedAt: progress.updated_at } : null,
         contributions: await db.all('select created_at, amount, currency, status, product from purchases where user_id = ? order by created_at', u.id),
+        certificate: (await db.get('select code, name, issued_at, updated_at from certificates where user_id = ?', u.id)) ?? null,
         suggestions: await db.all('select created_at, lesson, step, kind, text, status from suggestions where user_id = ? order by id', u.id),
         sessions: Number((await db.get<{ n: number }>('select count(*) as n from sessions where user_id = ?', u.id))?.n ?? 0),
       };

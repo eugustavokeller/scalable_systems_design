@@ -248,6 +248,7 @@ export async function deleteAccount(db: DB, cache: Cache, userId: number, now: D
   await db.run('delete from login_tokens where user_id = ?', userId);
   await db.run('delete from login_links where email = (select email from users where id = ?)', userId);
   await db.run('delete from progress where user_id = ?', userId);
+  await db.run('delete from certificates where user_id = ?', userId);
   await db.run('update suggestions set email = null, user_id = null where user_id = ?', userId);
   await db.run(
     `update users set email = ?, google_sub = null, name = null, headline = null, avatar_url = null, country = null, role = null, level = null, goal = null,

@@ -1,3 +1,4 @@
+import { ORDER } from '../src/course/order.ts';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -668,5 +669,53 @@ describe('meus dados, mural e anti-robô (ADR 0020)', () => {
     // o atacante troca o X-Forwarded-For a cada pedido, mas o Caddy manda o IP real
     for (let i = 0; i < 6; i++) codes.push((await post('/api/login', { email: `ip${i}@e.co` }, { 'x-forwarded-for': `9.9.9.${i}`, 'x-client-ip': '1.2.3.4' })).status);
     expect(codes).toEqual([200, 200, 200, 200, 200, 429]);
+  });
+});
+
+describe('certificado verificável (ADR 0021)', () => {
+  const allDone = () => ({ v: 1, seen: {}, challenges: {}, quiz: {}, done: Object.fromEntries(ORDER.map((s) => [s, true])) });
+  const saveProgress = (c: string, data: unknown) =>
+    fetch(base + '/api/progresso', { method: 'POST', headers: { 'content-type': 'application/json', cookie: c }, body: JSON.stringify({ data }) });
+  const FACTS = { quizPct: 95, challengesDone: 60, challengesTotal: 64, level: 'Arquitetura que escala', minutes: 760, mastery: true };
+
+  it('só emite com o curso inteiro salvo na conta; o código confere em público, sem conta', async () => {
+    expect((await post('/api/certificado', FACTS)).status).toBe(401);
+    const c = await memberAs('cert@e.co');
+    await saveProgress(c, { ...allDone(), done: { [ORDER[0]]: true } });
+    const falta = await post('/api/certificado', FACTS, { cookie: c });
+    expect(falta.status).toBe(400);
+    expect((await falta.json()).error).toContain('ainda não está completo');
+
+    await saveProgress(c, allDone());
+    const ok = await (await post('/api/certificado', FACTS, { cookie: c })).json();
+    expect(ok.code).toMatch(/^BTS-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect(ok.url).toBe(`https://site.test/verificar?c=${ok.code}`);
+
+    const v = await (await get(`/api/certificado/${ok.code}`)).json();
+    expect(v).toMatchObject({ valid: true, name: 'Ana Souza', lessons: ORDER.length, quizPct: 95, challenges: '60/64', mastery: true, supporter: 0 });
+    // minúsculas e espaços no código digitado também conferem
+    expect((await get(`/api/certificado/${ok.code.toLowerCase()}`)).status).toBe(200);
+    expect(await (await get('/api/certificado/BTS-AAAA-AAAA')).json()).toEqual({ valid: false });
+
+    // emitir de novo mantém o código e a data; o nome acompanha o perfil
+    await post('/api/perfil', { ...PROFILE, name: 'Ana S. Lima' }, { cookie: c });
+    const again = await (await post('/api/certificado', FACTS, { cookie: c })).json();
+    expect(again).toMatchObject({ code: ok.code, issuedAt: ok.issuedAt, name: 'Ana S. Lima' });
+  });
+
+  it('domínio só com 90% ou mais; selo de apoiador aparece e some com o reembolso; conta excluída invalida', async () => {
+    const c = await memberAs('cert2@e.co');
+    const id = await idOf('cert2@e.co');
+    await saveProgress(c, allDone());
+    const { code } = await (await post('/api/certificado', { ...FACTS, quizPct: 80, mastery: true }, { cookie: c })).json();
+    expect((await (await get(`/api/certificado/${code}`)).json()).mastery).toBe(false);
+
+    await hook({ eventId: 'evt_c1', type: 'paid', checkout: paid('cs_c1', id, 'pi_c1', 2500) });
+    expect((await (await get(`/api/certificado/${code}`)).json()).supporter).toBe(2);
+    await hook({ eventId: 'evt_c2', type: 'refunded', paymentIntent: 'pi_c1' });
+    expect((await (await get(`/api/certificado/${code}`)).json()).supporter).toBe(0);
+
+    await post('/api/conta/excluir', { confirm: 'cert2@e.co' }, { cookie: c });
+    expect((await get(`/api/certificado/${code}`)).status).toBe(404);
   });
 });

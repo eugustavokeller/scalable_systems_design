@@ -142,6 +142,21 @@ const SQLITE_MIGRATIONS = [
    alter table purchases add column subscription text;
    create index purchases_user on purchases(user_id);
    create index purchases_customer on purchases(customer);`,
+  // v8: certificado verificável (ADR 0021): um por conta, com código público
+  `create table certificates (
+     code text primary key,
+     user_id integer not null unique references users(id),
+     name text not null,
+     lang text not null,
+     lessons integer not null,
+     minutes integer not null,
+     quiz_pct integer,
+     challenges text,
+     level text,
+     mastery integer not null default 0,
+     issued_at text not null,
+     updated_at text not null
+   );`,
 ];
 
 // Mesmo esquema. Datas continuam em texto ISO e prazos em milissegundos (bigint), como no SQLite,
@@ -268,6 +283,21 @@ const POSTGRES_MIGRATIONS = [
    alter table purchases add column subscription text;
    create index purchases_user on purchases(user_id);
    create index purchases_customer on purchases(customer);`,
+  // v8: certificado verificável (ADR 0021): um por conta, com código público
+  `create table certificates (
+     code text primary key,
+     user_id integer not null unique references users(id),
+     name text not null,
+     lang text not null,
+     lessons integer not null,
+     minutes integer not null,
+     quiz_pct integer,
+     challenges text,
+     level text,
+     mastery integer not null default 0,
+     issued_at text not null,
+     updated_at text not null
+   );`,
 ];
 
 /** `DATABASE_URL` com postgres:// usa o Postgres; qualquer outra coisa é o caminho de um arquivo SQLite. */

@@ -17,6 +17,7 @@ export const PAGES = {
   signin: { pt: '/entrar', en: '/en/sign-in' },
   account: { pt: '/conta', en: '/en/account' },
   buy: { pt: '/apoie', en: '/en/support' },
+  verify: { pt: '/verificar', en: '/en/verify' },
   refund: { pt: '/reembolso', en: '/en/refund' },
 } as const;
 export const page = (lang: Lang, k: keyof typeof PAGES) => PAGES[k][lang];
@@ -54,6 +55,11 @@ export const ERRORS_EN: Record<string, string> = {
   'Confirme o seu e-mail antes de contribuir.': 'Confirm your email before contributing.',
   'Escolha um valor entre US$ 1 e US$ 1.000.': 'Choose an amount between US$ 1 and US$ 1,000.',
   'Você não tem contribuição mensal.': 'You do not have a monthly contribution.',
+  'Escolha um valor entre R$ 5 e R$ 5.000.': 'Choose an amount between R$ 5 and R$ 5,000.',
+  'Complete o perfil para emitir o certificado.': 'Complete your profile to issue the certificate.',
+  'Coloque o seu nome no perfil para emitir o certificado.': 'Add your name to your profile to issue the certificate.',
+  'O curso ainda não está completo na sua conta. Abra o seu progresso para salvar as lições que faltam.':
+    'The course is not complete in your account yet. Open your progress to save the remaining lessons.',
 };
 
 export const errorText = (msg: string, lang: Lang) => (lang === 'en' ? (ERRORS_EN[msg] ?? msg) : msg);
