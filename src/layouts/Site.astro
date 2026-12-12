@@ -16,7 +16,6 @@ import '../styles/site.css';
 import Head from '../components/Head.astro';
 import Ico from '../components/Ico.astro';
 import { LESSONS } from '../course/curriculum';
-import { PAYWALL } from '../lib/paywall';
 import { SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../lib/site';
 import LangSwitch from '../components/LangSwitch.astro';
 import { growth } from '../i18n/growth';
@@ -42,7 +41,7 @@ const at = (id: string) => (onHome ? `#${id}` : `${home}#${id}`);
 const nav = [
   { href: at('como-funciona'), label: t.nav.how },
   { href: at('programa'), label: t.nav.program },
-  ...(PAYWALL ? [{ href: at('preco'), label: t.nav.price }] : []),
+  { href: at('preco'), label: t.nav.price },
   { href: at('perguntas'), label: t.nav.faq },
 ];
 const start = signinPath(lang, lessonPath(lang, LESSONS[0].slug));
@@ -121,7 +120,7 @@ const start = signinPath(lang, lessonPath(lang, LESSONS[0].slug));
           </div>
           <div class="footer__inner footer__legal">
             <nav aria-label={t.nav.policies}>
-              {PAYWALL && <a href={path(lang, 'buy')}>{t.nav.fullCourse}</a>}
+              <a href={path(lang, 'buy')}>{t.nav.fullCourse}</a>
               <a href={path(lang, 'interview')}>{growth(lang).interview.eyebrow}</a>
               <a href={path(lang, 'challenge')}>{growth(lang).challenge.title}</a>
               <a href={path(lang, 'terms')}>{t.nav.terms}</a>

@@ -11,7 +11,7 @@ import '../styles/growth.css';
 import { PUBLIC_MISSIONS } from '../course/practice';
 import { growth } from '../i18n/growth';
 import { chaptersIn, lessonsIn, lessonsOf } from '../course/curriculum';
-import { PAYWALL, priceLabel, isFreeLesson } from '../lib/paywall';
+import { PAYWALL, isFreeLesson } from '../lib/paywall';
 import { REFUND_DAYS } from '../lib/site';
 import { dict, hoursOf, langOf, lessonPath, path, signinPath } from '../i18n';
 
@@ -19,7 +19,6 @@ const lang = langOf(Astro.url.pathname);
 const t = dict(lang);
 const g = growth(lang).homeMissions;
 const LESSONS = lessonsIn(lang);
-const PRICE_LABEL = priceLabel(lang);
 const totalMin = LESSONS.reduce((s, l) => s + l.minutes, 0);
 const totalSteps = LESSONS.reduce((s, l) => s + l.steps.length, 0);
 const challenges = LESSONS.reduce((s, l) => s + l.steps.filter((x) => x.challenge || x.lockedChallenge).length, 0);
@@ -48,7 +47,7 @@ const num = (slug: string) => String(LESSONS.findIndex((l) => l.slug === slug) +
       </div>
       {
         PAYWALL && (
-          <p class="hero__price">{t.home.priceLine(PRICE_LABEL, REFUND_DAYS)}</p>
+          <p class="hero__price">{t.home.priceLine(null, REFUND_DAYS)}</p>
         )
       }
     </div>

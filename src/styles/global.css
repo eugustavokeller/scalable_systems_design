@@ -2068,3 +2068,60 @@ input[type='range']:active::-webkit-slider-thumb {
     color: var(--muted);
   }
 }
+
+/* --- apoie (ADR 0020) --- */
+.support__amounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: var(--s-4) 0 var(--s-3);
+}
+.support .segmented {
+  margin-top: var(--s-3);
+}
+.support__perks,
+.support__wall {
+  margin-top: var(--s-4);
+  padding: var(--s-5);
+}
+.support__names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  list-style: none;
+  padding: 0;
+  margin: 0 0 var(--s-4);
+}
+.support__names li {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+}
+.support__names li.is-gold {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.profile-form select {
+  width: 100%;
+}
+.profile-form__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-3);
+}
+@media (max-width: 560px) {
+  .profile-form__row {
+    grid-template-columns: 1fr;
+  }
+}
+.turnstile {
+  margin: var(--s-3) 0;
+  min-height: 65px;
+}
+.diagram-export {
+  display: flex;
+  gap: var(--s-2);
+  justify-content: flex-end;
+  padding: var(--s-2) var(--s-4);
+}

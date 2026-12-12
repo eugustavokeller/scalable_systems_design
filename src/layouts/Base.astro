@@ -13,7 +13,6 @@ import StudyCard from '../components/StudyCard.tsx';
 import Ico from '../components/Ico.astro';
 import Head from '../components/Head.astro';
 import { LESSONS } from '../course/curriculum';
-import { PAYWALL } from '../lib/paywall';
 import { SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../lib/site';
 import LangSwitch from '../components/LangSwitch.astro';
 import { HTML_LANG, ROUTES, dict, langOf, path as route } from '../i18n';
@@ -54,7 +53,7 @@ const learn = [
 ];
 const mine = [
   { href: R('progress'), label: t.nav.progress, short: t.nav.progressShort, icon: 'trophy', on: at('progress') || at('certificate') },
-  ...(PAYWALL ? [{ href: R('buy'), label: t.nav.fullCourse, short: t.nav.buyShort, icon: 'gem', on: at('buy'), buy: true }] : []),
+  { href: R('buy'), label: t.nav.fullCourse, short: t.nav.buyShort, icon: 'gem', on: at('buy'), buy: true },
 ];
 const accountOn = at('account') || at('signin');
 const trail: Crumb[] =

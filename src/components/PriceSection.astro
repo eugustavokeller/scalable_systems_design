@@ -1,9 +1,8 @@
 ---
-import { PAYWALL, TEAM_MIN_SEATS, priceLabel, teamSeat } from '../lib/paywall';
-import { growth } from '../i18n/growth';
-import { REFUND_DAYS } from '../lib/site';
+// Livre e aberto (ADR 0020): o curso inteiro é grátis com uma conta; quem quiser, contribui.
+import { REPO_URL } from '../lib/site';
 import { chaptersIn, lessonsIn, lessonsOf } from '../course/curriculum';
-import { dict, hoursOf, langOf, lessonPath, path, signinPath } from '../i18n';
+import { dict, hoursOf, langOf, path, signinPath } from '../i18n';
 
 const lang = langOf(Astro.url.pathname);
 const t = dict(lang);
@@ -11,44 +10,38 @@ const LESSONS = lessonsIn(lang);
 const hours = hoursOf(lang, LESSONS.reduce((s, l) => s + l.minutes, 0));
 const challenges = LESSONS.reduce((s, l) => s + l.steps.filter((x) => x.challenge || x.lockedChallenge).length, 0);
 const chapters = chaptersIn(lang).filter((c) => lessonsOf(c.id).length);
-const seat = teamSeat(lang);
-const g = growth(lang).team;
 ---
 
-{
-  PAYWALL && (
-    <section class="pricing" id="preco" aria-labelledby="preco-title">
-      <div class="pricing__copy">
-        <p class="eyebrow">{t.price.eyebrow}</p>
-        <h2 class="h2" id="preco-title">{t.price.title}</h2>
-        <p class="lead">{t.price.lead({ lessons: LESSONS.length, hours, challenges })}</p>
-        <ol class="pricing__chapters">
-          {chapters.map((c) => (
-            <li style={`--chapter:${c.hue}`}>
-              <span>{c.num}</span> {c.title} <small>{t.lessonsCount(lessonsOf(c.id).length)}</small>
-            </li>
-          ))}
-        </ol>
-      </div>
-      <div class="pricing__card card">
-        <p class="buy__price">{priceLabel(lang)}</p>
-        <p class="muted">{t.price.terms}</p>
-        <ul class="buy__list">
-          {t.price.list.map((x) => <li>{x}</li>)}
-          <li>{t.price.guarantee(REFUND_DAYS)}</li>
-        </ul>
-        <a class="btn btn--primary btn--lg" href={path(lang, 'buy')}>
-          {t.price.see}
-        </a>
-        <a class="pricing__free" href={signinPath(lang, lessonPath(lang, LESSONS[0].slug))}>
-          {t.price.orFree}
-        </a>
-        {seat && (
-          <a class="pricing__free" href={`${path(lang, 'buy')}#times`}>
-            {g.eyebrow}: {g.perSeat(seat.label)} · {g.min(TEAM_MIN_SEATS)}
-          </a>
-        )}
-      </div>
-    </section>
-  )
-}
+<section class="pricing" id="preco" aria-labelledby="preco-title">
+  <div class="pricing__copy">
+    <p class="eyebrow">{t.price.eyebrow}</p>
+    <h2 class="h2" id="preco-title">{t.price.title}</h2>
+    <p class="lead">{t.price.lead({ lessons: LESSONS.length, hours, challenges })}</p>
+    <ol class="pricing__chapters">
+      {
+        chapters.map((c) => (
+          <li style={`--chapter:${c.hue}`}>
+            <span>{c.num}</span> {c.title} <small>{t.lessonsCount(lessonsOf(c.id).length)}</small>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+  <div class="pricing__card card">
+    <p class="buy__price">{lang === 'en' ? 'Free' : 'Grátis'}</p>
+    <p class="muted">{t.price.terms}</p>
+    <ul class="buy__list">
+      {t.price.list.map((x) => <li>{x}</li>)}
+      <li>{t.price.guarantee(0)}</li>
+    </ul>
+    <a class="btn btn--primary btn--lg" href={signinPath(lang, path(lang, 'app'))}>
+      {t.price.see}
+    </a>
+    <a class="pricing__free" href={path(lang, 'buy')}>
+      {t.price.orFree}
+    </a>
+    <a class="pricing__free" href={REPO_URL} rel="noopener" target="_blank">
+      {t.buy.code}
+    </a>
+  </div>
+</section>
