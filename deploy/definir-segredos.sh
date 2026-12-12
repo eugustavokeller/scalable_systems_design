@@ -1,11 +1,13 @@
 #!/bin/sh
 # Grava segredos no .env sem eles aparecerem na tela nem no histórico do shell, e sobe de novo.
 # Uso (do seu computador): ssh -t usuario@vps 'sh ~/breakthesystems/deploy/definir-segredos.sh'
+# Só algumas chaves: ... definir-segredos.sh GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET
 # Deixe em branco (só Enter) o que não quiser mudar.
 set -eu
 cd "$(dirname "$0")/.."
 [ -f .env ] || { echo "sem .env em $(pwd)" >&2; exit 1; }
-for k in STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET PUBLIC_TURNSTILE_SITEKEY TURNSTILE_SECRET; do
+keys="${*:-STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET PUBLIC_TURNSTILE_SITEKEY TURNSTILE_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET SMTP_PASS}"
+for k in $keys; do
   printf '%s: ' "$k"
   stty -echo; read -r v; stty echo; echo
   [ -z "$v" ] && continue
