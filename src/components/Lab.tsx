@@ -26,6 +26,7 @@ import {
   type LinkField,
 } from './labEditor';
 import { SimView } from './SimView';
+import { DiagramExport } from './DiagramExport';
 import { SPEEDS, useSimulation } from './useSimulation';
 import { dict } from '@/i18n';
 import { label as tr } from '@/i18n/labels';
@@ -807,6 +808,7 @@ function Lab({ where = 'lab', missions: only, initial, onSolved }: LabProps) {
     const live = sim.simRef.current;
     return { ...scenario, nodes: scenario.nodes.map((n) => ({ ...n, params: { ...(live?.node(n.id)?.p ?? n.params) }, down: live ? live.isDown(n.id) : n.down })) };
   };
+  const canvasRef = useRef<HTMLDivElement>(null);
   const copyLink = async () => {
     const hash = encodeScenario(current());
     const url = `${window.location.origin}${window.location.pathname}#${hash}`;
@@ -989,7 +991,7 @@ function Lab({ where = 'lab', missions: only, initial, onSolved }: LabProps) {
               ))}
             </ul>
           )}
-          <div className="stage__canvas">
+          <div className="stage__canvas" ref={canvasRef}>
             <SimView
               scenario={scenario}
               simRef={sim.simRef}
@@ -1000,6 +1002,7 @@ function Lab({ where = 'lab', missions: only, initial, onSolved }: LabProps) {
               onSelect={setSelected}
             />
           </div>
+          <DiagramExport stage={canvasRef} />
         </section>
 
         <aside className="card inspector" aria-live="polite">

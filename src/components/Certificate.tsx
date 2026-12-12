@@ -28,7 +28,10 @@ function Certificate({ lessons, chapters }: Props) {
   const [name, setName] = useState('');
   const [hydrated, setHydrated] = useState(false);
 
-  const profileName = useAccount().profile?.name;
+  const acct = useAccount();
+  const profileName = acct.profile?.name;
+  // extra de apoiador (ADR 0020): selo no certificado
+  const supporter = acct.supporter?.level ?? 0;
   useEffect(() => {
     setHydrated(true);
     setName(progress.get().name ?? '');
@@ -96,6 +99,11 @@ function Certificate({ lessons, chapters }: Props) {
           <p className="cert__eyebrow">{t.heading}</p>
           <p className="cert__lead">{t.certify}</p>
           <h2 className={`cert__name${name.trim() ? '' : ' cert__name--empty'}`}>{shown}</h2>
+          {supporter > 0 && (
+            <p className="cert__supporter">
+              <span className={`chip ${supporter === 2 ? 'chip--accent' : 'chip--good'}`}>{lang === 'en' ? (supporter === 2 ? 'Gold supporter' : 'Supporter') : supporter === 2 ? 'Apoiador ouro' : 'Apoiador'}</span>
+            </p>
+          )}
           <p className="cert__lead">
             {t.body1}
             <b>{T.brand}</b>
