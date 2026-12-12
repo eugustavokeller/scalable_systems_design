@@ -28,3 +28,13 @@ npm run build   # astro check + build estático
 - Português do Brasil, frases curtas, segunda pessoa ("você").
 - Componentes só usam os tokens de `src/styles/tokens.css`, nunca cor literal.
 - Commits em português, no imperativo ("Adiciona lição de quórum").
+
+## Licença das contribuições
+
+Ao abrir um pull request, você concorda que o código entra sob a licença MIT ([`LICENSE`](LICENSE)) e o conteúdo didático (lições, glossário, missões, traduções) sob a CC BY-NC-SA 4.0 ([`LICENSE-CONTENT.md`](LICENSE-CONTENT.md)). Cada commit precisa de uma linha `Signed-off-by` (`git commit -s`), o [Developer Certificate of Origin](https://developercertificate.org/): você declara que tem o direito de enviar aquele código.
+
+## Segurança e dados
+
+- Nunca commite segredos: a configuração real fica no `.env` (fora do git). Use `deploy/env.example` como modelo.
+- Dados pessoais só com finalidade clara e documentada na política de privacidade (`src/pages/privacidade.astro`). Campo novo no perfil ou na API pede um ADR.
+- Vulnerabilidades vão por e-mail, não por issue: veja [`SECURITY.md`](SECURITY.md).

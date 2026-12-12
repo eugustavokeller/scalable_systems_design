@@ -1,6 +1,8 @@
 # Sistemas que Escalam
 
-Curso interativo de system design em que **cada número vem de uma simulação**. Você mexe nos parâmetros, derruba servidores, cumpre desafios e vê p95, erros e custo reagirem ao vivo.
+Curso interativo, **gratuito e de código aberto** de system design em que **cada número vem de uma simulação**. Você mexe nos parâmetros, derruba servidores, cumpre desafios e vê p95, erros e custo reagirem ao vivo.
+
+No ar em **[breakthesystems.com](https://breakthesystems.com)** (português na raiz, inglês em `/en/`). O curso inteiro é grátis com uma conta e um perfil curto; quem quiser apoia com qualquer valor a partir de US$ 1 (ADR 0020).
 
 Reconstrução crítica de [designed-to-scale.vercel.app](https://designed-to-scale.vercel.app). A análise está em [`docs/ANALISE.md`](docs/ANALISE.md) os padrões do projeto em [`docs/PADROES.md`](docs/PADROES.md) e as decisões de arquitetura em [`docs/adr/`](docs/adr/).
 
@@ -26,3 +28,7 @@ npm run i18n:extract  # lista em i18n-work/ o que falta traduzir (rótulos e li�
 ## Stack
 
 Astro 5 (HTML estático por rota) com ilhas React 19 e TypeScript. Testes com Vitest. Sem biblioteca de UI: o design system está em `src/styles/`.
+
+## Licença e contribuições
+
+O código está sob a licença [MIT](LICENSE). O texto das lições, desafios, quizzes e glossário está sob [CC BY-NC-SA 4.0](LICENSE-CONTENT.md). Contribuições são bem-vindas: veja [`CONTRIBUTING.md`](CONTRIBUTING.md). Vulnerabilidades: [`SECURITY.md`](SECURITY.md).
