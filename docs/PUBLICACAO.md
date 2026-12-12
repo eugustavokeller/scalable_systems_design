@@ -50,7 +50,7 @@ breakthesystems.com, www.breakthesystems.com {
 }
 ```
 
-Com `trusted_proxies` do Cloudflare e `client_ip_headers CF-Connecting-IP` no bloco global desse Caddy (como em `deploy/Caddyfile`), o `{client_ip}` já é o IP real. Com nginx, use `set_real_ip_from` com as faixas do Cloudflare, `real_ip_header CF-Connecting-IP` e `proxy_set_header CF-Connecting-IP $remote_addr`. O importante é o proxy da máquina **reescrever** o cabeçalho: se ele só repassar o que chegou, quem acessar o IP da VPS direto consegue fingir outro IP e escapar do limite por IP.
+Com `trusted_proxies` do Cloudflare e `client_ip_headers CF-Connecting-IP` no bloco global desse Caddy (como em `deploy/Caddyfile`), o `{client_ip}` já é o IP real. Com nginx, use `set_real_ip_from` com as faixas do Cloudflare, `real_ip_header CF-Connecting-IP` e `proxy_set_header CF-Connecting-IP $remote_addr`; o arquivo completo, como roda em produção, está em [`deploy/exemplos/nginx-na-frente.conf`](../deploy/exemplos/nginx-na-frente.conf). O importante é o proxy da máquina **reescrever** o cabeçalho: se ele só repassar o que chegou, quem acessar o IP da VPS direto consegue fingir outro IP e escapar do limite por IP.
 
 ## Variáveis
 
