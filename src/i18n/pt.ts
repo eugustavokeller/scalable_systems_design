@@ -483,7 +483,7 @@ export const pt = {
     map: 'Mapa do curso',
     startHere: 'Comece por aqui',
     next: 'Seu próximo passo',
-    firstFree: 'A primeira lição é inteira e grátis.',
+    firstFree: 'Comece pela primeira lição: o curso inteiro é grátis.',
     resume: 'Retome de onde você parou.',
     seeTrack: 'Ver trilha completa',
     stepOf: (a: number, b: number) => `passo ${a} de ${b}`,

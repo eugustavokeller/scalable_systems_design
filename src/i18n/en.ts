@@ -473,7 +473,7 @@ export const en: Dict = {
     map: 'Course map',
     startHere: 'Start here',
     next: 'Your next step',
-    firstFree: 'The first lesson is complete and free.',
+    firstFree: 'Start with the first lesson: the whole course is free.',
     resume: 'Pick up where you left off.',
     seeTrack: 'See the full track',
     stepOf: (a, b) => `step ${a} of ${b}`,
