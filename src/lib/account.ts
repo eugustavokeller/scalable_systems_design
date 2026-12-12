@@ -15,14 +15,34 @@ export interface Profile {
   showAvatar: boolean;
   /** conta ligada ao Google */
   google: boolean;
+  /** perfil exigido para liberar o curso (ADR 0020) */
+  country: string | null;
+  role: string | null;
+  level: string | null;
+  goal: string | null;
+  source: string | null;
+  marketing: boolean;
+  onWall: boolean;
+  termsAccepted: boolean;
+  complete: boolean;
+}
+
+/** Contribuições da conta (ADR 0020): soma em centavos de dólar e nível (1 apoiador, 2 ouro). */
+export interface Supporter {
+  total: number;
+  count: number;
+  level: 0 | 1 | 2;
+  monthly: boolean;
 }
 
 export interface Account {
   email: string | null;
+  /** lê o curso inteiro: e-mail provado e perfil completo (ADR 0020) */
   access: boolean;
+  emailVerified: boolean;
+  profileComplete: boolean;
   payments: boolean;
-  /** a API tem o preço por assento do plano para times (ADR 0019) */
-  teams: boolean;
+  supporter: Supporter | null;
   /** a API tem o login com Google configurado */
   googleLogin: boolean;
   /** e-mail listado em ADMIN_EMAILS no servidor */
@@ -33,7 +53,18 @@ export interface Account {
 }
 
 const KEY = 'dss:account';
-const INITIAL: Account = { email: null, access: false, payments: false, teams: false, googleLogin: false, admin: false, profile: null, status: 'loading' };
+const INITIAL: Account = {
+  email: null,
+  access: false,
+  emailVerified: false,
+  profileComplete: false,
+  payments: false,
+  supporter: null,
+  googleLogin: false,
+  admin: false,
+  profile: null,
+  status: 'loading',
+};
 let state: Account = INITIAL;
 let fetched = false;
 const subs = new Set<() => void>();
@@ -60,8 +91,10 @@ export async function refreshAccount(): Promise<Account> {
     set({
       email: j.email ?? null,
       access: !!j.access,
+      emailVerified: !!j.emailVerified,
+      profileComplete: !!j.profileComplete,
       payments: !!j.payments,
-      teams: !!j.teams,
+      supporter: j.supporter ?? null,
       googleLogin: !!j.googleLogin,
       admin: !!j.admin,
       profile: j.profile ?? null,

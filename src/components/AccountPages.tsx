@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react';
 import { api, googleLoginUrl, refreshAccount, useAccount, type Account } from '@/lib/account';
 import { flushProgress, stopProgressSync } from '@/lib/progress';
 import '@/styles/profile.css';
-import { PREVIEW_STEPS, priceLabel } from '@/lib/paywall';
 import { path } from '@/i18n';
 import { withLang, useLang, useT } from '@/i18n/react';
-import { REFUND_DAYS } from '@/lib/site';
+import { REPO_URL } from '@/lib/site';
 import { track, visitId } from '@/lib/track';
+import { COUNTRIES, GOALS, LEVELS, MIN_CONTRIBUTION, MONTHLY_AMOUNTS, MAX_CONTRIBUTION, QUICK_AMOUNTS, ROLES, SOURCES, SUGGESTED_CONTRIBUTION } from '@/lib/profileFields';
 import { AuthArt } from './AuthArt';
-import { TeamAdmin, TeamBuy } from './Team';
+import { Turnstile, TURNSTILE_SITEKEY } from './Turnstile';
 
 const param = (k: string) => (typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(k));
 /** Só caminhos do próprio site (a API confere de novo). */
@@ -21,6 +21,7 @@ function LoginForm({ title, back }: { title?: string; back?: string | null }) {
   const [devLink, setDevLink] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [human, setHuman] = useState<string | null>(null);
   if (sent) {
     return (
       <div className="form" role="status">
@@ -47,7 +48,7 @@ function LoginForm({ title, back }: { title?: string; back?: string | null }) {
         setBusy(true);
         setError(null);
         try {
-          const r = await api<{ devLink?: string }>('/api/login', { email, volta: back ?? undefined, lang });
+          const r = await api<{ devLink?: string }>('/api/login', { email, volta: back ?? undefined, lang, human: human ?? undefined });
           setDevLink(r.devLink ?? null);
           setSent(email);
         } catch (err) {
@@ -62,13 +63,14 @@ function LoginForm({ title, back }: { title?: string; back?: string | null }) {
       <p>{t.noPassword}</p>
       <label htmlFor="login-email">{t.email}</label>
       <input id="login-email" name="email" type="email" required maxLength={200} autoComplete="email" />
+      <Turnstile lang={lang} onToken={setHuman} />
       {error && (
         <p className="form-error" role="alert">
           {error}
         </p>
       )}
       <div className="suggest__actions">
-        <button className="btn btn--primary" type="submit" disabled={busy}>
+        <button className="btn btn--primary" type="submit" disabled={busy || (!!TURNSTILE_SITEKEY && !human)}>
           {busy ? t.sending : t.getLink}
         </button>
       </div>
@@ -113,22 +115,72 @@ const initials = (name: string | null, email: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join('');
 
-function ProfileForm({ a, onSaved }: { a: Account; onSaved: (msg: string) => void }) {
-  const t = useT().account;
+/** Nome do país no idioma da página (ISO 3166-1); sem Intl.DisplayNames, o código. */
+function countryNames(lang: 'pt' | 'en') {
+  let dn: Intl.DisplayNames | null = null;
+  try {
+    dn = new Intl.DisplayNames([lang === 'en' ? 'en' : 'pt-BR'], { type: 'region' });
+  } catch {
+    dn = null;
+  }
+  return COUNTRIES.map((c) => ({ code: c, name: dn?.of(c) ?? c })).sort((a, b) => a.name.localeCompare(b.name, lang === 'en' ? 'en' : 'pt-BR'));
+}
+
+/**
+ * Perfil (ADR 0020): nome, país, área, nível e objetivo são obrigatórios para ler o curso, junto com
+ * o aceite dos termos e da política de privacidade. "Como conheceu", novidades por e-mail e mural são
+ * opcionais. Salvou completo e havia `?volta=`: segue para a página que a pessoa queria.
+ */
+function ProfileForm({ a, back, onSaved }: { a: Account; back: string | null; onSaved: (msg: string) => void }) {
+  const lang = useLang();
+  const T = useT();
+  const t = T.account;
+  const f = T.profileForm;
   const p = a.profile!;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [countries] = useState(() => countryNames(lang));
+  const select = (id: string, name: string, label: string, list: readonly string[], labels: Record<string, string>, value: string | null, required = true) => (
+    <>
+      <label htmlFor={id}>{label}</label>
+      <select id={id} name={name} defaultValue={value ?? ''} required={required}>
+        <option value="">{f.choose}</option>
+        {list.map((k) => (
+          <option key={k} value={k}>
+            {labels[k] ?? k}
+          </option>
+        ))}
+      </select>
+    </>
+  );
   return (
     <form
-      className="form"
+      className="form profile-form"
+      id="perfil"
       onSubmit={async (e) => {
         e.preventDefault();
-        const f = new FormData(e.currentTarget);
+        const d = new FormData(e.currentTarget);
         setBusy(true);
         setError(null);
         try {
-          await api('/api/perfil', { name: f.get('name'), headline: f.get('headline'), showAvatar: f.get('showAvatar') === 'on' });
-          await refreshAccount();
+          await api('/api/perfil', {
+            name: d.get('name'),
+            headline: d.get('headline'),
+            showAvatar: d.get('showAvatar') === 'on',
+            country: d.get('country'),
+            role: d.get('role'),
+            level: d.get('level'),
+            goal: d.get('goal'),
+            source: d.get('source') || null,
+            marketing: d.get('marketing') === 'on',
+            onWall: d.get('onWall') === 'on',
+            acceptTerms: d.get('acceptTerms') === 'on',
+          });
+          const next = await refreshAccount();
+          if (next.access && back) {
+            location.href = back;
+            return;
+          }
           onSaved(t.saved);
         } catch (err) {
           setError(err instanceof Error ? err.message : t.saveFail);
@@ -138,14 +190,50 @@ function ProfileForm({ a, onSaved }: { a: Account; onSaved: (msg: string) => voi
       }}
     >
       <h2>{t.profile}</h2>
+      <p className="muted profile__hint">{f.why}</p>
       <label htmlFor="pf-name">{t.name}</label>
-      <input id="pf-name" name="name" defaultValue={p.name ?? ''} maxLength={80} autoComplete="name" />
+      <input id="pf-name" name="name" defaultValue={p.name ?? ''} maxLength={80} autoComplete="name" required />
       <p className="muted profile__hint">{t.nameHint}</p>
+      <label htmlFor="pf-country">{f.country}</label>
+      <select id="pf-country" name="country" defaultValue={p.country ?? ''} required>
+        <option value="">{f.countryPh}</option>
+        {countries.map((c) => (
+          <option key={c.code} value={c.code}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+      <div className="profile-form__row">
+        <div>{select('pf-role', 'role', f.role, ROLES, f.roles, p.role)}</div>
+        <div>{select('pf-level', 'level', f.level, LEVELS, f.levels, p.level)}</div>
+      </div>
+      {select('pf-goal', 'goal', f.goal, GOALS, f.goals, p.goal)}
       <label htmlFor="pf-headline">{t.headline}</label>
       <input id="pf-headline" name="headline" defaultValue={p.headline ?? ''} maxLength={120} placeholder={t.headlinePh} />
+      {select('pf-source', 'source', f.source, SOURCES, f.sources, p.source, false)}
       {p.hasAvatar && (
         <label className="profile__check">
           <input type="checkbox" name="showAvatar" defaultChecked={p.showAvatar} /> {t.showAvatar}
+        </label>
+      )}
+      <label className="profile__check">
+        <input type="checkbox" name="marketing" defaultChecked={p.marketing} /> {f.marketing}
+      </label>
+      <label className="profile__check">
+        <input type="checkbox" name="onWall" defaultChecked={p.onWall} /> {f.onWall}
+      </label>
+      {p.termsAccepted ? (
+        <p className="muted profile__hint">{f.termsAccepted}</p>
+      ) : (
+        <label className="profile__check">
+          <input type="checkbox" name="acceptTerms" required /> {f.terms1}
+          <a href={path(lang, 'terms')} target="_blank" rel="noopener">
+            {f.terms2}
+          </a>
+          {f.terms3}
+          <a href={path(lang, 'privacy')} target="_blank" rel="noopener">
+            {f.terms4}
+          </a>
         </label>
       )}
       {error && (
@@ -159,6 +247,72 @@ function ProfileForm({ a, onSaved }: { a: Account; onSaved: (msg: string) => voi
         </button>
       </div>
     </form>
+  );
+}
+
+/** Valor em centavos de dólar como "US$ 5" ou "US$ 2.50". */
+const usd = (cents: number, lang: 'pt' | 'en') =>
+  `US$ ${(cents / 100).toLocaleString(lang === 'en' ? 'en-US' : 'pt-BR', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+
+/** Contribuições na conta: selo, soma, gerenciar a mensal e o link para apoiar. */
+function SupporterCard({ a }: { a: Account }) {
+  const lang = useLang();
+  const t = useT().account;
+  const s = a.supporter;
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="form supporter-card">
+      {s && s.level > 0 ? (
+        <>
+          <p>
+            <span className={`chip ${s.level === 2 ? 'chip--accent' : 'chip--good'}`}>{s.level === 2 ? t.supporterGold : t.supporter}</span>
+          </p>
+          <p>{t.supportTotal(usd(s.total, lang), s.count)}</p>
+        </>
+      ) : null}
+      <div className="suggest__actions">
+        <a className="btn" href={path(lang, 'buy')}>
+          {t.support}
+        </a>
+        {s?.monthly && (
+          <button
+            type="button"
+            className="btn"
+            onClick={async () => {
+              try {
+                const { url } = await api<{ url: string }>('/api/contribuicao/gerenciar', {});
+                location.href = url;
+              } catch (err) {
+                setError(err instanceof Error ? err.message : String(err));
+              }
+            }}
+          >
+            {t.manage}
+          </button>
+        )}
+      </div>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** LGPD: baixar tudo o que a conta tem. */
+function MyData() {
+  const t = useT().account;
+  return (
+    <div className="form">
+      <h2>{t.privacy}</h2>
+      <p className="muted">{t.myDataHint}</p>
+      <div className="suggest__actions">
+        <a className="btn" href="/api/conta/dados" download="meus-dados.json">
+          {t.myData}
+        </a>
+      </div>
+    </div>
   );
 }
 
@@ -209,9 +363,9 @@ function AccountPageInner() {
   const [notice, setNotice] = useState<{ kind: 'good' | 'bad'; text: string } | null>(null);
   // para onde voltar depois de entrar (ex.: a lição em que a pessoa clicou em "Já comprei: entrar")
   const [back] = useState(() => safeBack(param('volta')));
+  const [completing] = useState(() => !!param('completar'));
   useEffect(() => {
-    if (param('bemvindo') && param('link'))
-      setNotice({ kind: 'good', text: t.welcomeLink });
+    if (param('completar')) setNotice({ kind: 'good', text: t.completeFirst });
     else if (param('bemvindo')) setNotice({ kind: 'good', text: t.welcome });
     else if (param('ok')) setNotice({ kind: 'good', text: t.signedIn });
     else if (param('excluida')) setNotice({ kind: 'good', text: t.deleted });
@@ -248,6 +402,11 @@ function AccountPageInner() {
                 </p>
               </div>
             </div>
+            {a.supporter && a.supporter.level > 0 && (
+              <p>
+                <span className={`chip ${a.supporter.level === 2 ? 'chip--accent' : 'chip--good'}`}>{a.supporter.level === 2 ? t.supporterGold : t.supporter}</span>
+              </p>
+            )}
             <p>{a.access ? t.hasAccess : t.noAccess}</p>
             <div className="suggest__actions">
               {a.access ? (
@@ -255,7 +414,7 @@ function AccountPageInner() {
                   {t.seeProgress}
                 </a>
               ) : (
-                <a className="btn btn--primary" href={path(lang, 'buy')}>
+                <a className="btn btn--primary" href="#perfil">
                   {t.seeFull}
                 </a>
               )}
@@ -294,8 +453,9 @@ function AccountPageInner() {
             </div>
             <p className="muted">{t.synced}</p>
           </div>
-          <TeamAdmin />
-          {a.profile && <ProfileForm a={a} onSaved={(text) => setNotice({ kind: 'good', text })} />}
+          {a.profile && <ProfileForm a={a} back={completing ? back : null} onSaved={(text) => setNotice({ kind: 'good', text })} />}
+          <SupporterCard a={a} />
+          <MyData />
           <DeleteAccount email={a.email} />
         </>
       ) : (
@@ -310,29 +470,44 @@ function AccountPageInner() {
   );
 }
 
-/** /assinar: o que vem no curso completo e o botão do Stripe Checkout. */
-function BuyPageInner({ lessons, paidLessons, hours }: { lessons: number; paidLessons: number; hours: string }) {
+/**
+ * /apoie (ADR 0020): contribuição de qualquer valor a partir de US$ 1, uma vez ou todo mês, com os
+ * extras de apoiador e o mural. Só quem entrou contribui (a contribuição fica ligada à conta).
+ */
+function SupportPageInner() {
   const lang = useLang();
   const T = useT();
   const t = T.buy;
-  const PRICE_LABEL = priceLabel(lang);
   const a = useAccount();
+  const [monthly, setMonthly] = useState(false);
+  const [amount, setAmount] = useState(SUGGESTED_CONTRIBUTION);
+  const [other, setOther] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [wall, setWall] = useState<{ name: string; gold: boolean }[] | null>(null);
   useEffect(() => {
     track('precos', lang);
-    if (param('pendente')) setNotice(t.pending);
+    if (param('obrigado')) setNotice(t.thanks);
+    else if (param('pendente')) setNotice(t.pending);
     else if (param('cancelado')) setNotice(t.canceled);
     if (location.search) history.replaceState(null, '', location.pathname);
+    fetch('/api/apoiadores')
+      .then((r) => (r.ok ? r.json() : { supporters: [] }))
+      .then((j) => setWall(j.supporters ?? []))
+      .catch(() => setWall([]));
   }, []);
 
-  const buy = async () => {
+  const quick = monthly ? MONTHLY_AMOUNTS : QUICK_AMOUNTS;
+  const typed = other.trim() ? Math.round(Number(other.replace(',', '.')) * 100) : null;
+  const value = typed ?? amount;
+  const valid = Number.isInteger(value) && value >= MIN_CONTRIBUTION && value <= MAX_CONTRIBUTION;
+
+  const contribute = async () => {
     setBusy(true);
     setError(null);
     try {
-      // a API grava o checkout no funil; a visita liga a compra à visita anônima desta aba
-      const { url } = await api<{ url: string }>('/api/checkout', { lang, v: visitId() });
+      const { url } = await api<{ url: string }>('/api/checkout', { lang, v: visitId(), amount: value, monthly });
       location.href = url;
     } catch (err) {
       setError(err instanceof Error ? err.message : t.openFail);
@@ -341,29 +516,76 @@ function BuyPageInner({ lessons, paidLessons, hours }: { lessons: number; paidLe
   };
 
   return (
-    <div className="buy">
+    <div className="buy support">
       {notice && <p className="dash__msg dash__msg--good">{notice}</p>}
       <div className="buy__card card">
-        <p className="eyebrow">{T.price.eyebrow}</p>
-        <p className="buy__price">{PRICE_LABEL ?? t.oneTime}</p>
-        <p className="muted">{T.price.terms}</p>
-        <ul className="buy__list">
-          <li>{t.allLessons({ lessons, hours, paid: paidLessons, preview: PREVIEW_STEPS })}</li>
-          {t.list.map((x) => (
-            <li key={x}>{x}</li>
+        <p className="lead">{t.lead}</p>
+        <div className="segmented" role="radiogroup" aria-label={t.amount}>
+          {[false, true].map((m) => (
+            <button key={String(m)} type="button" role="radio" aria-checked={monthly === m} className={monthly === m ? 'is-on' : ''} onClick={() => setMonthly(m)}>
+              {m ? t.monthly : t.once}
+            </button>
           ))}
-          <li>
-            <b>{t.guarantee(REFUND_DAYS)}</b>
-            {t.guaranteeText}
-          </li>
-        </ul>
-        {a.access ? (
-          <a className="btn btn--primary btn--lg" href={`${path(lang, 'app')}#curso`}>
-            {t.have}
-          </a>
+        </div>
+        <div className="support__amounts" role="radiogroup" aria-label={t.amount}>
+          {quick.map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={!typed && amount === v}
+              className={`btn ${!typed && amount === v ? 'btn--primary' : ''}`}
+              onClick={() => {
+                setAmount(v);
+                setOther('');
+              }}
+            >
+              {usd(v, lang)}
+            </button>
+          ))}
+        </div>
+        <label htmlFor="support-other">{t.other}</label>
+        <input
+          id="support-other"
+          inputMode="decimal"
+          placeholder="1"
+          value={other}
+          onChange={(e) => setOther(e.target.value.replace(/[^0-9.,]/g, '').slice(0, 7))}
+        />
+        <p className="muted">{t.minHint}</p>
+        {value < 500 && valid && <p className="muted">{t.feesHint}</p>}
+        {a.email ? (
+          <button type="button" className="btn btn--primary btn--lg" onClick={contribute} disabled={busy || !valid || a.status === 'loading'}>
+            {busy ? t.opening : t.contribute(usd(valid ? value : MIN_CONTRIBUTION, lang), monthly)}
+          </button>
         ) : (
-          <button type="button" className="btn btn--primary btn--lg" onClick={buy} disabled={busy || a.status === 'loading'}>
-            {busy ? t.opening : PRICE_LABEL ? t.buyFor(PRICE_LABEL) : t.buyNow}
+          <>
+            <a
+              className="btn btn--primary btn--lg"
+              href={path(lang, 'signin')}
+              onClick={(e) => {
+                e.currentTarget.href = `${path(lang, 'signin')}?volta=${encodeURIComponent(location.pathname)}`;
+              }}
+            >
+              {t.signInFirst}
+            </a>
+            <p className="muted">{t.signInWhy}</p>
+          </>
+        )}
+        {a.supporter?.monthly && (
+          <button
+            type="button"
+            className="btn"
+            onClick={async () => {
+              try {
+                const { url } = await api<{ url: string }>('/api/contribuicao/gerenciar', {});
+                location.href = url;
+              } catch (err) {
+                setError(err instanceof Error ? err.message : t.openFail);
+              }
+            }}
+          >
+            {t.manage}
           </button>
         )}
         {error && (
@@ -376,16 +598,44 @@ function BuyPageInner({ lessons, paidLessons, hours }: { lessons: number; paidLe
           <a href={path(lang, 'terms')}>{t.fineTerms}</a>
           {t.fineAnd}
           <a href={path(lang, 'refund')}>{t.fineRefund}</a>.
-          {!a.email && (
-            <>
-              {t.fineBought}
-              <a href={path(lang, 'signin')}>{t.fineSignIn}</a>.
-            </>
-          )}
         </p>
       </div>
-      <p className="muted buy__free">{t.freeLine(PREVIEW_STEPS)}</p>
-      <TeamBuy />
+      <div className="card support__perks">
+        <h2 className="buy-page__title">{t.perksTitle}</h2>
+        <ul className="buy__list">
+          {t.perks.map((x) => (
+            <li key={x}>{x}</li>
+          ))}
+        </ul>
+        <p>
+          <b>{t.goldTitle}</b>
+        </p>
+        <ul className="buy__list">
+          {t.gold.map((x) => (
+            <li key={x}>{x}</li>
+          ))}
+        </ul>
+        <p className="muted">{t.perksNote}</p>
+      </div>
+      <div className="card support__wall">
+        <h2 className="buy-page__title">{t.wallTitle}</h2>
+        {wall === null ? (
+          <p className="muted" aria-busy="true" />
+        ) : wall.length ? (
+          <ul className="support__names">
+            {wall.map((w, i) => (
+              <li key={i} className={w.gold ? 'is-gold' : ''}>
+                {w.name}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">{t.wallEmpty}</p>
+        )}
+        <a className="pricing__free" href={REPO_URL} rel="noopener" target="_blank">
+          {t.code}
+        </a>
+      </div>
     </div>
   );
 }
@@ -452,5 +702,5 @@ function EnterPageInner() {
 }
 
 export const AccountPage = withLang(AccountPageInner);
-export const BuyPage = withLang(BuyPageInner);
+export const SupportPage = withLang(SupportPageInner);
 export const EnterPage = withLang(EnterPageInner);

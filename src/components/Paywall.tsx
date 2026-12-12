@@ -1,13 +1,16 @@
-import { PREVIEW_STEPS, priceLabel } from '@/lib/paywall';
+import { PREVIEW_STEPS } from '@/lib/paywall';
 import { path, signinPath } from '@/i18n';
 import { useLang, useT } from '@/i18n/react';
 
-/** Cartão no lugar do passo bloqueado: o que falta, quanto custa e como entrar se já comprou. */
+/**
+ * Cartão no lugar do passo fechado (ADR 0020): o curso é livre, então o pedido é só de conta e perfil.
+ * Sem conta: criar ou entrar e voltar a este ponto. Com conta sem perfil: completar e voltar.
+ */
 export function Paywall({ remaining, email, loading }: { remaining: number; email: string | null; loading: boolean }) {
   const lang = useLang();
   const t = useT().paywall;
-  const PRICE_LABEL = priceLabel(lang);
   if (loading) return <section className="card paywall" aria-busy="true" />;
+  const here = () => location.pathname + location.hash;
   return (
     <section className="card paywall" aria-labelledby="paywall-title">
       <p className="eyebrow">{t.eyebrow}</p>
@@ -15,24 +18,40 @@ export function Paywall({ remaining, email, loading }: { remaining: number; emai
         {t.free(PREVIEW_STEPS)}
         {t.rest(remaining)}
       </h2>
-      <p className="lead">{t.lead(PRICE_LABEL)}</p>
+      <p className="lead">{email ? t.signedAs(email) : t.lead(null)}</p>
       <div className="paywall__actions">
-        <a className="btn btn--primary btn--lg" href={path(lang, 'buy')}>
-          {t.see(PRICE_LABEL)}
-        </a>
         {email ? (
-          <span className="muted">{t.signedAs(email)}</span>
-        ) : (
           <a
-            className="btn btn--lg"
-            href={path(lang, 'signin')}
+            className="btn btn--primary btn--lg"
+            href={`${path(lang, 'account')}?completar=1`}
             onClick={(e) => {
-              // volta para este ponto da lição depois de entrar
-              e.currentTarget.href = signinPath(lang, location.pathname + location.hash);
+              e.currentTarget.href = `${path(lang, 'account')}?completar=1&volta=${encodeURIComponent(here())}`;
             }}
           >
-            {t.bought}
+            {t.complete}
           </a>
+        ) : (
+          <>
+            <a
+              className="btn btn--primary btn--lg"
+              href={path(lang, 'signin')}
+              onClick={(e) => {
+                // volta para este ponto da lição depois de entrar e completar o perfil
+                e.currentTarget.href = signinPath(lang, here());
+              }}
+            >
+              {t.see(null)}
+            </a>
+            <a
+              className="btn btn--lg"
+              href={path(lang, 'signin')}
+              onClick={(e) => {
+                e.currentTarget.href = signinPath(lang, here());
+              }}
+            >
+              {t.bought}
+            </a>
+          </>
         )}
       </div>
     </section>

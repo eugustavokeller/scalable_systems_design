@@ -1,0 +1,27 @@
+---
+import Site from '../layouts/Site.astro';
+import { SupportPage } from '../components/AccountPages.tsx';
+import Faq from '../components/Faq.astro';
+import { dict, langOf } from '../i18n';
+
+// Apoie (ADR 0020): o curso é livre; aqui se contribui com qualquer valor, a partir de US$ 1.
+const lang = langOf(Astro.url.pathname);
+const t = dict(lang);
+---
+
+<Site title={t.buy.title} description={t.buy.description}>
+  <header class="page-head">
+    <p class="eyebrow">{t.brand}</p>
+    <h1 class="h2">{t.buy.h1}</h1>
+  </header>
+  <div class="buy-page">
+    <SupportPage client:load lang={lang} />
+    <aside class="buy-page__what">
+      <h2 class="buy-page__title">{t.buy.whatTitle}</h2>
+      <ul class="buy__list">
+        {t.buy.where.map((x) => <li>{x}</li>)}
+      </ul>
+    </aside>
+  </div>
+  <Faq />
+</Site>
