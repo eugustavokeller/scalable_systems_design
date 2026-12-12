@@ -25,7 +25,16 @@ export default defineConfig({
   // Astro gera sai no pós-build (scripts/csp-meta.mjs), porque as páginas usam style="--chapter:..."
   // e hash de <style> desligaria o 'unsafe-inline'. O resto da política vem do Caddy (deploy/site.caddy).
   experimental: {
-    csp: { scriptDirective: { resources: ["'self'", ...(env.PUBLIC_ANALYTICS_SRC ? [new URL(env.PUBLIC_ANALYTICS_SRC).origin] : [])] } },
+    csp: {
+      scriptDirective: {
+        resources: [
+          "'self'",
+          ...(env.PUBLIC_ANALYTICS_SRC ? [new URL(env.PUBLIC_ANALYTICS_SRC).origin] : []),
+          // anti-robô do login (ADR 0020): o script do Turnstile vem do Cloudflare
+          ...(env.PUBLIC_TURNSTILE_SITEKEY ? ['https://challenges.cloudflare.com'] : []),
+        ],
+      },
+    },
   },
   // em desenvolvimento, `npm run api` sobe a API em :8787 e o Astro repassa /api para ela
   vite: {
