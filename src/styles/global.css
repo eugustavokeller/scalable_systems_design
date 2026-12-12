@@ -2125,3 +2125,10 @@ input[type='range']:active::-webkit-slider-thumb {
   justify-content: flex-end;
   padding: var(--s-2) var(--s-4);
 }
+.support__other {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  gap: var(--s-2);
+}
