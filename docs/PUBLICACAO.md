@@ -39,7 +39,7 @@ Quando as portas 80 e 443 já são de outro proxy na VPS (Caddy, nginx ou Traefi
 docker compose -f docker-compose.yml -f deploy/compose.proxy.yml up -d --build
 ```
 
-O Caddy do projeto escuta só em `127.0.0.1:8090` (mude com `WEB_PORT` no `.env`) e serve em HTTP (`deploy/Caddyfile.proxy`). No proxy da máquina, crie o site do domínio apontando para lá. Exemplo com Caddy:
+O Caddy do projeto serve em HTTP (`deploy/Caddyfile.proxy`) em dois lugares: `127.0.0.1:8090` (mude com `WEB_PORT`), para um proxy instalado direto na máquina, e a rede Docker `PROXY_NETWORK` com o nome `breakthesystems-web`, para um proxy que roda em contêiner. No proxy da máquina, crie o site do domínio apontando para um deles. Exemplo com Caddy:
 
 ```caddy
 breakthesystems.com, www.breakthesystems.com {
