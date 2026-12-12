@@ -6,6 +6,7 @@ import { createMailer } from './mailer.ts';
 import { openCache } from './cache.ts';
 import { googleOAuth } from './google.ts';
 import { turnstile } from './turnstile.ts';
+import { telegram } from './telegram.ts';
 import { applyRetention } from './retention.ts';
 
 const env = process.env;
@@ -33,6 +34,8 @@ const app = createApp({
   exposeLoginLink: env.DEV_LOGIN_LINK === '1' && !env.SMTP_HOST && env.NODE_ENV !== 'production',
   // anti-robô no pedido de link de login; sem a chave, só os limites por IP e por e-mail
   verifyHuman: env.TURNSTILE_SECRET ? turnstile(env.TURNSTILE_SECRET) : null,
+  // aviso de inscrição no Telegram do dono (ADR 0022)
+  notify: env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID ? telegram(env.TELEGRAM_BOT_TOKEN, env.TELEGRAM_CHAT_ID) : null,
 });
 
 // retenção (ADR 0020): apaga o que venceu ao subir e depois uma vez por dia
@@ -46,7 +49,7 @@ setInterval(retain, 24 * 3600_000).unref();
 const port = Number(env.PORT ?? 8787);
 const server = createServer(app).listen(port, () => {
   console.log(
-    `API em :${port} (site ${baseUrl}; banco ${db.engine}; cache ${cache.kind}; pagamentos ${payments ? 'ligados' : 'desligados'}; google ${env.GOOGLE_CLIENT_ID ? 'ligado' : 'desligado'}; turnstile ${env.TURNSTILE_SECRET ? 'ligado' : 'desligado'}; admins ${(env.ADMIN_EMAILS ?? '').split(',').filter((e) => e.trim()).length})`,
+    `API em :${port} (site ${baseUrl}; banco ${db.engine}; cache ${cache.kind}; pagamentos ${payments ? 'ligados' : 'desligados'}; google ${env.GOOGLE_CLIENT_ID ? 'ligado' : 'desligado'}; turnstile ${env.TURNSTILE_SECRET ? 'ligado' : 'desligado'}; telegram ${env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID ? 'ligado' : 'desligado'}; admins ${(env.ADMIN_EMAILS ?? '').split(',').filter((e) => e.trim()).length})`,
   );
 });
 

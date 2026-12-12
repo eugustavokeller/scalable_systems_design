@@ -97,6 +97,8 @@ export interface Deps {
    * e por e-mail. Recebe o token do widget e o IP; devolve se é uma pessoa.
    */
   verifyHuman?: ((token: string, ip: string) => Promise<boolean>) | null;
+  /** Aviso ao dono do curso (Telegram, ADR 0022) quando alguém completa o perfil. Nunca bloqueia a resposta. */
+  notify?: ((text: string) => Promise<void>) | null;
   now?: () => number;
   log?: (msg: string) => void;
 }
@@ -202,6 +204,19 @@ export function createApp(deps: Deps) {
   const certLimit = limiter(cache, 'certificado', 20, 15 * 60);
   const verifyLimit = limiter(cache, 'verificar', 60, 60);
   const eventLimit = limiter(cache, 'evento', 300, 15 * 60);
+  /*
+   * Limites por pessoa (ADR 0022). O teto geral vale para toda a API, por IP; os outros valem por conta
+   * nas ações que custam (Stripe, e-mail, exportação) ou que mexem em dados. O Cloudflare tem uma regra
+   * própria na borda para rajadas (docs/PUBLICACAO.md).
+   */
+  const apiLimit = limiter(cache, 'api', 300, 60);
+  const linkLimit = limiter(cache, 'link', 20, 15 * 60);
+  const googleLimit = limiter(cache, 'google', 30, 15 * 60);
+  const profileLimit = limiter(cache, 'perfil', 30, 15 * 60);
+  const checkoutLimit = limiter(cache, 'checkout', 10, 60 * 60);
+  const portalLimit = limiter(cache, 'portal', 10, 60 * 60);
+  const exportLimit = limiter(cache, 'dados', 5, 60 * 60);
+  const deleteLimit = limiter(cache, 'excluir', 5, 60 * 60);
   // por e-mail, além do limite por IP: um bot com muitos IPs não usa o SMTP do site para mandar e-mails a alguém
   const loginEmailLimit = limiter(cache, 'login-email', 3, 60 * 60);
   /** O link de login aponta para uma página com um botão "Entrar" (POST): scanners de e-mail que abrem links não o gastam. */
@@ -291,6 +306,17 @@ export function createApp(deps: Deps) {
     return u;
   };
 
+  /** Mensagem do aviso de inscrição: nome e o perfil escolhido; o e-mail não sai do servidor. */
+  const signupAlert = async (u: User) => {
+    const n = await db.get<{ n: number }>(
+      'select count(*) as n from users where country is not null and role is not null and level is not null and goal is not null and terms_at is not null',
+    );
+    const parts = [u.country, u.role, u.level, u.goal ? `objetivo: ${u.goal}` : null, u.source ? `veio de: ${u.source}` : null].filter(Boolean);
+    await deps.notify?.(
+      `🆕 Nova inscrição no Break the Systems\n${u.name?.trim() || 'Sem nome'}\n${parts.join(' · ')}\nTotal de inscritos: ${Number(n?.n ?? 0)}\n${baseUrl}/admin`,
+    );
+  };
+
   /** Soma das contribuições pagas e o nível de apoiador (1: qualquer valor; 2: a partir de GOLD_TOTAL). */
   const supporter = async (userId: number) => {
     // reais e dólares somados em centavos de dólar (câmbio fixo de profileFields.ts), só para o nível
@@ -357,6 +383,10 @@ export function createApp(deps: Deps) {
       return json(res, dbOk ? 200 : 503, { ok: dbOk, db: dbOk ? 'ok' : 'fora', cache: `${cache.kind}:${cache.status()}` });
     }
 
+    // teto geral por IP: 300 pedidos por minuto (5 por segundo em média). Ficam de fora a checagem de
+    // acesso que o Caddy faz em cada página e arquivo (forward_auth) e o webhook assinado do Stripe.
+    if (path !== '/api/acesso' && path !== '/api/sessao' && path !== '/api/stripe/webhook') await apiLimit(ip(req));
+
     // usado pelo forward_auth do Caddy em /conteudo/*: as lições pagas completas só saem com acesso
     if ((m === 'GET' || m === 'HEAD') && path === '/api/acesso') {
       res.writeHead(canRead(await user()) ? 204 : 403, { 'cache-control': 'no-store' });
@@ -416,6 +446,7 @@ export function createApp(deps: Deps) {
     }
 
     if (m === 'GET' && path === '/api/auth/google') {
+      await googleLimit(ip(req));
       const backLang = langOfPath(url.searchParams.get('volta'));
       if (!deps.google) return redirect(res, `${page(backLang, 'account')}?erro=google`);
       const state = randomBytes(16).toString('base64url');
@@ -451,7 +482,14 @@ export function createApp(deps: Deps) {
 
     if (m === 'POST' && path === '/api/perfil') {
       const u = await requireUser(user());
+      await profileLimit(String(u.id));
+      const before = profileComplete(u);
       await updateProfile(db, cache, u.id, await readJson(req), new Date(now()));
+      // inscrição nova (ADR 0022): o perfil acabou de ficar completo pela primeira vez
+      if (!before && deps.notify) {
+        const after = await db.get<User>('select * from users where id = ?', u.id);
+        if (after && profileComplete(after)) void signupAlert(after);
+      }
       return json(res, 200, { ok: true });
     }
 
@@ -552,6 +590,7 @@ export function createApp(deps: Deps) {
 
     if (m === 'POST' && path === '/api/conta/excluir') {
       const u = await requireUser(user());
+      await deleteLimit(String(u.id));
       // confirmação digitada: o e-mail da conta
       if (normalizeEmail((await readJson(req)).confirm) !== u.email) throw new HttpError(400, 'Digite o e-mail da conta para confirmar.');
       await deleteAccount(db, cache, u.id, new Date(now()));
@@ -580,6 +619,7 @@ export function createApp(deps: Deps) {
 
     // o clique no botão da página /entrar: só um POST gasta o link (um GET de scanner de e-mail não)
     if (m === 'POST' && path === '/api/login/verificar') {
+      await linkLimit(ip(req));
       const b = await readJson(req);
       const link = await consumeLoginLink(db, typeof b.token === 'string' ? b.token : '', now());
       if (!link) throw new HttpError(400, 'Este link de acesso não vale mais. Peça um novo.');
@@ -605,6 +645,7 @@ export function createApp(deps: Deps) {
     if (m === 'POST' && path === '/api/logout/todos') {
       await readJson(req);
       const u = await requireUser(user());
+      await portalLimit(String(u.id));
       await deleteAllSessions(db, cache, u.id);
       setSession(res, null);
       return json(res, 200, { ok: true });
@@ -619,6 +660,7 @@ export function createApp(deps: Deps) {
       const b = await readJson(req);
       const lang = b.lang === undefined ? langOfReq(req) : asLang(b.lang);
       const u = await requireUser(user());
+      await checkoutLimit(String(u.id));
       if (!u.email_verified_at) throw new HttpError(403, 'Confirme o seu e-mail antes de contribuir.');
       const amount = Number(b.amount);
       const currency: Currency = oneOf(CURRENCIES, b.currency) ?? (lang === 'pt' ? 'brl' : 'usd');
@@ -712,6 +754,7 @@ export function createApp(deps: Deps) {
      */
     if (m === 'GET' && path === '/api/conta/dados') {
       const u = await requireUser(user());
+      await exportLimit(String(u.id));
       const progress = await db.get<{ data: string; updated_at: string }>('select data, updated_at from progress where user_id = ?', u.id);
       const body = {
         exportedAt: new Date(now()).toISOString(),

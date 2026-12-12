@@ -106,11 +106,13 @@ const flaky = (d: DB): DB => {
 };
 
 let humanOk: boolean | null = null;
+let alerts: string[] = [];
 async function start(payments: Payments | null = fakePayments) {
   failNext = null;
   lastCheckout = null;
   await freshStores();
   mails = [];
+  alerts = [];
   checkouts = new Map();
   googleAccounts = new Map();
   const app = createApp({
@@ -123,6 +125,7 @@ async function start(payments: Payments | null = fakePayments) {
     baseUrl: 'https://site.test',
     adminToken: ADMIN,
     verifyHuman: humanOk === null ? null : async (t) => humanOk === true && t === 'humano',
+    notify: async (text) => void alerts.push(text),
     log: () => {},
   });
   server = createServer(app);
@@ -717,5 +720,43 @@ describe('certificado verificável (ADR 0021)', () => {
 
     await post('/api/conta/excluir', { confirm: 'cert2@e.co' }, { cookie: c });
     expect((await get(`/api/certificado/${code}`)).status).toBe(404);
+  });
+});
+
+describe('aviso de inscrição no Telegram (ADR 0022)', () => {
+  it('avisa uma vez, quando o perfil fica completo; editar depois não avisa de novo; o e-mail não vai', async () => {
+    const c = await loginAs('nova@e.co');
+    expect(alerts).toHaveLength(0);
+    await post('/api/perfil', { name: 'Bia' }, { cookie: c });
+    expect(alerts).toHaveLength(0);
+    await post('/api/perfil', PROFILE, { cookie: c });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toContain('Ana Souza');
+    expect(alerts[0]).toContain('Total de inscritos: 1');
+    expect(alerts[0]).not.toContain('nova@e.co');
+    await post('/api/perfil', { ...PROFILE, name: 'Ana S.' }, { cookie: c });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(alerts).toHaveLength(1);
+  });
+});
+
+describe('limites por pessoa (ADR 0022)', () => {
+  it('teto geral de 300 pedidos por minuto por IP; o forward_auth do Caddy não conta', async () => {
+    const codes: number[] = [];
+    for (let i = 0; i < 301; i++) codes.push((await get('/api/apoiadores', { 'x-client-ip': '7.7.7.7' })).status);
+    expect(codes.slice(0, 300).every((c) => c === 200)).toBe(true);
+    expect(codes[300]).toBe(429);
+    // outro IP segue normal, e a checagem de acesso das páginas não é barrada
+    expect((await get('/api/apoiadores', { 'x-client-ip': '8.8.8.8' })).status).toBe(200);
+    expect((await get('/api/acesso', { 'x-client-ip': '7.7.7.7' })).status).not.toBe(429);
+  });
+
+  it('checkout: no máximo 10 por hora por conta, mesmo trocando de IP', async () => {
+    const c = await memberAs('muitos@e.co');
+    const codes: number[] = [];
+    for (let i = 0; i < 11; i++) codes.push((await post('/api/checkout', { amount: 500, currency: 'usd' }, { cookie: c, 'x-client-ip': `9.9.9.${i}` })).status);
+    expect(codes.slice(0, 10).every((s) => s === 200)).toBe(true);
+    expect(codes[10]).toBe(429);
   });
 });
