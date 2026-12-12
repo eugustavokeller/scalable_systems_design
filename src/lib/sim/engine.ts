@@ -10,6 +10,7 @@ import type {
   NodeSpec,
   Reply,
   ReplyCode,
+  SlotStats,
   Req,
   ReqKind,
   Scenario,
@@ -328,7 +329,8 @@ abstract class SimNode {
 
 /** Servidor, banco ou worker: N slots de execução + fila limitada. */
 class Station extends SimNode {
-  private running = new Set<{ reply: Reply }>();
+  /** `wait`: o trabalho local acabou e a vaga está presa esperando o próximo salto (só para o desenho). */
+  private running = new Set<{ reply: Reply; wait?: boolean }>();
   private waiting: { req: Req; reply: Reply }[] = [];
   private lastTouch = 0;
   private rr = 0;
@@ -415,6 +417,12 @@ class Station extends SimNode {
   queueLen() {
     return this.waiting.length + this.batchQueue.length;
   }
+  /** Vagas para o desenho: trabalhando, presas esperando o próximo salto, capacidade e limite da fila. */
+  slotStats() {
+    let wait = 0;
+    for (const j of this.running) if (j.wait) wait++;
+    return { cap: this.capacity(), work: this.running.size - wait, wait, queueMax: this.p.queueLimit ?? 0 };
+  }
   hasFree() {
     return !this.down && this.running.size < this.capacity();
   }
@@ -453,7 +461,7 @@ class Station extends SimNode {
 
   private run(req: Req, reply: Reply) {
     this.touch();
-    const job = { reply };
+    const job: { reply: Reply; wait?: boolean } = { reply };
     this.running.add(job);
     const p = this.p;
     // serverless: sem instância quente livre, a invocação espera uma instância nova subir (cold start)
@@ -545,6 +553,7 @@ class Station extends SimNode {
     const go = () => {
       if (!this.running.has(job)) return;
       if (this.pausedUntil > this.sim.now) return this.sim.after(this.pausedUntil - this.sim.now, go);
+      job.wait = true;
       if (req.connect) return finish(true); // abertura de conexão termina no gateway
       if (p.fanout?.length) return this.fanoutCall(req, finish);
       if (p.leaders?.length) return this.call(this.sim.leaderView(this), { ...req, leaderOf: p.leaders.join('|') }, finish);
@@ -2147,6 +2156,17 @@ export class Sim {
   }
 
   /** Esvazia os saltos acumulados desde a última chamada (para animação). */
+  /**
+   * Vagas de um nó para o desenho (fora do snapshot, que é comparado nos testes de regressão).
+   * Só servidores comuns com até 64 vagas; serverless e GPU em lote ficam com a barra de uso.
+   */
+  slots(id: string): SlotStats | null {
+    const n = this.nodes.get(id);
+    if (!(n instanceof Station) || n.p.serverless || (n.p.batchMax ?? 0) > 0) return null;
+    const sl = n.slotStats();
+    return sl.cap <= 64 ? sl : null;
+  }
+
   drainHops(): Hop[] {
     const h = this.hopSink;
     this.hopSink = [];
@@ -2163,13 +2183,13 @@ export class Sim {
     const target = this.nodes.get(to);
     const leg = this.hopMs(from);
     const kind = this.nodes.get(from)?.spec.kind === 'queue' ? 'job' : req.kind;
-    this.emit({ from, to, kind, dir: 'req', ok: true, t: this.now });
+    this.emit({ from, to, kind, dir: 'req', ok: true, t: this.now, ms: leg });
     this.after(leg, () => {
       if (!target) return this.after(leg, () => reply(false, 'down'));
       // partição de rede: o pedido se perde; quem chamou desiste depois de 300 ms
       if (this.elections.size && this.cut(from, to)) return this.after(300, () => reply(false, 'timeout'));
       target.handle(req, (ok, code) => {
-        this.emit({ from: to, to: from, kind, dir: 'res', ok, t: this.now });
+        this.emit({ from: to, to: from, kind, dir: 'res', ok, t: this.now, ms: leg, code });
         // rede de saída do nó (ADR 0009): tempo de envio que cresce perto da banda cheia
         let tx = 0;
         const mbps = target.p.netMbps;

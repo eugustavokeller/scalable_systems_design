@@ -476,6 +476,18 @@ export interface Hop {
   ok: boolean;
   /** Tempo de simulação em que o salto começou. */
   t: number;
+  /** Latência de rede do salto (ms de simulação); o desenho usa para a duração do pacote. */
+  ms?: number;
+  /** Resposta: motivo da falha (timeout, open, full…). */
+  code?: ReplyCode;
+}
+
+/** Vagas de um server/db/worker: trabalhando, presas esperando o próximo salto, capacidade e limite da fila. */
+export interface SlotStats {
+  cap: number;
+  work: number;
+  wait: number;
+  queueMax: number;
 }
 
 export interface NodeMetrics {
@@ -498,6 +510,7 @@ export interface NodeMetrics {
   res?: { cpu?: number; gpu?: number; ram?: number; net?: number; disk?: number };
   /** Recurso mais usado, quando passa de 85%. */
   bottleneck?: 'cpu' | 'gpu' | 'ram' | 'net' | 'disk';
+
   /** server com pool: conexões em uso, pedidos esperando conexão e tempo de espera p95 (ms). */
   pool?: { busy: number; size: number; waiting: number };
   /** server com `callConcurrency`: recusas por segundo pelo bulkhead. */
