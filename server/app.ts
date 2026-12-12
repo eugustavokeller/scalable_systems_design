@@ -5,7 +5,7 @@ import type { DB } from './db.ts';
 import { memoryCache, type Cache } from './cache.ts';
 import { pkce, type OAuthProvider } from './google.ts';
 import { parseResultPath, resultPage, weekKey } from './challenges.ts';
-import { GOLD_TOTAL, MAX_CONTRIBUTION, MIN_CONTRIBUTION } from '../src/lib/profileFields.ts';
+import { CONTRIBUTION, CURRENCIES, GOLD_TOTAL, oneOf, toUsdCents, type Currency } from '../src/lib/profileFields.ts';
 import {
   consumeLoginLink,
   createLoginLink,
@@ -64,7 +64,7 @@ export type PaymentEvent = { eventId?: string } & (
   | { type: 'ignored' }
 );
 export interface Payments {
-  createCheckout(o: { userId: number; email: string; amount: number; monthly: boolean; successUrl: string; cancelUrl: string; lang?: Lang }): Promise<{ url: string }>;
+  createCheckout(o: { userId: number; email: string; amount: number; currency: Currency; monthly: boolean; successUrl: string; cancelUrl: string; lang?: Lang }): Promise<{ url: string }>;
   getCheckout(id: string): Promise<PaymentInfo>;
   /** Portal do Stripe para a pessoa cancelar ou mudar a contribuição mensal. */
   portal(o: { customer: string; returnUrl: string }): Promise<{ url: string }>;
@@ -169,7 +169,11 @@ function cookies(req: IncomingMessage): Record<string, string> {
 }
 
 /** Valor em centavos para o e-mail: "US$ 5.00". */
-const money = (cents: number, currency: string | null) => `${(currency ?? 'usd').toUpperCase() === 'USD' ? 'US$' : (currency ?? '').toUpperCase()} ${(cents / 100).toFixed(2)}`;
+const money = (cents: number, currency: string | null) => {
+  const c = (currency ?? 'usd').toLowerCase();
+  if (c === 'brl') return `R$ ${(cents / 100).toFixed(2).replace('.', ',')}`;
+  return `${c === 'usd' ? 'US$' : c.toUpperCase()} ${(cents / 100).toFixed(2)}`;
+};
 
 const safeEqual = (a: string, b: string) => {
   const x = Buffer.from(a);
@@ -278,11 +282,13 @@ export function createApp(deps: Deps) {
 
   /** Soma das contribuições pagas e o nível de apoiador (1: qualquer valor; 2: a partir de GOLD_TOTAL). */
   const supporter = async (userId: number) => {
-    const row = await db.get<{ total: number | null; n: number }>(
-      `select sum(amount) as total, count(*) as n from purchases where user_id = ? and status = 'paga' and product in ('${PRODUCT}', '${MONTHLY_PRODUCT}')`,
+    // reais e dólares somados em centavos de dólar (câmbio fixo de profileFields.ts), só para o nível
+    const rows = await db.all<{ total: number | null; n: number; currency: string | null }>(
+      `select currency, sum(amount) as total, count(*) as n from purchases where user_id = ? and status = 'paga' and product in ('${PRODUCT}', '${MONTHLY_PRODUCT}') group by currency`,
       userId,
     );
-    const total = Number(row?.total ?? 0);
+    const total = rows.reduce((t, r) => t + toUsdCents(Number(r.total ?? 0), r.currency), 0);
+    const row = { n: rows.reduce((t, r) => t + Number(r.n), 0) };
     const monthly = await db.get<{ customer: string | null }>(
       `select customer from purchases where user_id = ? and product = '${MONTHLY_PRODUCT}' and customer is not null order by created_at desc limit 1`,
       userId,
@@ -527,7 +533,7 @@ export function createApp(deps: Deps) {
     }
 
     /*
-     * Contribuição (ADR 0020): só quem entrou e provou o e-mail, de US$ 1 a US$ 1.000, uma vez ou todo mês.
+     * Contribuição (ADR 0020): só quem entrou e provou o e-mail, de R$ 5 a R$ 5.000 ou de US$ 1 a US$ 1.000, uma vez ou todo mês.
      * A conta vai no checkout (client_reference_id), então o pagamento nunca cai em outra pessoa.
      */
     if (m === 'POST' && path === '/api/checkout') {
@@ -537,13 +543,17 @@ export function createApp(deps: Deps) {
       const u = await requireUser(user());
       if (!u.email_verified_at) throw new HttpError(403, 'Confirme o seu e-mail antes de contribuir.');
       const amount = Number(b.amount);
-      if (!Number.isInteger(amount) || amount < MIN_CONTRIBUTION || amount > MAX_CONTRIBUTION) throw new HttpError(400, 'Escolha um valor entre US$ 1 e US$ 1.000.');
+      const currency: Currency = oneOf(CURRENCIES, b.currency) ?? (lang === 'pt' ? 'brl' : 'usd');
+      const lim = CONTRIBUTION[currency];
+      if (!Number.isInteger(amount) || amount < lim.min || amount > lim.max)
+        throw new HttpError(400, currency === 'brl' ? 'Escolha um valor entre R$ 5 e R$ 5.000.' : 'Escolha um valor entre US$ 1 e US$ 1.000.');
       const monthly = b.monthly === true;
       await recordEvent('checkout', monthly ? 'mensal' : 'unica', b.v);
       const { url: to } = await deps.payments.createCheckout({
         userId: u.id,
         email: u.email,
         amount,
+        currency,
         monthly,
         successUrl: `${baseUrl}/api/checkout/sucesso?session_id={CHECKOUT_SESSION_ID}${lang === 'pt' ? '' : `&lang=${lang}`}`,
         cancelUrl: `${baseUrl}${page(lang, 'buy')}?cancelado=1`,
@@ -649,13 +659,20 @@ export function createApp(deps: Deps) {
 
     // mural de apoiadores: só o nome de quem marcou que quer aparecer e tem contribuição paga
     if (m === 'GET' && path === '/api/apoiadores') {
-      const rows = await db.all<{ name: string; total: number }>(
-        `select u.name, sum(p.amount) as total from users u join purchases p on p.user_id = u.id
+      const rows = await db.all<{ name: string; usd: number | null; brl: number | null }>(
+        `select u.name,
+           sum(case when lower(p.currency) = 'brl' then 0 else p.amount end) as usd,
+           sum(case when lower(p.currency) = 'brl' then p.amount else 0 end) as brl
+         from users u join purchases p on p.user_id = u.id
          where u.on_wall = 1 and u.name is not null and p.status = 'paga' and p.product in ('${PRODUCT}', '${MONTHLY_PRODUCT}')
          group by u.id, u.name order by min(p.created_at) limit 1000`,
       );
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
-      return res.end(JSON.stringify({ supporters: rows.map((r) => ({ name: r.name, gold: Number(r.total) >= GOLD_TOTAL })) }));
+      return res.end(
+        JSON.stringify({
+          supporters: rows.map((r) => ({ name: r.name, gold: Number(r.usd ?? 0) + toUsdCents(Number(r.brl ?? 0), 'brl') >= GOLD_TOTAL })),
+        }),
+      );
     }
 
     if (m === 'POST' && path === '/api/sugestoes') {

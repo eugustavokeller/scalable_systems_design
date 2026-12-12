@@ -30,7 +30,7 @@ export function stripePayments(o: { secretKey: string; webhookSecret: string; pr
   });
 
   return {
-    async createCheckout({ userId, email, amount, monthly, successUrl, cancelUrl, lang = 'pt' }) {
+    async createCheckout({ userId, email, amount, currency, monthly, successUrl, cancelUrl, lang = 'pt' }) {
       const metadata = { produto: monthly ? MONTHLY_PRODUCT : PRODUCT, idioma: lang, usuario: String(userId) };
       const s = await stripe.checkout.sessions.create({
         mode: monthly ? 'subscription' : 'payment',
@@ -38,7 +38,7 @@ export function stripePayments(o: { secretKey: string; webhookSecret: string; pr
           {
             quantity: 1,
             price_data: {
-              currency: 'usd',
+              currency,
               unit_amount: amount,
               product_data: { name: lang === 'en' ? `Contribution to ${name}` : `Contribuição ao ${name}` },
               ...(monthly ? { recurring: { interval: 'month' as const } } : {}),

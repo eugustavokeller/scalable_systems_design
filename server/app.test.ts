@@ -519,15 +519,39 @@ describe('curso livre com cadastro (ADR 0020)', () => {
 
 describe('contribuições (ADR 0020)', () => {
   it('checkout exige conta com e-mail provado e valor de US$ 1 a US$ 1.000; mensal vai como assinatura', async () => {
-    expect((await post('/api/checkout', { amount: 500 })).status).toBe(401);
+    expect((await post('/api/checkout', { amount: 500, currency: 'usd' })).status).toBe(401);
     const c = await memberAs('cora@e.co');
-    expect((await post('/api/checkout', { amount: 99 }, { cookie: c })).status).toBe(400);
-    expect((await post('/api/checkout', { amount: 100_001 }, { cookie: c })).status).toBe(400);
-    expect((await post('/api/checkout', { amount: 2.5 }, { cookie: c })).status).toBe(400);
-    expect(await (await post('/api/checkout', { amount: 100 }, { cookie: c })).json()).toEqual({ url: 'https://checkout.test/?email=cora@e.co&amount=100' });
-    expect(lastCheckout).toMatchObject({ userId: await idOf('cora@e.co'), email: 'cora@e.co', amount: 100, monthly: false });
+    expect((await post('/api/checkout', { amount: 99, currency: 'usd' }, { cookie: c })).status).toBe(400);
+    expect((await post('/api/checkout', { amount: 100_001, currency: 'usd' }, { cookie: c })).status).toBe(400);
+    expect((await post('/api/checkout', { amount: 2.5, currency: 'usd' }, { cookie: c })).status).toBe(400);
+    expect(await (await post('/api/checkout', { amount: 100, currency: 'usd' }, { cookie: c })).json()).toEqual({ url: 'https://checkout.test/?email=cora@e.co&amount=100' });
+    expect(lastCheckout).toMatchObject({ userId: await idOf('cora@e.co'), email: 'cora@e.co', amount: 100, currency: 'usd', monthly: false });
     await post('/api/checkout', { amount: 300, monthly: true, lang: 'en' }, { cookie: c });
-    expect(lastCheckout).toMatchObject({ amount: 300, monthly: true, lang: 'en', cancelUrl: 'https://site.test/en/support?cancelado=1' });
+    expect(lastCheckout).toMatchObject({ amount: 300, currency: 'usd', monthly: true, lang: 'en', cancelUrl: 'https://site.test/en/support?cancelado=1' });
+  });
+
+  it('cartão do Brasil paga em reais: de R$ 5 a R$ 5.000, e o site em português começa em reais', async () => {
+    const c = await memberAs('rita@e.co');
+    expect((await post('/api/checkout', { amount: 499, currency: 'brl' }, { cookie: c })).status).toBe(400);
+    expect((await post('/api/checkout', { amount: 500_001, currency: 'brl' }, { cookie: c })).status).toBe(400);
+    expect((await post('/api/checkout', { amount: 500, currency: 'brl' }, { cookie: c })).status).toBe(200);
+    expect(lastCheckout).toMatchObject({ amount: 500, currency: 'brl' });
+    // sem moeda: português vai em reais
+    await post('/api/checkout', { amount: 2500 }, { cookie: c });
+    expect(lastCheckout).toMatchObject({ amount: 2500, currency: 'brl' });
+    // moeda desconhecida cai no padrão do idioma
+    await post('/api/checkout', { amount: 2500, currency: 'eur', lang: 'en' }, { cookie: c });
+    expect(lastCheckout).toMatchObject({ currency: 'usd' });
+  });
+
+  it('reais e dólares somam juntos no nível de apoiador (R$ 5 por dólar)', async () => {
+    const c = await memberAs('sol@e.co');
+    const id = await idOf('sol@e.co');
+    await hook({ eventId: 'evt_brl1', type: 'paid', checkout: { ...paid('cs_brl1', id, 'pi_brl1', 10_000), currency: 'brl' } });
+    expect((await (await get('/api/me', { cookie: c })).json()).supporter).toMatchObject({ total: 2000, level: 1 });
+    await hook({ eventId: 'evt_usd1', type: 'paid', checkout: paid('cs_usd1', id, 'pi_usd1', 500) });
+    expect((await (await get('/api/me', { cookie: c })).json()).supporter).toMatchObject({ total: 2500, count: 2, level: 2 });
+    expect(mails.some((m) => m.to === 'sol@e.co' && m.text.includes('R$ 100,00'))).toBe(true);
   });
 
   it('sem Stripe configurado responde 503', async () => {

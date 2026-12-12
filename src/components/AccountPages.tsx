@@ -15,14 +15,13 @@ import { track, visitId } from "@/lib/track";
 import {
   COUNTRIES,
   GOALS,
+  CONTRIBUTION,
+  CURRENCIES,
   LEVELS,
-  MIN_CONTRIBUTION,
-  MONTHLY_AMOUNTS,
-  MAX_CONTRIBUTION,
-  QUICK_AMOUNTS,
   ROLES,
   SOURCES,
-  SUGGESTED_CONTRIBUTION,
+  toUsdCents,
+  type Currency,
 } from "@/lib/profileFields";
 import { AuthArt } from "./AuthArt";
 import { Turnstile, TURNSTILE_SITEKEY } from "./Turnstile";
@@ -365,8 +364,8 @@ function ProfileForm({
 }
 
 /** Valor em centavos de dólar como "US$ 5" ou "US$ 2.50". */
-const usd = (cents: number, lang: "pt" | "en") =>
-  `US$ ${(cents / 100).toLocaleString(lang === "en" ? "en-US" : "pt-BR", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+const money = (cents: number, currency: Currency, lang: "pt" | "en") =>
+  `${CONTRIBUTION[currency].symbol} ${(cents / 100).toLocaleString(lang === "en" ? "en-US" : "pt-BR", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 
 /** Contribuições na conta: selo, soma, gerenciar a mensal e o link para apoiar. */
 function SupporterCard({ a }: { a: Account }) {
@@ -385,7 +384,7 @@ function SupporterCard({ a }: { a: Account }) {
               {s.level === 2 ? t.supporterGold : t.supporter}
             </span>
           </p>
-          <p>{t.supportTotal(usd(s.total, lang), s.count)}</p>
+          <p>{t.supportTotal(s.count)}</p>
         </>
       ) : null}
       <div className="suggest__actions">
@@ -628,7 +627,7 @@ function AccountPageInner() {
 }
 
 /**
- * /apoie (ADR 0020): contribuição de qualquer valor a partir de US$ 1, uma vez ou todo mês, com os
+ * /apoie (ADR 0020): contribuição de qualquer valor (a partir de R$ 5 ou US$ 1), uma vez ou todo mês, com os
  * extras de apoiador e o mural. Só quem entrou contribui (a contribuição fica ligada à conta).
  */
 function SupportPageInner() {
@@ -637,7 +636,12 @@ function SupportPageInner() {
   const t = T.buy;
   const a = useAccount();
   const [monthly, setMonthly] = useState(false);
-  const [amount, setAmount] = useState(SUGGESTED_CONTRIBUTION);
+  // conta Stripe brasileira: cartão do Brasil só paga em reais (ADR 0020)
+  const [currency, setCurrency] = useState<Currency>(
+    lang === "pt" ? "brl" : "usd",
+  );
+  const lim = CONTRIBUTION[currency];
+  const [amount, setAmount] = useState(lim.suggested);
   const [other, setOther] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -657,15 +661,12 @@ function SupportPageInner() {
       .catch(() => setWall([]));
   }, []);
 
-  const quick = monthly ? MONTHLY_AMOUNTS : QUICK_AMOUNTS;
+  const quick = monthly ? lim.monthly : lim.quick;
   const typed = other.trim()
     ? Math.round(Number(other.replace(",", ".")) * 100)
     : null;
   const value = typed ?? amount;
-  const valid =
-    Number.isInteger(value) &&
-    value >= MIN_CONTRIBUTION &&
-    value <= MAX_CONTRIBUTION;
+  const valid = Number.isInteger(value) && value >= lim.min && value <= lim.max;
 
   const contribute = async () => {
     setBusy(true);
@@ -675,6 +676,7 @@ function SupportPageInner() {
         lang,
         v: visitId(),
         amount: value,
+        currency,
         monthly,
       });
       location.href = url;
@@ -689,6 +691,25 @@ function SupportPageInner() {
       {notice && <p className="dash__msg dash__msg--good">{notice}</p>}
       <div className="buy__card card">
         <p className="lead">{t.lead}</p>
+        <div className="segmented" role="radiogroup" aria-label={t.currency}>
+          {CURRENCIES.map((c) => (
+            <button
+              key={c}
+              type="button"
+              role="radio"
+              aria-checked={currency === c}
+              className={currency === c ? "is-on" : ""}
+              onClick={() => {
+                setCurrency(c);
+                setAmount(CONTRIBUTION[c].suggested);
+                setOther("");
+              }}
+            >
+              {c === "brl" ? t.currencyBrl : t.currencyUsd}
+            </button>
+          ))}
+        </div>
+        <p className="muted">{t.currencyHint}</p>
         <div className="segmented" role="radiogroup" aria-label={t.amount}>
           {[false, true].map((m) => (
             <button
@@ -720,7 +741,7 @@ function SupportPageInner() {
                 setOther("");
               }}
             >
-              {usd(v, lang)}
+              {money(v, currency, lang)}
             </button>
           ))}
         </div>
@@ -729,15 +750,17 @@ function SupportPageInner() {
           <input
             id="support-other"
             inputMode="decimal"
-            placeholder="1"
+            placeholder={String(lim.min / 100)}
             value={other}
             onChange={(e) =>
               setOther(e.target.value.replace(/[^0-9.,]/g, "").slice(0, 7))
             }
           />
         </div>
-        <p className="muted">{t.minHint}</p>
-        {value < 500 && valid && <p className="muted">{t.feesHint}</p>}
+        <p className="muted">{t.minHint(currency === "brl")}</p>
+        {toUsdCents(value, currency) < 500 && valid && (
+          <p className="muted">{t.feesHint(currency === "brl")}</p>
+        )}
         {a.email ? (
           <button
             type="button"
@@ -748,7 +771,7 @@ function SupportPageInner() {
             {busy
               ? t.opening
               : t.contribute(
-                  usd(valid ? value : MIN_CONTRIBUTION, lang),
+                  money(valid ? value : lim.min, currency, lang),
                   monthly,
                 )}
           </button>

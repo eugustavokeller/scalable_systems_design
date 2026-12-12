@@ -17,13 +17,28 @@ export const COUNTRY = /^[A-Z]{2}$/;
 export const oneOf = <T extends readonly string[]>(list: T, v: unknown): T[number] | null =>
   typeof v === 'string' && (list as readonly string[]).includes(v) ? (v as T[number]) : null;
 
-/** Contribuições (ADR 0020): valores em centavos de dólar. */
-export const MIN_CONTRIBUTION = 100;
-export const MAX_CONTRIBUTION = 100_000;
-export const SUGGESTED_CONTRIBUTION = 500;
-export const QUICK_AMOUNTS = [300, 500, 1000, 2500];
-export const MONTHLY_AMOUNTS = [300, 500, 1000];
-/** Soma de contribuições a partir da qual vêm os extras do segundo nível (acesso antecipado e voto). */
+/**
+ * Contribuições (ADR 0020), em centavos. Duas moedas porque a conta Stripe é brasileira: cartão
+ * emitido no Brasil só pode ser cobrado em reais ("You can only charge Brazilian cards in BRL in
+ * Brazil"); cartão de fora paga em dólar. O site em português começa em reais e o em inglês em dólar.
+ */
+export const CURRENCIES = ['brl', 'usd'] as const;
+export type Currency = (typeof CURRENCIES)[number];
+export const CONTRIBUTION: Record<Currency, { min: number; max: number; suggested: number; quick: number[]; monthly: number[]; symbol: string }> = {
+  brl: { min: 500, max: 500_000, suggested: 2500, quick: [1500, 2500, 5000, 12500], monthly: [1500, 2500, 5000], symbol: 'R$' },
+  usd: { min: 100, max: 100_000, suggested: 500, quick: [300, 500, 1000, 2500], monthly: [300, 500, 1000], symbol: 'US$' },
+};
+/** Câmbio fixo e redondo, usado só para somar reais e dólares no nível de apoiador (não no que é cobrado). */
+export const BRL_PER_USD = 5;
+export const toUsdCents = (amount: number, currency: string | null | undefined) =>
+  (currency ?? 'usd').toLowerCase() === 'brl' ? Math.round(amount / BRL_PER_USD) : amount;
+/** Valores em dólar (compatibilidade). */
+export const MIN_CONTRIBUTION = CONTRIBUTION.usd.min;
+export const MAX_CONTRIBUTION = CONTRIBUTION.usd.max;
+export const SUGGESTED_CONTRIBUTION = CONTRIBUTION.usd.suggested;
+export const QUICK_AMOUNTS = CONTRIBUTION.usd.quick;
+export const MONTHLY_AMOUNTS = CONTRIBUTION.usd.monthly;
+/** Soma de contribuições (em centavos de dólar, reais convertidos por BRL_PER_USD) para o selo dourado. */
 export const GOLD_TOTAL = 2500;
 
 /** Países (ISO 3166-1 alfa-2). O nome aparece no idioma da página, por Intl.DisplayNames. */

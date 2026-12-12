@@ -11,13 +11,13 @@ import { POLICIES_UPDATED, REFUND_DAYS, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL }
   <article class="legal">
     <p class="legal__updated">Atualizada em {POLICIES_UPDATED}.</p>
     <p class="legal__box">
-      <b>Resumo:</b> o curso é gratuito. Contribuir é opcional, a partir de US$ 1, uma vez ou todo mês. A mensal se cancela quando quiser, e uma
+      <b>Resumo:</b> o curso é gratuito. Contribuir é opcional, a partir de R$ 5 (ou US$ 1), uma vez ou todo mês. A mensal se cancela quando quiser, e uma
       contribuição feita por engano é devolvida se você pedir em até {REFUND_DAYS} dias.
     </p>
 
     <h2>Valores e cobrança</h2>
     <ul>
-      <li>Você escolhe o valor, a partir de US$ 1. A cobrança é em dólar, no cartão, processada pelo Stripe. O seu banco pode cobrar IOF e converter a moeda.</li>
+      <li>Você escolhe o valor e a moeda: em reais, a partir de R$ 5 (cartão de crédito emitido no Brasil), ou em dólar, a partir de US$ 1 (cartão de outro país). A cobrança é processada pelo Stripe. Em dólar, o seu banco pode converter a moeda e cobrar tarifas.</li>
       <li>A contribuição fica ligada à sua conta, e o recibo chega por e-mail.</li>
       <li>Quem recebe é {SELLER_NAME}{SELLER_DOC ? `, ${SELLER_DOC}` : ''}. Se precisar de nota fiscal, escreva para <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</li>
     </ul>
@@ -38,7 +38,7 @@ import { POLICIES_UPDATED, REFUND_DAYS, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL }
     <h2>Extras de apoiador</h2>
     <p>
       Os extras (selo, mural, recursos extras no Laboratório, acesso antecipado e voto no roteiro) são um agradecimento e valem enquanto a soma das
-      suas contribuições pagas for maior que zero (o segundo nível, a partir de US$ 25 somados). Nenhum conteúdo de ensino depende de contribuição.
+      suas contribuições pagas for maior que zero (o segundo nível, a partir de R$ 125 ou US$ 25 somados, com reais convertidos a R$ 5 por dólar). Nenhum conteúdo de ensino depende de contribuição.
     </p>
   </article>
 </Site>
