@@ -206,6 +206,12 @@ export function createApp(deps: Deps) {
   const isAdmin = (u: User | null) => !!u && adminEmails.has(u.email);
   // curso livre com cadastro (ADR 0020): e-mail provado e perfil completo; admin vê tudo
   const canRead = (u: User | null) => hasAccess(u) || isAdmin(u);
+  /** Depois de entrar: quem ainda não completou o perfil passa por ele e só então volta para onde ia. */
+  const afterSignIn = (u: User, back: string | null, lang: Lang) => {
+    const target = back ?? `${page(lang, 'account')}?ok=1`;
+    if (profileComplete(u) || target.startsWith(page(lang, 'account'))) return target;
+    return `${page(lang, 'account')}?completar=1&volta=${encodeURIComponent(target)}`;
+  };
   const json = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(body));
@@ -423,7 +429,7 @@ export function createApp(deps: Deps) {
       await markEmailVerified(db, cache, u, new Date(now()));
       await forgetUser(cache, u.id);
       setSession(res, await createSession(db, u.id, now()));
-      return redirect(res, backPath ?? `${page('pt', 'account')}?ok=1`);
+      return redirect(res, afterSignIn(u, backPath, langOfPath(backPath)));
     }
 
     if (m === 'POST' && path === '/api/perfil') {
@@ -496,7 +502,8 @@ export function createApp(deps: Deps) {
       const u = await upsertUser(db, link.email, new Date(now()));
       await markEmailVerified(db, cache, u, new Date(now()));
       setSession(res, await createSession(db, u.id, now()));
-      return json(res, 200, { ok: true, volta: safeBack(link.back) ?? `${page(langOfReq(req), 'account')}?ok=1` });
+      const back = safeBack(link.back);
+      return json(res, 200, { ok: true, volta: afterSignIn(u, back, back ? langOfPath(back) : langOfReq(req)) });
     }
     // links antigos (/api/login/verificar?token=...) vão para a página com o botão
     if (m === 'GET' && path === '/api/login/verificar') {

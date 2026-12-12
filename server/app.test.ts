@@ -203,7 +203,8 @@ describe('login por link no e-mail', () => {
     const t = tokenFor();
     const g = await get(`/api/login/verificar?token=${t}`);
     expect(g.headers.get('location')).toBe(`/entrar#t=${t}`);
-    expect(await (await useLink(t)).json()).toEqual({ ok: true, volta: '/licoes/cache#passo-3' });
+    // conta nova, sem perfil: passa por ele e depois volta para a lição (ADR 0020)
+    expect(await (await useLink(t)).json()).toEqual({ ok: true, volta: `/conta?completar=1&volta=${encodeURIComponent('/licoes/cache#passo-3')}` });
     await post('/api/login', { email: 'vai@e.co', volta: '//malicioso.test' });
     expect((await (await useLink(tokenFor())).json()).volta).toBe('/conta?ok=1');
   });
@@ -247,7 +248,7 @@ describe('login por link no e-mail', () => {
     expect(m.text).toContain('https://site.test/en/sign-in#t=');
     expect(m.text).toContain('To sign in');
     const token = m.text.match(/#t=([\w-]+)/)![1];
-    expect(await (await post('/api/login/verificar', { token })).json()).toMatchObject({ volta: '/en/lessons/cache' });
+    expect(await (await post('/api/login/verificar', { token })).json()).toMatchObject({ volta: `/en/account?completar=1&volta=${encodeURIComponent('/en/lessons/cache')}` });
     // sessão: as páginas do app em /en/ mandam para o login em inglês
     const r = await get('/api/sessao', { 'x-forwarded-uri': '/en/lab' });
     expect(r.headers.get('location')).toBe(`/en/sign-in?volta=${encodeURIComponent('/en/lab')}`);
@@ -418,7 +419,10 @@ describe('login com Google', () => {
     googleAccounts.set('c1', ana);
     const r = await googleLogin('c1', '/licoes/cache#passo-3');
     expect(r.status).toBe(303);
-    expect(r.headers.get('location')).toBe('/licoes/cache#passo-3');
+    expect(r.headers.get('location')).toBe(`/conta?completar=1&volta=${encodeURIComponent('/licoes/cache#passo-3')}`);
+    // com o perfil completo, entrar de novo volta direto para a lição
+    await post('/api/perfil', PROFILE, { cookie: sessionOf(r) });
+    expect((await googleLogin('c1', '/licoes/cache#passo-3')).headers.get('location')).toBe('/licoes/cache#passo-3');
     const me = await (await get('/api/me', { cookie: sessionOf(r) })).json();
     expect(me).toMatchObject({ email: 'ana@exemplo.com', googleLogin: true, admin: false });
     expect(me.profile).toMatchObject({ name: 'Ana Souza', avatarUrl: ana.picture, google: true });
