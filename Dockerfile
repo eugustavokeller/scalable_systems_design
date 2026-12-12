@@ -42,6 +42,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY server ./server
 # campos do perfil e limites das contribuições, compartilhados com o site (ADR 0020)
 COPY src/lib/profileFields.ts ./src/lib/profileFields.ts
+COPY src/course/order.ts ./src/course/order.ts
 RUN mkdir -p /data && chown node:node /data
 USER node
 EXPOSE 8787
