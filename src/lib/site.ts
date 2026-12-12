@@ -1,7 +1,7 @@
 /**
- * Dados públicos do negócio, definidos no build (variáveis PUBLIC_* no .env da VPS, passadas ao
- * Dockerfile). No build com acesso pago (PUBLIC_PAYWALL=1), astro.config.mjs recusa construir sem o
- * preço, o e-mail de suporte e quem vende: a página de compra e as políticas dependem deles.
+ * Dados públicos do projeto, definidos no build (variáveis PUBLIC_* no .env da VPS, passadas ao
+ * Dockerfile). No build de produção (PUBLIC_PAYWALL=1, o cadastro para ver as lições inteiras),
+ * astro.config.mjs recusa construir sem o e-mail de suporte e o responsável: as políticas dependem deles.
  */
 const env = import.meta.env;
 const v = (x: unknown) => (typeof x === 'string' && x.trim() ? x.trim() : null);
@@ -26,12 +26,15 @@ const AUTHOR_BIO_EN =
     : 'Wrote this course’s simulation engine and every lesson, to teach system design the way it is best learned: by tinkering and watching things break.');
 export const authorBio = (lang: 'pt' | 'en') => (lang === 'en' ? (AUTHOR_BIO_EN ?? AUTHOR_BIO) : AUTHOR_BIO);
 
-/** Data da última revisão das políticas (termos, privacidade, reembolso). */
-export const POLICIES_UPDATED = '20 de novembro de 2026';
-export const POLICIES_UPDATED_EN = 'November 21, 2026';
+/** Data da última revisão das políticas (termos, privacidade, contribuições). Mude junto com TERMS_VERSION. */
+export const POLICIES_UPDATED = '12 de dezembro de 2026';
+export const POLICIES_UPDATED_EN = 'December 12, 2026';
 
-/** Dias para desistir da compra com reembolso integral (o CDC, art. 49, garante pelo menos 7). */
+/** Dias para pedir de volta uma contribuição feita por engano. */
 export const REFUND_DAYS = 7;
+
+/** Repositório público do projeto (código aberto, ADR 0020). */
+export const REPO_URL = v(env.PUBLIC_REPO_URL) ?? 'https://github.com/eugustavokeller/scalable_systems_design';
 
 /**
  * Analytics sem cookie (Plausible ou Umami), opcional. PUBLIC_ANALYTICS_SRC é a URL do script;

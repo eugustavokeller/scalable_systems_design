@@ -29,7 +29,7 @@ export type { Dict };
 export const ROUTES = {
   home: { pt: '/', en: '/en/' },
   signin: { pt: '/entrar', en: '/en/sign-in' },
-  buy: { pt: '/assinar', en: '/en/pricing' },
+  buy: { pt: '/apoie', en: '/en/support' },
   terms: { pt: '/termos', en: '/en/terms' },
   privacy: { pt: '/privacidade', en: '/en/privacy' },
   refund: { pt: '/reembolso', en: '/en/refund' },
@@ -58,7 +58,7 @@ export const langOf = (pathname: string): Lang => (pathname === '/en' || pathnam
 const strip = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p);
 
 /**
- * O mesmo lugar no outro idioma: `/licoes/cache` ↔ `/en/lessons/cache`, `/assinar` ↔ `/en/pricing`.
+ * O mesmo lugar no outro idioma: `/licoes/cache` ↔ `/en/lessons/cache`, `/apoie` ↔ `/en/support`.
  * Caminho sem par (ex.: /admin) leva ao início do outro idioma.
  */
 export function translatePath(pathname: string, to: Lang): string {
