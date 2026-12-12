@@ -15,10 +15,14 @@ let mails: { to: string; text: string }[];
 let checkouts: Map<string, CheckoutInfo>;
 let nextEvent: PaymentEvent | Error;
 
+let lastCheckout: Parameters<Payments['createCheckout']>[0] | null;
 const fakePayments: Payments = {
-  teams: true,
-  async createCheckout({ email, seats }) {
-    return { url: `https://checkout.test/?email=${email ?? ''}${seats ? `&seats=${seats}` : ''}` };
+  async createCheckout(o) {
+    lastCheckout = o;
+    return { url: `https://checkout.test/?email=${o.email}&amount=${o.amount}${o.monthly ? '&mensal=1' : ''}` };
+  },
+  async portal({ customer, returnUrl }) {
+    return { url: `https://portal.test/?c=${customer}&volta=${encodeURIComponent(returnUrl)}` };
   },
   async getCheckout(id) {
     const c = checkouts.get(id);
@@ -100,8 +104,10 @@ const flaky = (d: DB): DB => {
   };
 };
 
+let humanOk: boolean | null = null;
 async function start(payments: Payments | null = fakePayments) {
   failNext = null;
+  lastCheckout = null;
   await freshStores();
   mails = [];
   checkouts = new Map();
@@ -115,6 +121,7 @@ async function start(payments: Payments | null = fakePayments) {
     mailer: { send: async (m) => void mails.push(m) },
     baseUrl: 'https://site.test',
     adminToken: ADMIN,
+    verifyHuman: humanOk === null ? null : async (t) => humanOk === true && t === 'humano',
     log: () => {},
   });
   server = createServer(app);
@@ -138,9 +145,36 @@ const loginAs = async (email: string) => {
   await post('/api/login', { email });
   return cookieOf(await useLink(tokenFor(email)));
 };
-const paid = (id: string, email: string, pi = 'pi_1'): CheckoutInfo => ({ id, paid: true, email, amount: 19700, currency: 'brl', paymentIntent: pi, product: 'curso-completo' });
+/** Contribuição paga da conta `userId` (o checkout leva a conta em client_reference_id). */
+const paid = (id: string, userId: number, pi = 'pi_1', amount = 500): CheckoutInfo => ({
+  id,
+  paid: true,
+  userId,
+  email: null,
+  amount,
+  currency: 'usd',
+  paymentIntent: pi,
+  customer: 'cus_1',
+  subscription: null,
+  product: 'contribuicao',
+});
+const PROFILE = { name: 'Ana Souza', country: 'br', role: 'backend', level: 'pleno', goal: 'entrevista', acceptTerms: true };
+const idOf = async (email: string) => (await db.get<{ id: number }>('select id from users where email = ?', email))!.id;
+/** Entra e completa o perfil: a conta passa a ler o curso inteiro. */
+const memberAs = async (email: string) => {
+  const c = await loginAs(email);
+  await post('/api/perfil', PROFILE, { cookie: c });
+  return c;
+};
+const hook = async (ev: PaymentEvent) => {
+  nextEvent = ev;
+  return (await post('/api/stripe/webhook', {}, { 'stripe-signature': 'ok' })).json();
+};
 
-beforeEach(() => start());
+beforeEach(() => {
+  humanOk = null;
+  return start();
+});
 afterEach(() => new Promise<void>((r) => server.close(() => r())));
 
 describe('login por link no e-mail', () => {
@@ -197,7 +231,11 @@ describe('login por link no e-mail', () => {
     // destino de outro site não passa: volta para o painel
     expect((await get('/api/sessao', { 'x-forwarded-uri': '//malicioso.test' })).headers.get('location')).toBe('/entrar?volta=%2Fapp');
     const c = await loginAs('sessao@e.co');
-    // com conta (mesmo sem comprar) a página abre
+    // com conta mas sem perfil (ADR 0020): completa o perfil e volta para a página
+    const incompleta = await get('/api/sessao', { cookie: c, 'x-forwarded-uri': '/lab' });
+    expect(incompleta.status).toBe(302);
+    expect(incompleta.headers.get('location')).toBe(`/conta?completar=1&volta=${encodeURIComponent('/lab')}`);
+    await post('/api/perfil', PROFILE, { cookie: c });
     expect((await get('/api/sessao', { cookie: c, 'x-forwarded-uri': '/lab' })).status).toBe(204);
     await post('/api/logout', {}, { cookie: c });
     expect((await get('/api/sessao', { cookie: c })).status).toBe(302);
@@ -225,65 +263,7 @@ describe('login por link no e-mail', () => {
   });
 });
 
-describe('pagamento', () => {
-  it('retorno do checkout pago libera o curso e já entra na conta', async () => {
-    checkouts.set('cs_1', paid('cs_1', 'bia@exemplo.com'));
-    const r = await get('/api/checkout/sucesso?session_id=cs_1');
-    expect(r.headers.get('location')).toBe('/conta?bemvindo=1');
-    expect(await (await get('/api/me', { cookie: cookieOf(r) })).json()).toMatchObject({ email: 'bia@exemplo.com', access: true });
-    // conteúdo pago (/conteudo/* no Caddy): 204 com acesso, 403 sem sessão
-    expect((await get('/api/acesso', { cookie: cookieOf(r) })).status).toBe(204);
-    expect((await get('/api/acesso')).status).toBe(403);
-  });
-
-  it('Pix ainda não pago fica pendente até o webhook', async () => {
-    checkouts.set('cs_2', { ...paid('cs_2', 'caio@exemplo.com'), paid: false });
-    expect((await get('/api/checkout/sucesso?session_id=cs_2')).headers.get('location')).toBe('/assinar?pendente=1');
-    nextEvent = { type: 'paid', checkout: paid('cs_2', 'caio@exemplo.com', 'pi_2') };
-    expect((await post('/api/stripe/webhook', {}, { 'stripe-signature': 'ok' })).status).toBe(200);
-    // retorno e webhook repetidos não duplicam a compra
-    await post('/api/stripe/webhook', {}, { 'stripe-signature': 'ok' });
-    expect(await db.get('select count(*) as n from purchases')).toEqual({ n: 1 });
-    expect(await flag('select paid_at is not null from users where email = ?', 'caio@exemplo.com')).toBe(true);
-  });
-
-  it('reembolso revoga o acesso; webhook com assinatura errada é recusado', async () => {
-    nextEvent = { type: 'paid', checkout: paid('cs_3', 'duda@exemplo.com', 'pi_3') };
-    await post('/api/stripe/webhook', {}, { 'stripe-signature': 'ok' });
-    nextEvent = { type: 'refunded', paymentIntent: 'pi_3' };
-    await post('/api/stripe/webhook', {}, { 'stripe-signature': 'ok' });
-    expect(await flag('select revoked_at is not null from users where email = ?', 'duda@exemplo.com')).toBe(true);
-    expect((await post('/api/stripe/webhook', {}, { 'stripe-signature': 'falsa' })).status).toBe(400);
-  });
-
-  it('checkout usa o e-mail da conta; sem Stripe configurado responde 503', async () => {
-    const c = await loginAs('eva@exemplo.com');
-    expect(await (await post('/api/checkout', {}, { cookie: c })).json()).toEqual({ url: 'https://checkout.test/?email=eva@exemplo.com' });
-    expect((await get('/api/checkout/sucesso?session_id=../../x')).headers.get('location')).toBe('/assinar');
-    server.close();
-    await start(null);
-    expect((await post('/api/checkout', {})).status).toBe(503);
-  });
-});
-
-describe('liberação manual e link de desenvolvimento', () => {
-  it('painel libera e revoga o acesso de um e-mail', async () => {
-    const auth = { authorization: `Bearer ${ADMIN}` };
-    expect((await post('/api/admin/acesso', { email: 'f@e.co', access: true })).status).toBe(401);
-    expect((await post('/api/admin/acesso', { email: 'f@e.co', access: true }, auth)).status).toBe(200);
-    expect(await flag('select paid_at is not null and revoked_at is null from users where email = ?', 'f@e.co')).toBe(true);
-    await post('/api/admin/acesso', { email: 'f@e.co', access: false }, auth);
-    expect(await flag('select revoked_at is not null from users where email = ?', 'f@e.co')).toBe(true);
-  });
-
-  it('painel separa cortesias de vendas', async () => {
-    const auth = { authorization: `Bearer ${ADMIN}` };
-    await post('/api/admin/acesso', { email: 'cortesia@e.co', access: true }, auth);
-    checkouts.set('cs_v', paid('cs_v', 'venda@e.co'));
-    await get('/api/checkout/sucesso?session_id=cs_v');
-    expect(await (await get('/api/admin/resumo', auth)).json()).toMatchObject({ paying: 1, courtesy: 1 });
-  });
-
+describe('link de desenvolvimento', () => {
   it('o link de login só volta na resposta quando ligado explicitamente', async () => {
     expect(await (await post('/api/login', { email: 'g@e.co' })).json()).toEqual({ ok: true });
   });
@@ -320,82 +300,17 @@ describe('analytics próprio e funil (ADR 0018)', () => {
     await post('/api/evento', { e: 'paywall', ref: '<script>', v: 'visitaum1' });
     expect(await flag("select ref = '' from events where name = 'paywall'")).toBe(true);
     // conta nova, checkout aberto (gravado pela API) e compra
-    const c = await loginAs('funil@e.co');
-    await post('/api/checkout', { v: 'visitaum1' }, { cookie: c });
-    checkouts.set('cs_f', paid('cs_f', 'funil@e.co'));
+    const c = await memberAs('funil@e.co');
+    await post('/api/checkout', { v: 'visitaum1', amount: 500 }, { cookie: c });
+    checkouts.set('cs_f', paid('cs_f', await idOf('funil@e.co')));
     await get('/api/checkout/sucesso?session_id=cs_f');
     await post('/api/progresso', { data: { v: 1, seen: { cache: 3, filas: 0 }, done: { cache: true }, challenges: {}, quiz: {} } }, { cookie: c });
 
     expect((await get('/api/admin/funil')).status).toBe(401);
     const f = await (await get('/api/admin/funil?dias=7', auth)).json();
-    expect(f.funnel.map((x: { n: number }) => x.n)).toEqual([3, 1, 1, 1, 1]);
+    expect(f.funnel.map((x: { n: number }) => x.n)).toEqual([3, 1, 1, 1, 1, 1]);
     expect(f.lessons.cache).toEqual({ started: 1, done: 1, steps: { 3: 1 } });
     expect(f.lessons.filas).toMatchObject({ started: 1, done: 0 });
-  });
-});
-
-describe('plano para times (ADR 0019)', () => {
-  const teamPaid = (id: string, email: string, seats: number, pi = 'pi_t'): CheckoutInfo => ({ ...paid(id, email, pi), product: 'time', seats, amount: 2900 * seats, currency: 'usd' });
-
-  it('checkout do time exige de 3 a 200 assentos e passa a quantidade ao Stripe', async () => {
-    expect((await post('/api/checkout', { plan: 'time', seats: 2 })).status).toBe(400);
-    expect((await post('/api/checkout', { plan: 'time', seats: 201 })).status).toBe(400);
-    expect((await (await post('/api/checkout', { plan: 'time', seats: 5 })).json()).url).toContain('seats=5');
-  });
-
-  it('quem compra vira dono, convida, remove e o reembolso leva o time junto', async () => {
-    checkouts.set('cs_t', teamPaid('cs_t', 'dona@empresa.co', 3));
-    const r = await get('/api/checkout/sucesso?session_id=cs_t');
-    const dona = cookieOf(r);
-    expect(await (await get('/api/me', { cookie: dona })).json()).toMatchObject({ access: true, teams: true });
-    let t = (await (await get('/api/time', { cookie: dona })).json()).team;
-    expect(t).toMatchObject({ seats: 3, used: 1, members: [{ email: 'dona@empresa.co', you: true }] });
-
-    // convites: e-mails repetidos e inválidos são ignorados; cada um recebe o link e já tem acesso
-    mails = [];
-    const inv = await (await post('/api/time/convites', { emails: 'Ana@Empresa.co, ana@empresa.co\nbeto@empresa.co, nao-e-email' }, { cookie: dona })).json();
-    expect(inv.added).toBe(2);
-    expect(inv.team.used).toBe(3);
-    expect(mails.map((m) => m.to).sort()).toEqual(['ana@empresa.co', 'beto@empresa.co']);
-    expect(await flag("select paid_at is not null and revoked_at is null and access_source = 'time' from users where email = ?", 'ana@empresa.co')).toBe(true);
-    const ana = cookieOf(await useLink(tokenFor('ana@empresa.co')));
-    expect(await (await get('/api/me', { cookie: ana })).json()).toMatchObject({ access: true });
-
-    // sem assento sobrando; quem não é dono não administra
-    expect((await post('/api/time/convites', { emails: 'caio@empresa.co' }, { cookie: dona })).status).toBe(409);
-    expect((await post('/api/time/convites', { emails: 'caio@empresa.co' }, { cookie: ana })).status).toBe(403);
-    expect((await (await get('/api/time', { cookie: ana })).json()).team).toBeNull();
-
-    // remover libera o assento e tira o acesso de quem não comprou
-    t = (await (await post('/api/time/remover', { email: 'beto@empresa.co' }, { cookie: dona })).json()).team;
-    expect(t.used).toBe(2);
-    expect(await flag('select revoked_at is not null from users where email = ?', 'beto@empresa.co')).toBe(true);
-    expect((await post('/api/time/remover', { email: 'beto@empresa.co' }, { cookie: dona })).status).toBe(404);
-
-    // quem tem compra individual mantém o acesso ao sair do time
-    checkouts.set('cs_i', paid('cs_i', 'caio@empresa.co', 'pi_i'));
-    await get('/api/checkout/sucesso?session_id=cs_i');
-    await post('/api/time/convites', { emails: 'caio@empresa.co' }, { cookie: dona });
-    await post('/api/time/remover', { email: 'caio@empresa.co' }, { cookie: dona });
-    expect(await flag('select revoked_at is null from users where email = ?', 'caio@empresa.co')).toBe(true);
-
-    // reembolso da compra do time: dona e membros perdem o acesso; contestação ganha devolve
-    nextEvent = { eventId: 'evt_r', type: 'refunded', paymentIntent: 'pi_t' };
-    await post('/api/stripe/webhook', {}, { 'stripe-signature': 'ok' });
-    expect(await flag('select count(*) = 2 from users where revoked_at is not null and email in (?, ?)', 'dona@empresa.co', 'ana@empresa.co')).toBe(true);
-    expect(await flag('select revoked_at is null from users where email = ?', 'caio@empresa.co')).toBe(true);
-  });
-
-  it('contestação suspende o time e a vitória na disputa devolve os assentos', async () => {
-    checkouts.set('cs_d', teamPaid('cs_d', 'chefe2@empresa.co', 3, 'pi_d'));
-    const dono = cookieOf(await get('/api/checkout/sucesso?session_id=cs_d'));
-    await post('/api/time/convites', { emails: 'dev@empresa.co' }, { cookie: dono });
-    nextEvent = { eventId: 'evt_d1', type: 'disputed', paymentIntent: 'pi_d' };
-    await post('/api/stripe/webhook', {}, { 'stripe-signature': 'ok' });
-    expect(await flag('select revoked_at is not null from users where email = ?', 'dev@empresa.co')).toBe(true);
-    nextEvent = { eventId: 'evt_d2', type: 'dispute_won', paymentIntent: 'pi_d' };
-    await post('/api/stripe/webhook', {}, { 'stripe-signature': 'ok' });
-    expect(await flag('select revoked_at is null from users where email = ?', 'dev@empresa.co')).toBe(true);
   });
 });
 
@@ -446,12 +361,11 @@ describe('acesso ao painel admin', () => {
 
 describe('cache de sessão', () => {
   it('mudança de acesso vale na hora, mesmo com a sessão já no cache', async () => {
-    const auth = { authorization: `Bearer ${ADMIN}` };
     const c = await loginAs('hugo@e.co');
     expect((await get('/api/acesso', { cookie: c })).status).toBe(403); // agora a sessão está no cache
-    await post('/api/admin/acesso', { email: 'hugo@e.co', access: true }, auth);
+    await post('/api/perfil', PROFILE, { cookie: c });
     expect((await get('/api/acesso', { cookie: c })).status).toBe(204);
-    await post('/api/admin/acesso', { email: 'hugo@e.co', access: false }, auth);
+    await post('/api/perfil', { ...PROFILE, goal: 'nada' }, { cookie: c });
     expect((await get('/api/acesso', { cookie: c })).status).toBe(403);
     await post('/api/logout', {}, { cookie: c });
     expect((await get('/api/me', { cookie: c })).status).toBe(200);
@@ -510,16 +424,6 @@ describe('login com Google', () => {
     expect(me.profile).toMatchObject({ name: 'Ana Souza', avatarUrl: ana.picture, google: true });
   });
 
-  it('cai na mesma conta de quem comprou com o mesmo e-mail', async () => {
-    checkouts.set('cs_g', paid('cs_g', 'ana@exemplo.com'));
-    await get('/api/checkout/sucesso?session_id=cs_g');
-    googleAccounts.set('c2', ana);
-    const r = await googleLogin('c2');
-    expect(r.headers.get('location')).toBe('/conta?ok=1');
-    expect(await (await get('/api/me', { cookie: sessionOf(r) })).json()).toMatchObject({ email: 'ana@exemplo.com', access: true });
-    expect(await db.get('select count(*) as n from users')).toEqual({ n: 1 });
-  });
-
   it('recusa state trocado, e-mail não verificado e volta para outro site', async () => {
     googleAccounts.set('c3', ana);
     expect((await googleLogin('c3', undefined, (s) => s + 'x')).headers.get('location')).toBe('/conta?erro=google');
@@ -564,9 +468,10 @@ describe('perfil, progresso e exclusão da conta', () => {
     expect((await get('/api/progresso')).status).toBe(401);
   });
 
-  it('exclui a conta com confirmação, mantendo a compra anônima', async () => {
-    checkouts.set('cs_x', paid('cs_x', 'ana@exemplo.com'));
-    const c = sessionOf(await get('/api/checkout/sucesso?session_id=cs_x'));
+  it('exclui a conta com confirmação, mantendo a contribuição anônima', async () => {
+    const c = await memberAs('ana@exemplo.com');
+    checkouts.set('cs_x', paid('cs_x', await idOf('ana@exemplo.com')));
+    await get('/api/checkout/sucesso?session_id=cs_x');
     expect((await post('/api/conta/excluir', { confirm: 'outro@e.co' }, { cookie: c })).status).toBe(400);
     expect((await post('/api/conta/excluir', { confirm: 'ANA@exemplo.com' }, { cookie: c })).status).toBe(200);
     expect((await (await get('/api/me', { cookie: c })).json()).email).toBeNull();
@@ -575,140 +480,165 @@ describe('perfil, progresso e exclusão da conta', () => {
   });
 });
 
-describe('pagamento à prova de falhas', () => {
-  const hook = async (ev: PaymentEvent) => {
-    nextEvent = ev;
-    return (await post('/api/stripe/webhook', {}, { 'stripe-signature': 'ok' })).json();
-  };
-  const access = async (email: string) =>
-    Boolean(Object.values((await db.get<object>('select paid_at is not null and revoked_at is null as a from users where email = ?', email)) ?? { a: false })[0]);
-
-  it('checkout de outro produto da conta Stripe não libera o curso', async () => {
-    await hook({ eventId: 'evt_p', type: 'paid', checkout: { ...paid('cs_p', 'p@e.co'), product: 'ebook' } });
-    expect(await access('p@e.co')).toBe(false);
-    checkouts.set('cs_p2', { ...paid('cs_p2', 'p2@e.co'), product: null });
-    expect((await get('/api/checkout/sucesso?session_id=cs_p2')).headers.get('location')).toBe('/assinar?pendente=1');
+describe('curso livre com cadastro (ADR 0020)', () => {
+  it('o curso abre com e-mail provado e perfil completo, com os termos da versão atual', async () => {
+    const c = await loginAs('bia@e.co');
+    expect(await (await get('/api/me', { cookie: c })).json()).toMatchObject({ access: false, emailVerified: true, profileComplete: false });
+    expect((await get('/api/acesso', { cookie: c })).status).toBe(403);
+    // sem aceitar os termos não completa
+    await post('/api/perfil', { ...PROFILE, acceptTerms: false }, { cookie: c });
+    expect((await get('/api/acesso', { cookie: c })).status).toBe(403);
+    await post('/api/perfil', PROFILE, { cookie: c });
+    const me = await (await get('/api/me', { cookie: c })).json();
+    expect(me).toMatchObject({ access: true, profileComplete: true });
+    expect(me.profile).toMatchObject({ name: 'Ana Souza', country: 'BR', role: 'backend', level: 'pleno', goal: 'entrevista', termsAccepted: true, marketing: false });
+    expect((await get('/api/acesso', { cookie: c })).status).toBe(204);
+    // desmarcar depois não apaga o aceite já dado
+    await post('/api/perfil', { ...PROFILE, acceptTerms: false }, { cookie: c });
+    expect((await get('/api/acesso', { cookie: c })).status).toBe(204);
   });
 
-  it('evento repetido é aplicado uma vez; pagamento reenviado depois do reembolso não religa', async () => {
-    const ev: PaymentEvent = { eventId: 'evt_1', type: 'paid', checkout: paid('cs_r', 'r@e.co', 'pi_r') };
+  it('opções fora da lista não entram no banco', async () => {
+    const c = await loginAs('lista@e.co');
+    await post('/api/perfil', { ...PROFILE, country: 'Brasil', role: '<script>', level: 'mestre', source: 'tv' }, { cookie: c });
+    const p = (await (await get('/api/me', { cookie: c })).json()).profile;
+    expect(p).toMatchObject({ country: null, role: null, level: null, source: null, complete: false });
+  });
+
+  it('pagar não libera nada: só o perfil libera', async () => {
+    const c = await loginAs('so-paga@e.co');
+    await hook({ eventId: 'evt_s', type: 'paid', checkout: paid('cs_s', await idOf('so-paga@e.co')) });
+    expect((await get('/api/acesso', { cookie: c })).status).toBe(403);
+    expect((await (await get('/api/me', { cookie: c })).json()).supporter).toMatchObject({ total: 500, level: 1 });
+  });
+});
+
+describe('contribuições (ADR 0020)', () => {
+  it('checkout exige conta com e-mail provado e valor de US$ 1 a US$ 1.000; mensal vai como assinatura', async () => {
+    expect((await post('/api/checkout', { amount: 500 })).status).toBe(401);
+    const c = await memberAs('cora@e.co');
+    expect((await post('/api/checkout', { amount: 99 }, { cookie: c })).status).toBe(400);
+    expect((await post('/api/checkout', { amount: 100_001 }, { cookie: c })).status).toBe(400);
+    expect((await post('/api/checkout', { amount: 2.5 }, { cookie: c })).status).toBe(400);
+    expect(await (await post('/api/checkout', { amount: 100 }, { cookie: c })).json()).toEqual({ url: 'https://checkout.test/?email=cora@e.co&amount=100' });
+    expect(lastCheckout).toMatchObject({ userId: await idOf('cora@e.co'), email: 'cora@e.co', amount: 100, monthly: false });
+    await post('/api/checkout', { amount: 300, monthly: true, lang: 'en' }, { cookie: c });
+    expect(lastCheckout).toMatchObject({ amount: 300, monthly: true, lang: 'en', cancelUrl: 'https://site.test/en/support?cancelado=1' });
+  });
+
+  it('sem Stripe configurado responde 503', async () => {
+    server.close();
+    await start(null);
+    const c = await memberAs('sem@e.co');
+    expect((await post('/api/checkout', { amount: 500 }, { cookie: c })).status).toBe(503);
+  });
+
+  it('retorno do checkout registra, agradece uma vez e soma os extras; outro produto não conta', async () => {
+    const c = await memberAs('dani@e.co');
+    const id = await idOf('dani@e.co');
+    checkouts.set('cs_1', paid('cs_1', id, 'pi_1', 500));
+    expect((await get('/api/checkout/sucesso?session_id=cs_1')).headers.get('location')).toBe('/apoie?obrigado=1');
+    expect((await get('/api/checkout/sucesso?session_id=cs_1')).headers.get('location')).toBe('/apoie?obrigado=1');
+    // o webhook do mesmo checkout não repete o agradecimento
+    await hook({ eventId: 'evt_1', type: 'paid', checkout: paid('cs_1', id, 'pi_1', 500) });
+    expect(mails.filter((m) => m.to === 'dani@e.co' && m.text.includes('US$ 5.00'))).toHaveLength(1);
+    await hook({ eventId: 'evt_2', type: 'paid', checkout: paid('cs_2', id, 'pi_2', 2500) });
+    expect((await (await get('/api/me', { cookie: c })).json()).supporter).toEqual({ total: 3000, count: 2, level: 2, monthly: false });
+    await hook({ eventId: 'evt_3', type: 'paid', checkout: { ...paid('cs_3', id, 'pi_3'), product: 'ebook' } });
+    checkouts.set('cs_4', { ...paid('cs_4', id), product: null });
+    expect((await get('/api/checkout/sucesso?session_id=cs_4')).headers.get('location')).toBe('/apoie?pendente=1');
+    expect(await db.get('select count(*) as n from purchases')).toEqual({ n: 2 });
+  });
+
+  it('meses seguintes da mensal acham a conta pelo cliente do Stripe; o portal abre para quem tem mensal', async () => {
+    const c = await memberAs('mia@e.co');
+    const id = await idOf('mia@e.co');
+    expect((await post('/api/contribuicao/gerenciar', {}, { cookie: c })).status).toBe(404);
+    await hook({ eventId: 'evt_m1', type: 'paid', checkout: { ...paid('cs_m', id, 'pi_m1', 300), product: 'contribuicao-mensal', customer: 'cus_mia', subscription: 'sub_1' } });
+    // fatura do mês seguinte: sem a conta no evento, achada pelo cliente
+    await hook({ eventId: 'evt_m2', type: 'paid', checkout: { ...paid('in_2', 0, 'pi_m2', 300), userId: null, product: 'contribuicao-mensal', customer: 'cus_mia', subscription: 'sub_1' } });
+    expect((await (await get('/api/me', { cookie: c })).json()).supporter).toEqual({ total: 600, count: 2, level: 1, monthly: true });
+    expect(mails.filter((m) => m.to === 'mia@e.co' && m.text.includes('por mês'))).toHaveLength(1);
+    const r = await (await post('/api/contribuicao/gerenciar', {}, { cookie: c })).json();
+    expect(r.url).toBe(`https://portal.test/?c=cus_mia&volta=${encodeURIComponent('https://site.test/conta')}`);
+  });
+
+  it('evento repetido é aplicado uma vez; reembolso tira, reenvio antigo não volta, fora de ordem não conta', async () => {
+    const c = await memberAs('rui@e.co');
+    const id = await idOf('rui@e.co');
+    const ev: PaymentEvent = { eventId: 'evt_r', type: 'paid', checkout: paid('cs_r', id, 'pi_r') };
     await hook(ev);
     expect(await hook(ev)).toEqual({ received: true, duplicate: true });
-    await hook({ eventId: 'evt_2', type: 'refunded', paymentIntent: 'pi_r' });
-    expect(await access('r@e.co')).toBe(false);
-    // o Stripe reenvia um evento de pagamento antigo (outro id): continua sem acesso
-    await hook({ eventId: 'evt_3', type: 'paid', checkout: paid('cs_r', 'r@e.co', 'pi_r') });
-    expect(await access('r@e.co')).toBe(false);
-    checkouts.set('cs_r', paid('cs_r', 'r@e.co', 'pi_r'));
-    expect(cookieOf(await get('/api/checkout/sucesso?session_id=cs_r'))).toBe('');
+    await hook({ eventId: 'evt_r2', type: 'refunded', paymentIntent: 'pi_r' });
+    await hook({ eventId: 'evt_r3', type: 'paid', checkout: paid('cs_r', id, 'pi_r') });
+    expect((await (await get('/api/me', { cookie: c })).json()).supporter.level).toBe(0);
+    // reembolso que chega antes do pagamento
+    await hook({ eventId: 'evt_o1', type: 'refunded', paymentIntent: 'pi_o' });
+    await hook({ eventId: 'evt_o2', type: 'paid', checkout: paid('cs_o', id, 'pi_o') });
+    expect((await (await get('/api/me', { cookie: c })).json()).supporter.total).toBe(0);
   });
 
-  it('reembolso que chega antes do pagamento (fora de ordem) impede a liberação', async () => {
-    await hook({ eventId: 'evt_a', type: 'refunded', paymentIntent: 'pi_o' });
-    await hook({ eventId: 'evt_b', type: 'paid', checkout: paid('cs_o', 'o@e.co', 'pi_o') });
-    expect(await access('o@e.co')).toBe(false);
-  });
-
-  it('reembolso de uma compra mantém o acesso se outra continua paga', async () => {
-    await hook({ eventId: 'evt_c', type: 'paid', checkout: paid('cs_d1', 'd@e.co', 'pi_d1') });
-    await hook({ eventId: 'evt_d', type: 'paid', checkout: paid('cs_d2', 'd@e.co', 'pi_d2') });
-    await hook({ eventId: 'evt_e', type: 'refunded', paymentIntent: 'pi_d1' });
-    expect(await access('d@e.co')).toBe(true);
-  });
-
-  it('o retorno do checkout entra na conta uma vez só (o link fica no histórico)', async () => {
-    checkouts.set('cs_u', paid('cs_u', 'u@e.co', 'pi_u'));
-    const first = await get('/api/checkout/sucesso?session_id=cs_u');
-    expect(cookieOf(first)).toMatch(/^sqe_session=.+/);
-    const again = await get('/api/checkout/sucesso?session_id=cs_u');
-    expect(again.headers.get('location')).toBe('/conta?bemvindo=1');
-    expect(cookieOf(again)).toBe('');
-  });
-
-  it('falha no meio do webhook: o reenvio do Stripe libera (Pix não se perde)', async () => {
-    const ev: PaymentEvent = { eventId: 'evt_f', type: 'paid', checkout: paid('cs_f', 'f@e.co', 'pi_f') };
+  it('contestação tira os extras e a vitória devolve; falha no meio do webhook é refeita no reenvio', async () => {
+    const c = await memberAs('kai@e.co');
+    const id = await idOf('kai@e.co');
+    const ev: PaymentEvent = { eventId: 'evt_f', type: 'paid', checkout: paid('cs_k', id, 'pi_k') };
     failNext = /insert into purchases/;
     nextEvent = ev;
     expect((await post('/api/stripe/webhook', {}, { 'stripe-signature': 'ok' })).status).toBe(500);
     expect(await hook(ev)).toEqual({ received: true });
-    expect(await access('f@e.co')).toBe(true);
-    expect(await hook(ev)).toEqual({ received: true, duplicate: true });
+    await hook({ eventId: 'evt_k2', type: 'disputed', paymentIntent: 'pi_k' });
+    expect((await (await get('/api/me', { cookie: c })).json()).supporter.level).toBe(0);
+    await hook({ eventId: 'evt_k3', type: 'dispute_won', paymentIntent: 'pi_k' });
+    expect((await (await get('/api/me', { cookie: c })).json()).supporter.level).toBe(1);
+    nextEvent = ev;
+    expect((await post('/api/stripe/webhook', {}, { 'stripe-signature': 'errada' })).status).toBe(400);
   });
 
-  it('contestação suspende o acesso; contestação ganha devolve', async () => {
-    await hook({ eventId: 'evt_k1', type: 'paid', checkout: paid('cs_k', 'k@e.co', 'pi_k') });
-    await hook({ eventId: 'evt_k2', type: 'disputed', paymentIntent: 'pi_k' });
-    expect(await access('k@e.co')).toBe(false);
-    // um evento de pagamento atrasado não religa durante a disputa
-    await hook({ eventId: 'evt_k3', type: 'paid', checkout: paid('cs_k', 'k@e.co', 'pi_k') });
-    expect(await access('k@e.co')).toBe(false);
-    await hook({ eventId: 'evt_k4', type: 'dispute_won', paymentIntent: 'pi_k' });
-    expect(await access('k@e.co')).toBe(true);
+  it('pagamento sem conta conhecida não é registrado', async () => {
+    expect(await hook({ eventId: 'evt_x', type: 'paid', checkout: { ...paid('cs_x', 999), customer: 'cus_ninguem' } })).toEqual({ received: true });
+    expect(await db.get('select count(*) as n from purchases')).toEqual({ n: 0 });
   });
 });
 
-describe('retorno do checkout e contas existentes', () => {
-  it('checkout anônimo com o e-mail de uma conta existente não entra nela; o dono recebe o link', async () => {
-    const dono = await loginAs('vitima@e.co');
-    await post('/api/progresso', { data: { v: 1, seen: { cache: 3 } } }, { cookie: dono });
-    checkouts.set('cs_h', paid('cs_h', 'vitima@e.co', 'pi_h'));
-    const r = await get('/api/checkout/sucesso?session_id=cs_h');
-    expect(r.headers.get('location')).toBe('/conta?bemvindo=1&link=1');
-    expect(cookieOf(r)).toBe('');
-    // a compra vale (o acesso é do dono do e-mail) e o e-mail de boas-vindas leva o link de entrada
-    const welcome = mails.filter((m) => m.to === 'vitima@e.co' && /Obrigado pela compra/.test(m.text));
-    expect(welcome).toHaveLength(1);
-    expect(welcome[0].text).toContain('https://site.test/entrar#t=');
-    expect((await get('/api/acesso', { cookie: dono })).status).toBe(204);
+describe('meus dados, mural e anti-robô (ADR 0020)', () => {
+  it('baixar meus dados traz conta, perfil, progresso, contribuições e sugestões', async () => {
+    const c = await memberAs('lia@e.co');
+    await post('/api/progresso', { data: { v: 1, seen: { cache: 2 }, challenges: {}, quiz: {}, done: {} } }, { cookie: c });
+    await post('/api/sugestoes', { lesson: 'cache', kind: 'texto', text: 'Uma sugestão de texto longa.' }, { cookie: c });
+    await hook({ eventId: 'evt_l', type: 'paid', checkout: paid('cs_l', await idOf('lia@e.co')) });
+    expect((await get('/api/conta/dados')).status).toBe(401);
+    const r = await get('/api/conta/dados', { cookie: c });
+    expect(r.headers.get('content-disposition')).toContain('attachment');
+    const d = await r.json();
+    expect(d.account).toMatchObject({ email: 'lia@e.co', name: 'Ana Souza', country: 'BR', termsVersion: expect.any(String) });
+    expect(d.progress.data.seen).toEqual({ cache: 2 });
+    expect(d.contributions).toHaveLength(1);
+    expect(d.suggestions).toHaveLength(1);
   });
 
-  it('conta criada pelo checkout: quem pagou entra; quando o dono do e-mail prova que é dele, as sessões do checkout caem', async () => {
-    checkouts.set('cs_n', paid('cs_n', 'novo@e.co', 'pi_n'));
-    const comprador = cookieOf(await get('/api/checkout/sucesso?session_id=cs_n'));
-    expect((await get('/api/acesso', { cookie: comprador })).status).toBe(204);
-    const dono = await loginAs('novo@e.co');
-    expect((await (await get('/api/me', { cookie: comprador })).json()).email).toBeNull();
-    expect((await get('/api/acesso', { cookie: dono })).status).toBe(204);
+  it('mural mostra só o nome de quem pediu para aparecer e contribuiu', async () => {
+    const a = await memberAs('a@mural.co');
+    await post('/api/perfil', { ...PROFILE, name: 'Apoiadora', onWall: true }, { cookie: a });
+    await memberAs('b@mural.co');
+    await hook({ eventId: 'evt_w1', type: 'paid', checkout: paid('cs_w1', await idOf('a@mural.co'), 'pi_w1', 3000) });
+    await hook({ eventId: 'evt_w2', type: 'paid', checkout: paid('cs_w2', await idOf('b@mural.co'), 'pi_w2') });
+    expect(await (await get('/api/apoiadores')).json()).toEqual({ supporters: [{ name: 'Apoiadora', gold: true }] });
   });
 
-  it('quem já está logado com o mesmo e-mail só volta para a conta; o webhook depois não repete o e-mail', async () => {
-    const c = await loginAs('logada@e.co');
-    checkouts.set('cs_l', paid('cs_l', 'logada@e.co', 'pi_l'));
-    const r = await get('/api/checkout/sucesso?session_id=cs_l', { cookie: c });
-    expect(r.headers.get('location')).toBe('/conta?bemvindo=1');
-    expect(cookieOf(r)).toBe('');
-    expect((await get('/api/acesso', { cookie: c })).status).toBe(204);
-    nextEvent = { eventId: 'evt_l', type: 'paid', checkout: paid('cs_l', 'logada@e.co', 'pi_l') };
-    await post('/api/stripe/webhook', {}, { 'stripe-signature': 'ok' });
-    expect(mails.filter((m) => /Obrigado pela compra/.test(m.text))).toHaveLength(1);
-  });
-
-  it('Pix confirmado só pelo webhook manda o e-mail de boas-vindas com um link que entra na conta', async () => {
-    nextEvent = { eventId: 'evt_x', type: 'paid', checkout: paid('cs_px', 'pix@e.co', 'pi_px') };
-    await post('/api/stripe/webhook', {}, { 'stripe-signature': 'ok' });
-    expect(mails).toHaveLength(1);
-    expect(mails[0]).toMatchObject({ to: 'pix@e.co' });
-    const r = await useLink(tokenFor('pix@e.co'));
-    expect(await r.json()).toEqual({ ok: true, volta: '/conta?bemvindo=1' });
-    expect((await get('/api/acesso', { cookie: cookieOf(r) })).status).toBe(204);
-  });
-
-  it('e-mail de boas-vindas falhando não desfaz a compra', async () => {
-    const failing = createApp({
-      db,
-      cache,
-      payments: fakePayments,
-      mailer: { send: async () => { throw new Error('smtp fora'); } },
-      baseUrl: 'https://site.test',
-      adminToken: ADMIN,
-      log: () => {},
-    });
+  it('com Turnstile ligado, o pedido de link exige a prova de que é uma pessoa', async () => {
     server.close();
-    server = createServer(failing);
-    await new Promise<void>((r) => server.listen(0, r));
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    nextEvent = { eventId: 'evt_m', type: 'paid', checkout: paid('cs_m', 'm@e.co', 'pi_m') };
-    expect((await post('/api/stripe/webhook', {}, { 'stripe-signature': 'ok' })).status).toBe(200);
-    expect(await flag('select paid_at is not null from users where email = ?', 'm@e.co')).toBe(true);
+    humanOk = true;
+    await start();
+    expect((await post('/api/login', { email: 'robo@e.co' })).status).toBe(400);
+    expect((await post('/api/login', { email: 'robo@e.co', human: 'falso' })).status).toBe(400);
+    expect((await post('/api/login', { email: 'gente@e.co', human: 'humano' })).status).toBe(200);
+    expect(mails).toHaveLength(1);
+  });
+
+  it('o limite por IP usa o X-Client-IP que o Caddy define, não o X-Forwarded-For de quem pede', async () => {
+    const codes = [];
+    // o atacante troca o X-Forwarded-For a cada pedido, mas o Caddy manda o IP real
+    for (let i = 0; i < 6; i++) codes.push((await post('/api/login', { email: `ip${i}@e.co` }, { 'x-forwarded-for': `9.9.9.${i}`, 'x-client-ip': '1.2.3.4' })).status);
+    expect(codes).toEqual([200, 200, 200, 200, 200, 429]);
   });
 });
