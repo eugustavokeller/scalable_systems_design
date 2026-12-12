@@ -3,50 +3,42 @@ import Site from '../layouts/Site.astro';
 import { POLICIES_UPDATED, REFUND_DAYS, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../lib/site';
 ---
 
-<Site title="Garantia e reembolso" description={`${REFUND_DAYS} dias de garantia: se o curso não servir para você, devolvemos o valor integral.`}>
+<Site title="Política de contribuições" description="Como funcionam as contribuições ao Sistemas que Escalam: valores, cobrança, contribuição mensal, cancelamento e devolução.">
   <header class="page-head">
     <p class="eyebrow">Políticas</p>
-    <h1 class="h2">Garantia de {REFUND_DAYS} dias e reembolso</h1>
+    <h1 class="h2">Política de contribuições</h1>
   </header>
   <article class="legal">
     <p class="legal__updated">Atualizada em {POLICIES_UPDATED}.</p>
     <p class="legal__box">
-      <b>Resumo:</b> se em até {REFUND_DAYS} dias depois da compra você achar que o curso não é para você, escreva para
-      <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> e devolvemos 100% do valor. Não precisa explicar o motivo.
+      <b>Resumo:</b> o curso é gratuito. Contribuir é opcional, a partir de US$ 1, uma vez ou todo mês. A mensal se cancela quando quiser, e uma
+      contribuição feita por engano é devolvida se você pedir em até {REFUND_DAYS} dias.
     </p>
 
-    <h2>Como pedir</h2>
+    <h2>Valores e cobrança</h2>
     <ul>
-      <li>Mande um e-mail para <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> a partir do e-mail usado na compra (ou informe esse e-mail na mensagem).</li>
-      <li>O prazo de {REFUND_DAYS} dias corridos conta a partir da confirmação do pagamento, como prevê o direito de arrependimento do Código de Defesa do Consumidor (art. 49).</li>
-      <li>Respondemos em até 2 dias úteis e pedimos o estorno ao processador de pagamento (Stripe) no mesmo dia.</li>
+      <li>Você escolhe o valor, a partir de US$ 1. A cobrança é em dólar, no cartão, processada pelo Stripe. O seu banco pode cobrar IOF e converter a moeda.</li>
+      <li>A contribuição fica ligada à sua conta, e o recibo chega por e-mail.</li>
+      <li>Quem recebe é {SELLER_NAME}{SELLER_DOC ? `, ${SELLER_DOC}` : ''}. Se precisar de nota fiscal, escreva para <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</li>
     </ul>
 
-    <h2>Quando o dinheiro volta</h2>
+    <h2>Contribuição mensal</h2>
     <ul>
-      <li><b>Cartão de crédito:</b> o estorno aparece na fatura em até 5 a 10 dias úteis, conforme o banco emissor. Em compras parceladas, as parcelas futuras são canceladas.</li>
-      <li><b>Pix:</b> o valor volta para a conta de origem do Pix, normalmente em poucos dias úteis.</li>
+      <li>É cobrada todo mês, no mesmo dia e valor, até você cancelar.</li>
+      <li>Para cancelar, mudar o valor ou o cartão, use "Gerenciar contribuição mensal" em <a href="/conta">Minha conta</a>. O cancelamento vale a partir da próxima cobrança.</li>
     </ul>
 
-    <h2>O que acontece com o acesso</h2>
-    <p>
-      O acesso ao curso completo é encerrado quando o reembolso é feito. A conta, o progresso e a primeira lição continuam disponíveis; se quiser, você
-      pode excluir a conta em <a href="/conta">Minha conta</a>.
-    </p>
+    <h2>Devolução</h2>
+    <ul>
+      <li>Contribuiu por engano? Escreva para <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> em até {REFUND_DAYS} dias da cobrança, a partir do e-mail da conta, e devolvemos o valor integral.</li>
+      <li>A devolução volta para o mesmo cartão, pelo Stripe. O prazo para aparecer na fatura depende do banco.</li>
+      <li>Com a devolução, a contribuição deixa de contar para os extras de apoiador.</li>
+    </ul>
 
-    <h2>Depois dos {REFUND_DAYS} dias</h2>
+    <h2>Extras de apoiador</h2>
     <p>
-      Fora do prazo de garantia, analisamos cada caso com boa vontade, especialmente se houver problema técnico que impediu o uso do curso. Escreva
-      para o suporte.
+      Os extras (selo, mural, recursos extras no Laboratório, acesso antecipado e voto no roteiro) são um agradecimento e valem enquanto a soma das
+      suas contribuições pagas for maior que zero (o segundo nível, a partir de US$ 25 somados). Nenhum conteúdo de ensino depende de contribuição.
     </p>
-
-    <h2>Contestação no cartão</h2>
-    <p>
-      Antes de abrir uma contestação com o banco, fale com a gente: o reembolso pelo suporte é mais rápido. Enquanto uma contestação estiver aberta, o
-      acesso ao curso completo fica suspenso.
-    </p>
-
-    <h2>Quem vende</h2>
-    <p>{SELLER_NAME}{SELLER_DOC ? `, ${SELLER_DOC}` : ''}. Contato: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</p>
   </article>
 </Site>

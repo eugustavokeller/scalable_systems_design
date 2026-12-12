@@ -3,7 +3,7 @@ import Site from '../../layouts/Site.astro';
 import { ANALYTICS_SRC, POLICIES_UPDATED_EN, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../../lib/site';
 ---
 
-<Site title="Privacy policy" description="What data Break the Systems collects, why, who it is shared with and how to exercise your rights.">
+<Site title="Privacy policy" description="What data Break the Systems collects, why, for how long, who it is shared with and how to exercise your rights under the LGPD and the GDPR.">
   <header class="page-head">
     <p class="eyebrow">Policies</p>
     <h1 class="h2">Privacy policy</h1>
@@ -11,68 +11,78 @@ import { ANALYTICS_SRC, POLICIES_UPDATED_EN, SELLER_DOC, SELLER_NAME, SUPPORT_EM
   <article class="legal">
     <p class="legal__updated">Updated on {POLICIES_UPDATED_EN}.</p>
     <p class="legal__box">
-      <b>Summary:</b> we collect the minimum needed for you to sign in, keep your progress and buy. We do not sell data, we do not use advertising
-      cookies, and you can delete your account whenever you want in <a href="/en/account">My account</a>. This is an English translation; the
-      <a href="/privacidade" hreflang="pt-BR">Portuguese version</a> prevails if they differ.
+      <b>In short:</b> the course is free and asks for an account with a short profile (name, country, area, level and goal). We use this data to run
+      your account, issue the certificate and understand who studies here. We do not sell data, we use no advertising cookies, and you can download
+      or delete everything from <a href="/en/account">My account</a>.
     </p>
 
     <h2>Who the controller is</h2>
     <p>
-      {SELLER_NAME}{SELLER_DOC ? `, ${SELLER_DOC}` : ''}, responsible for processing the data under Brazil’s General Data Protection Law (LGPD, Law
-      13,709/2018) and, where applicable, the EU/UK General Data Protection Regulation (GDPR). Privacy contact: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+      {SELLER_NAME}{SELLER_DOC ? `, ${SELLER_DOC}` : ''} (Brazil) is responsible for processing your data under Brazil's General Data Protection Law
+      (LGPD) and, for people in the European Economic Area, the GDPR. Privacy contact: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
     </p>
 
-    <h2>What data we collect and why</h2>
+    <h2>What we collect and why</h2>
     <ul>
-      <li><b>Email:</b> to create the account, send the sign-in link and tie the purchase to you. Legal basis: performance of a contract.</li>
-      <li><b>Name, photo and Google account identifier</b> (only if you sign in with Google): to show your profile and your name on the certificate. The photo can be hidden in your profile. Legal basis: performance of a contract.</li>
-      <li><b>What you write in your profile</b> (name and “what you do”): for the certificate.</li>
-      <li><b>Lesson progress</b> (steps viewed, challenges, quizzes): to continue where you left off on any device. Without an account, it stays in your browser only.</li>
-      <li><b>Purchase data:</b> amount, date, status and the Stripe payment identifier. Legal basis: performance of a contract and legal obligation (tax records).</li>
-      <li><b>Suggestions</b> you send in the lessons, with your email if you provide it: to fix and improve the content.</li>
-      <li><b>IP address</b>, temporarily: to limit sign-in attempts and prevent abuse. Legal basis: legitimate interest (security).</li>
+      <li><b>Email:</b> to create the account and send the sign-in link. Legal basis: performance of the contract to use the course.</li>
+      <li>
+        <b>Required profile</b> (name, country, area, level and goal): the name goes on the certificate; the rest tells us who studies here and what to
+        write next, and is only used in aggregate. It is the condition to unlock the free course. Legal basis: performance of the contract.
+      </li>
+      <li><b>Optional profile</b> ("what you do" and "how you found the course"): for the same purposes, only if you fill it in.</li>
+      <li><b>Name, photo and Google account ID</b> (only if you sign in with Google): to show your profile. The photo can be hidden.</li>
+      <li><b>Lesson progress</b> (steps seen, challenges, quizzes): to continue on any device and issue the certificate.</li>
+      <li><b>Acceptance of the terms</b>: the accepted version and date, as proof.</li>
+      <li><b>News by email</b>: only if you tick the option. Legal basis: consent, which you withdraw by unticking it. Never a condition of access.</li>
+      <li><b>Contributions</b> (if you contribute): amount, date, status and the Stripe payment IDs. Legal basis: contract and legal obligation (tax records).</li>
+      <li><b>Supporters wall</b>: your name only appears if you tick the option in your profile.</li>
+      <li><b>Suggestions</b> you send from lessons: to fix and improve the content.</li>
+      <li><b>IP address</b>, temporarily: to rate-limit sign-in attempts, prevent abuse and run Cloudflare's bot check on the sign-in page. Legal basis: legitimate interest (security).</li>
     </ul>
 
     <h2>Cookies and browser storage</h2>
     <ul>
       <li>A session cookie (<code>sqe_session</code>), needed to keep you signed in, and a temporary cookie during Google sign-in.</li>
-      <li>Your browser stores locally the chosen theme, language and lesson progress.</li>
+      <li>Your browser stores the chosen theme and lesson progress locally.</li>
       <li>
         {
           ANALYTICS_SRC
-            ? 'We count visits and steps (such as "played a mission" or "opened checkout") on our own server and in a cookieless statistics tool. Neither identifies you: your browser keeps only a random code that disappears when you close the tab, and we do not store your IP in these records.'
-            : 'We count visits and steps (such as "played a mission" or "opened checkout") on our own server, without cookies and without identifying you: your browser keeps only a random code that disappears when you close the tab, and we do not store your IP in these records. We do not use advertising cookies.'
+            ? 'We count visits and steps on our own server and in a cookie-free analytics tool. Neither identifies you: the browser keeps only a random code that disappears when you close the tab, and we do not store IP addresses in these records.'
+            : 'We count visits and steps on our own server, without cookies and without identifying you: the browser keeps only a random code that disappears when you close the tab, and we do not store IP addresses in these records.'
         }
       </li>
+      <li>We use no advertising or tracking cookies, so the site shows no cookie banner: the cookies we use are strictly necessary.</li>
     </ul>
 
-    <h2>Who we share it with</h2>
+    <h2>Who we share data with</h2>
     <ul>
-      <li><b>Stripe:</b> processes the payment. Card details go straight to Stripe; we only receive the email, amount and payment status.</li>
+      <li><b>Stripe:</b> processes contributions. Card details go straight to Stripe; we receive the amount, status and payment IDs.</li>
+      <li><b>Cloudflare:</b> delivers the site, protects it from attacks and runs the bot check on the sign-in page.</li>
       <li><b>Google:</b> only if you choose to sign in with Google.</li>
       <li><b>Email and hosting providers:</b> to send sign-in emails and keep the site running.</li>
     </ul>
-    <p>Some of these providers may process data outside your country, with the safeguards required by law. We do not sell or rent personal data.</p>
+    <p>Some providers process data outside Brazil and the EEA, with the safeguards required by law. We never sell, rent or share personal data for advertising.</p>
 
     <h2>How long we keep it</h2>
     <ul>
-      <li>Account, profile and progress: while the account exists.</li>
-      <li>Purchase records: for the period required by tax law (usually 5 years), even after the account is deleted, without your email.</li>
-      <li>Sign-in links and sessions: until they expire (30 minutes for regular links and 180 days for sessions), or until you sign out.</li>
+      <li>Account, profile and progress: while the account exists. Deleting the account erases them.</li>
+      <li>Contribution records: for the period required by tax law (usually 5 years), without your email after account deletion.</li>
+      <li>Anonymous visit counts: 13 months.</li>
+      <li>Sign-in links and sessions: until they expire (30 minutes for links, 180 days for sessions) or you sign out.</li>
     </ul>
 
     <h2>Your rights</h2>
     <p>
-      You can confirm whether we process your data, access, correct or port it, withdraw consent and ask for deletion. You can fix your profile in
-      <a href="/en/account">My account</a>, where the button to delete the account also is. For anything else, write to
-      <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>: we reply within 15 days. You can also complain to Brazil’s data protection authority (ANPD)
-      or to the supervisory authority of your country.
+      You can confirm whether we process your data, access, correct and port it, withdraw consent, object and ask for deletion. In
+      <a href="/en/account">My account</a> you can fix your profile, download all your data as a file, and delete the account. For anything else,
+      write to <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>: we reply within 15 days. You can also complain to Brazil's data protection
+      authority (ANPD) or, in the EEA, to your local authority.
     </p>
 
     <h2>Security</h2>
     <p>
-      The site uses HTTPS, sign-in links and sessions are stored only as hashes and database access is restricted. If an incident affects your data, we
-      will notify you and the competent authority.
+      The site uses HTTPS, sign-in links and sessions are stored only as hashes, database access is restricted, and backups are encrypted and kept off
+      the server. The project's code is open. If an incident affects your data, we will notify you and the authorities.
     </p>
   </article>
 </Site>

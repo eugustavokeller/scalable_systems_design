@@ -1,9 +1,9 @@
 ---
 import Site from '../layouts/Site.astro';
-import { POLICIES_UPDATED, REFUND_DAYS, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../lib/site';
+import { POLICIES_UPDATED, REFUND_DAYS, REPO_URL, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../lib/site';
 ---
 
-<Site title="Termos de uso" description="As regras de uso do site e do curso completo Sistemas que Escalam.">
+<Site title="Termos de uso" description="As regras de uso do Sistemas que Escalam, um curso gratuito e de código aberto.">
   <header class="page-head">
     <p class="eyebrow">Políticas</p>
     <h1 class="h2">Termos de uso</h1>
@@ -13,35 +13,42 @@ import { POLICIES_UPDATED, REFUND_DAYS, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL }
 
     <h2>1. Quem somos</h2>
     <p>
-      O Sistemas que Escalam é um curso on-line de system design oferecido por {SELLER_NAME}{SELLER_DOC ? `, ${SELLER_DOC}` : ''}. Contato:
-      <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. Ao usar o site você concorda com estes termos e com a
+      O Sistemas que Escalam (Break the Systems, em inglês) é um curso on-line e gratuito de system design mantido por {SELLER_NAME}{SELLER_DOC ? `, ${SELLER_DOC}` : ''}.
+      Contato: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. Ao usar o site você concorda com estes termos e com a
       <a href="/privacidade">política de privacidade</a>.
     </p>
 
-    <h2>2. O que é grátis e o que é pago</h2>
+    <h2>2. O curso é gratuito</h2>
     <p>
-      Com uma conta gratuita e sem pagar, você usa a primeira lição inteira, o Laboratório, o Glossário e o primeiro passo das demais lições. O curso completo
-      (todas as lições, desafios, quizzes e o certificado) é liberado por um pagamento único, no valor mostrado na página
-      <a href="/assinar">Curso completo</a> no momento da compra.
+      Sem conta, você vê a primeira lição inteira e os dois primeiros passos de cada uma das outras. Com uma conta gratuita e o perfil completo
+      (nome, país, área, nível e objetivo), todo o curso fica liberado: lições, desafios, quizzes, Laboratório e certificado. Não há cobrança para
+      usar o curso, e nenhum conteúdo de ensino é reservado a quem contribui.
     </p>
 
-    <h2>3. Compra e acesso</h2>
+    <h2>3. Conta</h2>
     <ul>
-      <li>O pagamento é processado pelo Stripe, por cartão ou Pix. Não guardamos dados de cartão.</li>
-      <li>O acesso fica ligado ao e-mail informado no pagamento. Você entra com esse e-mail (link enviado por e-mail) ou com uma conta Google do mesmo e-mail.</li>
-      <li>O acesso não tem prazo de expiração e inclui as lições que forem acrescentadas ao curso. Se um dia o curso deixar de ser oferecido, avisaremos por e-mail com pelo menos 60 dias de antecedência.</li>
-      <li>Pagamento único: não há assinatura nem cobrança recorrente.</li>
+      <li>A conta é pessoal: você entra com o seu e-mail (link enviado por e-mail) ou com a sua conta Google. Não compartilhe o link de acesso.</li>
+      <li>As informações do perfil devem ser verdadeiras. O nome do perfil é o que aparece no certificado.</li>
+      <li>Você pode baixar os seus dados ou excluir a conta a qualquer momento, em <a href="/conta">Minha conta</a>.</li>
+      <li>Contas usadas para abuso (como automação em massa, ataques ou tentativa de burlar os limites do site) podem ser suspensas.</li>
     </ul>
 
-    <h2>4. Garantia</h2>
-    <p>Você tem {REFUND_DAYS} dias para desistir da compra com reembolso integral. Os detalhes estão na <a href="/reembolso">política de reembolso</a>.</p>
+    <h2>4. Contribuições</h2>
+    <p>
+      Quem quiser pode contribuir com qualquer valor a partir de US$ 1, uma vez ou todo mês. A contribuição é voluntária e mantém o projeto; em
+      agradecimento, quem contribui recebe extras de apoiador (selo, mural, recursos extras no Laboratório, acesso antecipado e voto no roteiro, como
+      descritos na página <a href="/apoie">Apoie</a>). Os extras podem mudar com o tempo, sem afetar o curso gratuito. Os detalhes de cobrança,
+      cancelamento da mensal e devolução em até {REFUND_DAYS} dias estão na <a href="/reembolso">política de contribuições</a>.
+    </p>
 
-    <h2>5. Uso permitido</h2>
+    <h2>5. Código aberto e conteúdo</h2>
     <ul>
-      <li>A licença é pessoal e intransferível: uma pessoa por compra. Não compartilhe sua conta nem o link de acesso.</li>
-      <li>Não é permitido copiar, revender ou redistribuir o conteúdo pago (textos, simulações, desafios e quizzes), nem tentar burlar o controle de acesso.</li>
-      <li>Você pode citar trechos curtos com o crédito e o link do curso, e compartilhar topologias do Laboratório pelo link de compartilhamento.</li>
-      <li>Em caso de uso abusivo (como revenda ou compartilhamento em massa do acesso), o acesso pode ser suspenso, com aviso por e-mail.</li>
+      <li>O código do site e do simulador é aberto, em <a href={REPO_URL} rel="noopener">{REPO_URL.replace('https://', '')}</a>, sob a licença MIT.</li>
+      <li>
+        O texto das lições, os desafios e os quizzes são licenciados sob a Creative Commons Atribuição-NãoComercial-CompartilhaIgual 4.0 (CC BY-NC-SA
+        4.0): você pode copiar, adaptar e compartilhar, com crédito e o link do curso, sem uso comercial e com a mesma licença.
+      </li>
+      <li>Contribuições ao repositório (código, lições, traduções) seguem as mesmas licenças, como descrito no arquivo CONTRIBUTING do projeto.</li>
     </ul>
 
     <h2>6. Certificado</h2>
@@ -53,13 +60,14 @@ import { POLICIES_UPDATED, REFUND_DAYS, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL }
     <h2>7. Conteúdo e responsabilidade</h2>
     <p>
       As simulações são modelos didáticos: os números mostram o comportamento típico de cada técnica, não preveem o desempenho de um sistema real
-      específico. Fazemos o possível para manter o site no ar e o conteúdo correto; se encontrar um erro, use o botão de sugestão em cada lição.
+      específico. O curso é oferecido gratuitamente, como está; fazemos o possível para mantê-lo no ar e correto. Se encontrar um erro, use o botão
+      de sugestão em cada lição ou abra uma issue no repositório.
     </p>
 
     <h2>8. Mudanças nestes termos</h2>
     <p>
-      Podemos atualizar estes termos. Mudanças que afetem quem já comprou serão avisadas por e-mail, e nunca reduzem o que foi comprado. Vale a
-      legislação brasileira, inclusive o Código de Defesa do Consumidor.
+      Podemos atualizar estes termos. Quando o texto mudar, a data acima muda e pediremos que você aceite a nova versão no perfil. Vale a legislação
+      brasileira, inclusive o Código de Defesa do Consumidor.
     </p>
   </article>
 </Site>

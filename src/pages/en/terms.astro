@@ -1,70 +1,64 @@
 ---
 import Site from '../../layouts/Site.astro';
-import { POLICIES_UPDATED_EN, REFUND_DAYS, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../../lib/site';
+import { POLICIES_UPDATED_EN, REFUND_DAYS, REPO_URL, SELLER_DOC, SELLER_NAME, SUPPORT_EMAIL } from '../../lib/site';
 ---
 
-<Site title="Terms of use" description="The rules for using the Break the Systems site and full course.">
+<Site title="Terms of use" description="The rules for using Break the Systems, a free and open-source system design course.">
   <header class="page-head">
     <p class="eyebrow">Policies</p>
     <h1 class="h2">Terms of use</h1>
   </header>
   <article class="legal">
     <p class="legal__updated">Updated on {POLICIES_UPDATED_EN}.</p>
-    <p class="legal__box">
-      This is an English translation provided for convenience. The <a href="/termos" hreflang="pt-BR">Portuguese version</a> is the governing text; if
-      the two differ, the Portuguese version prevails.
-    </p>
 
     <h2>1. Who we are</h2>
     <p>
-      Break the Systems (Sistemas que Escalam in Portuguese) is an online system design course offered by {SELLER_NAME}{SELLER_DOC ? `, ${SELLER_DOC}` : ''}, based in
-      Brazil. Contact: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. By using the site you agree to these terms and to the
+      Break the Systems (Sistemas que Escalam, in Portuguese) is a free online system design course run by {SELLER_NAME}{SELLER_DOC ? `, ${SELLER_DOC}` : ''}
+      (Brazil). Contact: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. By using the site you agree to these terms and to the
       <a href="/en/privacy">privacy policy</a>.
     </p>
 
-    <h2>2. What is free and what is paid</h2>
+    <h2>2. The course is free</h2>
     <p>
-      With a free account, you can use the whole first lesson, the Lab, the Glossary and the first step of every other lesson. The full course (every
-      lesson, challenge, quiz and the certificate) is unlocked by a one-time payment, for the amount shown on the <a href="/en/pricing">Full course</a>
-      page at the time of purchase.
+      Without an account you can see the first lesson in full and the first two steps of every other lesson. With a free account and a completed
+      profile (name, country, area, level and goal), the whole course unlocks: lessons, challenges, quizzes, the Lab and the certificate. There is
+      no charge to use the course, and no learning content is reserved for contributors.
     </p>
 
-    <h2>3. Purchase and access</h2>
+    <h2>3. Account</h2>
     <ul>
-      <li>Payment is processed by Stripe. We do not store card details.</li>
-      <li>Access is tied to the email entered at checkout. You sign in with that email (a link sent by email) or with a Google account for the same email.</li>
-      <li>Access does not expire and includes lessons added to the course later. If the course is ever discontinued, we will notify you by email at least 60 days in advance.</li>
-      <li>One-time payment: there is no subscription or recurring charge.</li>
-      <li>Prices may include or exclude taxes depending on your country; the final amount is shown by Stripe before you pay.</li>
+      <li>Your account is personal: sign in with your email (a link we send you) or your Google account. Do not share the sign-in link.</li>
+      <li>Profile information must be truthful. The profile name is the one printed on the certificate.</li>
+      <li>You can download your data or delete the account any time from <a href="/en/account">My account</a>.</li>
+      <li>Accounts used for abuse (mass automation, attacks or attempts to bypass the site's limits) may be suspended.</li>
     </ul>
 
-    <h2>4. Guarantee</h2>
-    <p>You have {REFUND_DAYS} days to cancel your purchase for a full refund. The details are in the <a href="/en/refund">refund policy</a>.</p>
+    <h2>4. Contributions</h2>
+    <p>
+      Anyone who wants to can contribute any amount from US$ 1, once or monthly. Contributions are voluntary and keep the project alive; as a thank-you,
+      contributors get supporter extras (badge, wall, extra Lab features, early access and a vote on the roadmap, as listed on the
+      <a href="/en/support">Support</a> page). Extras may change over time without affecting the free course. Billing, cancelling the monthly
+      contribution and refunds within {REFUND_DAYS} days are covered in the <a href="/en/refund">contributions policy</a>.
+    </p>
 
-    <h2>5. Permitted use</h2>
+    <h2>5. Open source and content</h2>
     <ul>
-      <li>The license is personal and non-transferable: one person per purchase. Do not share your account or your sign-in link.</li>
-      <li>You may not copy, resell or redistribute the paid content (texts, simulations, challenges and quizzes), or try to bypass the access control.</li>
-      <li>You may quote short excerpts with credit and a link to the course, and share Lab topologies through the share link.</li>
-      <li>In case of abuse (such as reselling or mass sharing of access), access may be suspended, with notice by email.</li>
+      <li>The site and simulator code is open at <a href={REPO_URL} rel="noopener">{REPO_URL.replace('https://', '')}</a>, under the MIT license.</li>
+      <li>Lesson text, challenges and quizzes are licensed under Creative Commons Attribution-NonCommercial-ShareAlike 4.0 (CC BY-NC-SA 4.0): copy, adapt and share with credit and a link, non-commercially and under the same license.</li>
+      <li>Contributions to the repository (code, lessons, translations) are made under the same licenses, as described in the project's CONTRIBUTING file.</li>
     </ul>
 
     <h2>6. Certificate</h2>
-    <p>
-      The certificate of completion is generated from your progress and attests that you completed the lessons and quizzes on this site. It is not an
-      academic degree or an accredited qualification.
-    </p>
+    <p>The completion certificate is generated from your progress and states that you completed the lessons and quizzes on this site. It is not a degree or an accredited qualification.</p>
 
     <h2>7. Content and liability</h2>
     <p>
-      The simulations are teaching models: the numbers show the typical behavior of each technique and do not predict the performance of any specific
-      real system. We do our best to keep the site available and the content correct; if you find a mistake, use the suggestion button in each lesson.
+      The simulations are teaching models: the numbers show the typical behavior of each technique and do not predict the performance of a specific real
+      system. The course is provided free of charge, as is; we do our best to keep it online and correct. If you find a mistake, use the suggestion button
+      on each lesson or open an issue in the repository.
     </p>
 
     <h2>8. Changes to these terms</h2>
-    <p>
-      We may update these terms. Changes that affect existing buyers will be announced by email and will never reduce what was purchased. These terms
-      are governed by Brazilian law, including the Consumer Defense Code, without prejudice to mandatory consumer protections of your country of residence.
-    </p>
+    <p>We may update these terms. When the text changes, the date above changes and we will ask you to accept the new version in your profile. Brazilian law applies.</p>
   </article>
 </Site>
