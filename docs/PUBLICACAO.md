@@ -93,6 +93,7 @@ O domínio fica no Cloudflare com proxy ligado (nuvem laranja) no apex e no `www
 - **SSL/TLS:** modo **Full (strict)**. O Caddy continua tirando o certificado Let's Encrypt da origem; com o proxy ligado, ele usa o desafio TLS-ALPN, que passa pelo Cloudflare. Se não passar, emita um *Origin Certificate* no Cloudflare e aponte o Caddy para ele.
 - **IP real:** o `deploy/Caddyfile` só confia no `CF-Connecting-IP` quando a conexão vem das faixas do Cloudflare, e repassa o IP para a API em `X-Client-IP`. Sem isso, o limite por IP contaria todo mundo como um só.
 - **Turnstile:** em Turnstile > Add widget, cadastre o domínio, modo *Managed*, e copie as chaves para `PUBLIC_TURNSTILE_SITEKEY` e `TURNSTILE_SECRET`.
+- **Rate limiting na borda:** em Security > Security rules, a regra "API - rajadas por IP" bloqueia por 10 s quem passa de 100 pedidos em 10 s em `/api/` (menos o webhook do Stripe). A API tem os próprios limites por IP e por conta (ADR 0022).
 - **Cache:** deixe o padrão. `/api/*` e `/conteudo/*` já respondem com `Cache-Control: no-store`/`private`, e o Cloudflare respeita.
 
 ## Backup
